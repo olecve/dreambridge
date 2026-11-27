@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DIST    := dist
 
-.PHONY: all test build windows macos linux sdcpp-macos clean
+.PHONY: all test build windows macos linux sdcpp-macos package clean
 
 all: test build
 
@@ -30,3 +30,7 @@ sdcpp-macos:
 
 clean:
 	rm -rf $(DIST)
+
+# Ready-to-run zips for Windows and macOS into dist/packages (see scripts/package.sh).
+package:
+	VERSION=$(VERSION) ./scripts/package.sh
