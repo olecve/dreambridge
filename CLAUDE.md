@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+dreambridge serves the Local Dream HTTP API on macOS, Windows and Linux. A web UI written for the
+Local Dream Android app can use a desktop GPU without changes. dreambridge forwards each request to an
+engine: `fake` (test patterns, no model) or `sdserver` (stable-diffusion.cpp's `sd-server`).
+
+User-facing docs are in `README.md`. Keep it up to date when behavior, flags or setup steps change.
+
+## Commands
+
+```sh
+make test      # go vet + go test -race ./...  (run before every commit)
+make build     # dist/dreambridge
+make windows   # dist/windows-amd64/dreambridge.exe (cross-compiled, CGO_ENABLED=0)
+make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_party/
+./dist/dreambridge -engine fake   # run locally, no model needed
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/dreambridge` | Flags, starting/stopping the `sd-server` child process, running both ports |
+| `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port |
+| `internal/engine` | `Engine` interface, `Fake`, `SDServer` |
+| `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
+| `scripts/` | Build helpers for stable-diffusion.cpp |
+
+## Rules
+
+- **Go standard library only.** No third-party modules. This keeps cross-compiling to Windows trivial.
+- **Match Local Dream's API exactly.** Field names, defaults, event names, error bodies and CORS headers
+  come from Local Dream's source, not from guesses. The sources of truth in
+  [xororz/local-dream](https://github.com/xororz/local-dream):
+  - `app/src/main/cpp/src/main.cpp`: routes, the event stream, `/upscale`, `/tokenize`, CORS headers
+  - `app/src/main/cpp/src/RequestParser.hpp`: `/generate` fields and defaults
+  - `app/src/main/java/io/github/xororz/localdream/remote/RemoteProtocol.kt`, `RemoteHostServer.kt`: control port
+- **sd-server API:** the A1111-compatible routes in stable-diffusion.cpp `examples/server/routes_sdapi.cpp`.
+  Check flags against `sd-server --help`.
+- **Unsupported features return a clear 400**, never silently ignored (for example `ultrafix`, `reference_images`).
+- **Engines:** `Generate` calls `progress` only from its own goroutine. The server serializes generation with a mutex.
+  A new engine implements `engine.Engine` and is added to the `-engine` switch in `cmd/dreambridge/main.go`.
+- **Tests:** every package has tests. HTTP behavior is tested through `httptest` with real requests.
+  The `sdserver` engine is tested against a mock A1111 server, so no model is needed. Keep tests model-free.
+- **No model files in the repo.** `third_party/`, `dist/`, `models/`, `*.gguf`, `*.safetensors` are ignored.
+
+## Commits
+
+- Commit in small logical groups with clear messages: an imperative subject, and a body that explains why.
+- **No AI attribution anywhere:** no `Co-Authored-By` trailers, no "Generated with Claude Code" lines in commits,
+  PRs, docs or code.
+- The repo is private: `github.com/olecve/dreambridge`, branch `main`.
