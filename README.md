@@ -47,6 +47,7 @@ You get four `progress` events, then a `complete` event with a base64 PNG.
 ## macOS setup
 
 These steps are for Apple Silicon Macs. For an Intel Mac, see [docs/intel-mac.md](docs/intel-mac.md).
+To build everything from source with Homebrew, see [docs/build-macos.md](docs/build-macos.md).
 
 ### 1. Install tools
 
@@ -109,6 +110,7 @@ curl -N -X POST localhost:8081/generate -d '{"prompt":"a red fox in snow","steps
 ## Windows setup
 
 For a Windows PC with an AMD, Intel or NVIDIA GPU, for example an ASUS Zephyrus G14 with a Radeon RX 6800S.
+To build from source with Scoop, see [docs/build-windows.md](docs/build-windows.md).
 `sd-server` uses Vulkan, which works on all three GPU brands with a normal driver.
 
 ### 1. Get `dreambridge.exe`
@@ -292,6 +294,8 @@ Run `dreambridge -h` for the full list.
 ---
 
 ## Development
+
+Build guides: [macOS (Homebrew)](docs/build-macos.md) · [Intel Mac](docs/intel-mac.md) · [Windows (Scoop)](docs/build-windows.md).
 
 ```sh
 make test      # go vet + tests with the race detector
