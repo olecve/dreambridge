@@ -1,0 +1,224 @@
+// Package server implements the Local Dream HTTP protocol on top of an
+// engine: the generation port (/generate, /health, /tokenize, /upscale) and
+// the host-mode control port (/info, /models, /select, /status, /stop).
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/olecve/local-dream-adapter/internal/engine"
+	"github.com/olecve/local-dream-adapter/internal/imageutil"
+)
+
+// maxBodyBytes bounds request bodies. img2img sends base64 images, and
+// /upscale sends raw RGB, so this is far larger than the control port's.
+const maxBodyBytes = 64 << 20
+
+// Generation serves the Local Dream generation port.
+type Generation struct {
+	Engine engine.Engine
+	Log    *slog.Logger
+
+	// mu serializes engine work, like g_generation_mutex in Local Dream.
+	mu sync.Mutex
+}
+
+// Handler returns the routes with Local Dream's CORS headers.
+func (g *Generation) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", g.health)
+	mux.HandleFunc("POST /generate", g.generate)
+	mux.HandleFunc("POST /tokenize", g.tokenize)
+	mux.HandleFunc("POST /upscale", g.upscale)
+	return withCORS(mux)
+}
+
+func (g *Generation) health(w http.ResponseWriter, r *http.Request) {
+	if err := g.Engine.Health(r.Context()); err != nil {
+		g.Log.Warn("health check failed", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "server_error", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request_error", "Read body: "+err.Error())
+		return
+	}
+	req, err := parseGenerate(data)
+	if err != nil {
+		var je errJSON
+		if errors.As(err, &je) {
+			writeError(w, http.StatusBadRequest, "request_error", "Invalid JSON: "+err.Error())
+		} else {
+			writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: "+err.Error())
+		}
+		return
+	}
+	g.Log.Info("generate",
+		"prompt", req.Prompt, "steps", req.Steps, "cfg", req.CFG, "seed", req.Seed,
+		"size", fmt.Sprintf("%dx%d", req.Width, req.Height), "scheduler", req.Scheduler,
+		"img2img", req.InitImage != nil, "mask", req.Mask != nil)
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	start := time.Now()
+	res, err := g.Engine.Generate(r.Context(), req.Request, func(step, total int, preview image.Image) error {
+		ev := map[string]any{"type": "progress", "step": step, "total_steps": total}
+		if preview != nil {
+			b64, err := imageutil.EncodeBase64(preview, req.PreviewFormat)
+			if err == nil {
+				ev["image"] = b64
+				ev["format"] = req.PreviewFormat
+			}
+		}
+		// A failed write means the client hung up. Returning the error
+		// stops the engine instead of finishing an image nobody receives.
+		if err := sse.send("progress", ev); err != nil {
+			return fmt.Errorf("client disconnected, generation aborted: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		g.Log.Warn("generation failed", "err", err)
+		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
+		return
+	}
+	elapsed := time.Since(start)
+
+	b := res.Image.Bounds()
+	enc, err := imageutil.EncodeBase64(res.Image, req.OutputFormat)
+	if err != nil {
+		_ = sse.send("error", map[string]any{"type": "error", "message": "encode result: " + err.Error()})
+		return
+	}
+	g.Log.Info("generation done", "ms", elapsed.Milliseconds(), "first_step_ms", res.FirstStepMs)
+	_ = sse.send("complete", map[string]any{
+		"type":               "complete",
+		"image":              enc,
+		"format":             req.OutputFormat,
+		"seed":               res.Seed,
+		"width":              b.Dx(),
+		"height":             b.Dy(),
+		"channels":           3,
+		"generation_time_ms": elapsed.Milliseconds(),
+		"first_step_time_ms": res.FirstStepMs,
+	})
+}
+
+// tokenRe approximates CLIP's tokenizer: words, single digits and single
+// punctuation marks each count as one token. Real BPE splits rare words into
+// several tokens, so this undercounts somewhat; it is good enough for a
+// prompt length indicator.
+var tokenRe = regexp.MustCompile(`[\p{L}]+|\p{N}|[^\s\p{L}\p{N}]`)
+
+func (g *Generation) tokenize(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "tokenize_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count": len(tokenRe.FindAllStringIndex(body.Prompt, -1)) + 2, // + BOS and EOS
+		// 0 means "no fixed limit", what Local Dream reports for its
+		// chunking MNN and DiT models.
+		"max_length":      0,
+		"overflow_offset": -1,
+	})
+}
+
+func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
+	width, errW := strconv.Atoi(r.Header.Get("X-Image-Width"))
+	height, errH := strconv.Atoi(r.Header.Get("X-Image-Height"))
+	switch {
+	case r.Header.Get("X-Image-Width") == "":
+		writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: Missing 'X-Image-Width' header")
+		return
+	case r.Header.Get("X-Image-Height") == "":
+		writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: Missing 'X-Image-Height' header")
+		return
+	case r.Header.Get("X-Upscaler-Path") == "":
+		writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: Missing 'X-Upscaler-Path' header")
+		return
+	case errW != nil || errH != nil || width <= 0 || height <= 0 || width > maxSide || height > maxSide:
+		writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: bad image size headers")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request_error", "Read body: "+err.Error())
+		return
+	}
+	img, err := imageutil.FromRGB(data, width, height)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: "+err.Error())
+		return
+	}
+
+	g.mu.Lock()
+	start := time.Now()
+	out, err := g.Engine.Upscale(r.Context(), img, r.Header.Get("X-Upscaler-Path"))
+	duration := time.Since(start)
+	g.mu.Unlock()
+	if errors.Is(err, engine.ErrNotSupported) {
+		writeError(w, http.StatusNotImplemented, "server_error", "Server Err: upscale "+err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "server_error", "Server Err: "+err.Error())
+		return
+	}
+
+	jpg, err := imageutil.Encode(out, imageutil.FormatJPEG)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "server_error", "Server Err: "+err.Error())
+		return
+	}
+	b := out.Bounds()
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("X-Output-Width", strconv.Itoa(b.Dx()))
+	w.Header().Set("X-Output-Height", strconv.Itoa(b.Dy()))
+	w.Header().Set("X-Duration-Ms", strconv.FormatInt(duration.Milliseconds(), 10))
+	w.Header().Set("Access-Control-Expose-Headers", "X-Output-Width,X-Output-Height,X-Duration-Ms")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(jpg)
+}
+
+// sseWriter writes server-sent events and flushes each one.
+type sseWriter struct {
+	w  io.Writer
+	rc *http.ResponseController
+}
+
+func (s *sseWriter) send(event string, data any) error {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, payload); err != nil {
+		return err
+	}
+	return s.rc.Flush()
+}

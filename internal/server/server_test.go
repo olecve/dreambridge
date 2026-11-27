@@ -1,0 +1,259 @@
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/jpeg"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/olecve/local-dream-adapter/internal/engine"
+	"github.com/olecve/local-dream-adapter/internal/imageutil"
+)
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func newGen(t *testing.T, e engine.Engine) *httptest.Server {
+	srv := httptest.NewServer((&Generation{Engine: e, Log: quiet}).Handler())
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+type event struct {
+	name string
+	data map[string]any
+}
+
+// readEvents parses a text/event-stream body.
+func readEvents(t *testing.T, r io.Reader) []event {
+	t.Helper()
+	var out []event
+	var cur event
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			cur.name = strings.TrimPrefix(line, "event: ")
+		case strings.HasPrefix(line, "data: "):
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &cur.data); err != nil {
+				t.Fatalf("bad event data: %v", err)
+			}
+		case line == "":
+			out = append(out, cur)
+			cur = event{}
+		}
+	}
+	return out
+}
+
+func post(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+func TestGenerateStreamsProgressAndRawResult(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	resp := post(t, srv.URL+"/generate", `{"prompt":"a knight","steps":3,"seed":5,"width":96,"height":64,
+		"show_diffusion_process":true,"preview_format":"jpeg"}`)
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type = %q", ct)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatal("missing CORS header")
+	}
+	evs := readEvents(t, resp.Body)
+	if len(evs) != 4 {
+		t.Fatalf("got %d events, want 3 progress + complete: %+v", len(evs), evs)
+	}
+	for i, ev := range evs[:3] {
+		if ev.name != "progress" || ev.data["step"] != float64(i+1) || ev.data["total_steps"] != float64(3) {
+			t.Fatalf("event %d = %+v", i, ev)
+		}
+	}
+	if evs[0].data["format"] != "jpeg" || evs[0].data["image"] == nil {
+		t.Fatalf("expected a jpeg preview on step 1: %+v", evs[0].data)
+	}
+	done := evs[3]
+	if done.name != "complete" || done.data["format"] != "raw" || done.data["seed"] != float64(5) ||
+		done.data["width"] != float64(96) || done.data["height"] != float64(64) || done.data["channels"] != float64(3) {
+		t.Fatalf("complete = %+v", done.data)
+	}
+	raw, err := base64.StdEncoding.DecodeString(done.data["image"].(string))
+	if err != nil || len(raw) != 96*64*3 {
+		t.Fatalf("raw image: %d bytes, err %v", len(raw), err)
+	}
+}
+
+func TestGeneratePNGOutputAndSizeField(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"x","steps":1,"size":128,"output_format":"png"}`).Body)
+	done := evs[len(evs)-1]
+	img, err := imageutil.DecodeBase64(done.data["image"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 128 || b.Dy() != 128 {
+		t.Fatalf("size = %v", b)
+	}
+}
+
+func TestGenerateImg2ImgWithMask(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	src, _ := imageutil.EncodeBase64(image.NewNRGBA(image.Rect(0, 0, 100, 50)), imageutil.FormatPNG)
+	body, _ := json.Marshal(map[string]any{
+		"prompt": "x", "steps": 2, "width": 64, "height": 64, "image": src, "mask": "data:image/png;base64," + src,
+		"denoise_strength": 0.3,
+	})
+	evs := readEvents(t, post(t, srv.URL+"/generate", string(body)).Body)
+	if last := evs[len(evs)-1]; last.name != "complete" {
+		t.Fatalf("last event = %+v", last)
+	}
+}
+
+func TestGenerateErrors(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	cases := map[string]string{
+		`{`:                           "Invalid JSON",
+		`{"steps":3}`:                 "Missing 'prompt'",
+		`{"prompt":"x","width":100}`:  "multiples of 8",
+		`{"prompt":"x","mask":"abc"}`: "mask requires image",
+		`{"prompt":"x","reference_images":["a"]}`:   "reference editing not available",
+		`{"prompt":"x","ultrafix":true}`:            "ultrafix",
+		`{"prompt":"x","image":"bm90IGFuIGltYWdl"}`: "Err proc img",
+	}
+	for body, want := range cases {
+		resp := post(t, srv.URL+"/generate", body)
+		var e struct {
+			Error struct{ Message, Type string }
+		}
+		json.NewDecoder(resp.Body).Decode(&e)
+		if resp.StatusCode != 400 || !strings.Contains(e.Error.Message, want) || e.Error.Type != "request_error" {
+			t.Errorf("%s: status %d, error %+v; want 400 containing %q", body, resp.StatusCode, e.Error, want)
+		}
+	}
+}
+
+type failingEngine struct{ *engine.Fake }
+
+func (failingEngine) Generate(context.Context, engine.Request, engine.ProgressFunc) (engine.Result, error) {
+	return engine.Result{}, io.ErrUnexpectedEOF
+}
+
+func (failingEngine) Health(context.Context) error { return io.ErrUnexpectedEOF }
+
+func TestGenerateEngineFailureSendsErrorEvent(t *testing.T) {
+	srv := newGen(t, failingEngine{&engine.Fake{}})
+	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"x"}`).Body)
+	if len(evs) != 1 || evs[0].name != "error" || evs[0].data["type"] != "error" {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+func TestGenerateClientDisconnectStopsEngine(t *testing.T) {
+	fake := &engine.Fake{StepDelay: 20 * time.Millisecond}
+	srv := newGen(t, fake)
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/generate", strings.NewReader(`{"prompt":"x","steps":1000}`))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufio.NewReader(resp.Body).ReadString('\n') // wait for the first event
+	cancel()
+	resp.Body.Close()
+
+	// The generation lock is released only when the engine stops. A second
+	// request completing quickly proves the 1000-step job was aborted.
+	start := time.Now()
+	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"y","steps":1}`).Body)
+	if evs[len(evs)-1].name != "complete" || time.Since(start) > 5*time.Second {
+		t.Fatalf("second request: %+v after %v", evs, time.Since(start))
+	}
+}
+
+func TestHealth(t *testing.T) {
+	ok := newGen(t, &engine.Fake{})
+	if resp, _ := http.Get(ok.URL + "/health"); resp.StatusCode != 200 {
+		t.Fatalf("healthy status = %d", resp.StatusCode)
+	}
+	bad := newGen(t, failingEngine{&engine.Fake{}})
+	if resp, _ := http.Get(bad.URL + "/health"); resp.StatusCode != 503 {
+		t.Fatalf("unhealthy status = %d", resp.StatusCode)
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	req, _ := http.NewRequest("OPTIONS", srv.URL+"/generate", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 204 || resp.Header.Get("Access-Control-Allow-Methods") == "" {
+		t.Fatalf("preflight: %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+func TestTokenize(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	var out map[string]any
+	json.NewDecoder(post(t, srv.URL+"/tokenize", `{"prompt":"a red cat, 4k"}`).Body).Decode(&out)
+	// a, red, cat, ",", 4, k + BOS + EOS
+	if out["count"] != float64(8) || out["max_length"] != float64(0) || out["overflow_offset"] != float64(-1) {
+		t.Fatalf("tokenize = %+v", out)
+	}
+}
+
+func TestUpscale(t *testing.T) {
+	srv := newGen(t, &engine.Fake{})
+	req, _ := http.NewRequest("POST", srv.URL+"/upscale", bytes.NewReader(make([]byte, 10*6*3)))
+	req.Header.Set("X-Image-Width", "10")
+	req.Header.Set("X-Image-Height", "6")
+	req.Header.Set("X-Upscaler-Path", "fake-4x")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("X-Output-Width") != "40" || resp.Header.Get("X-Output-Height") != "24" {
+		t.Fatalf("upscale: %d %v", resp.StatusCode, resp.Header)
+	}
+	if _, err := jpeg.Decode(resp.Body); err != nil {
+		t.Fatalf("not a JPEG: %v", err)
+	}
+
+	req, _ = http.NewRequest("POST", srv.URL+"/upscale", bytes.NewReader(make([]byte, 5)))
+	req.Header.Set("X-Image-Width", "10")
+	req.Header.Set("X-Image-Height", "6")
+	req.Header.Set("X-Upscaler-Path", "fake-4x")
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 400 {
+		t.Fatalf("size mismatch status = %d", resp.StatusCode)
+	}
+}
+
+func TestUpscaleNotSupported(t *testing.T) {
+	srv := newGen(t, &engine.SDServer{BaseURL: "http://127.0.0.1:1"})
+	req, _ := http.NewRequest("POST", srv.URL+"/upscale", bytes.NewReader(make([]byte, 2*2*3)))
+	req.Header.Set("X-Image-Width", "2")
+	req.Header.Set("X-Image-Height", "2")
+	req.Header.Set("X-Upscaler-Path", "x")
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 501 {
+		t.Fatalf("status = %d, want 501", resp.StatusCode)
+	}
+}
