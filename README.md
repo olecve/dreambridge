@@ -46,6 +46,8 @@ You get four `progress` events, then a `complete` event with a base64 PNG.
 
 ## macOS setup
 
+These steps are for Apple Silicon Macs. For an Intel Mac, see [docs/intel-mac.md](docs/intel-mac.md).
+
 ### 1. Install tools
 
 ```sh
