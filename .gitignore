@@ -1,0 +1,13 @@
+# Build output
+/dist/
+
+# stable-diffusion.cpp checkout and build (scripts/build-sdcpp-macos.sh)
+/third_party/
+
+# Model files
+*.safetensors
+*.gguf
+*.ckpt
+/models/
+
+.DS_Store
