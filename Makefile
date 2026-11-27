@@ -12,17 +12,17 @@ test:
 
 # Binary for this machine.
 build:
-	go build -ldflags "$(LDFLAGS)" -o $(DIST)/ld-adapter ./cmd/ld-adapter
+	go build -ldflags "$(LDFLAGS)" -o $(DIST)/dreambridge ./cmd/dreambridge
 
 # Cross-compiled binaries. Pure Go (CGO_ENABLED=0), so no extra toolchain.
 windows:
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/windows-amd64/ld-adapter.exe ./cmd/ld-adapter
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/windows-amd64/dreambridge.exe ./cmd/dreambridge
 
 macos:
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/darwin-arm64/ld-adapter ./cmd/ld-adapter
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/darwin-arm64/dreambridge ./cmd/dreambridge
 
 linux:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/linux-amd64/ld-adapter ./cmd/ld-adapter
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/linux-amd64/dreambridge ./cmd/dreambridge
 
 # stable-diffusion.cpp with Metal, into third_party/ (needs cmake; ninja optional).
 sdcpp-macos:

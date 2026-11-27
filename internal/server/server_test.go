@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
-	"github.com/olecve/local-dream-adapter/internal/imageutil"
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))

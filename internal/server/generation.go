@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
-	"github.com/olecve/local-dream-adapter/internal/imageutil"
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
 // maxBodyBytes bounds request bodies. img2img sends base64 images, and

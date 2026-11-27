@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
-	"github.com/olecve/local-dream-adapter/internal/imageutil"
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
 // generateBody is the Local Dream /generate JSON body. Pointer fields tell

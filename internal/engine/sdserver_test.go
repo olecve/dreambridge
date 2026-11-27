@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olecve/local-dream-adapter/internal/imageutil"
+	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
 // mockSDServer imitates the parts of sd-server's A1111 API the engine uses.

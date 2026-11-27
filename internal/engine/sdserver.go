@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/olecve/local-dream-adapter/internal/imageutil"
+	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
 // SDServer forwards requests to a running stable-diffusion.cpp sd-server

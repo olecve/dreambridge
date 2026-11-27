@@ -1,4 +1,4 @@
-// Command ld-adapter serves the Local Dream HTTP API on a desktop machine and
+// Command dreambridge serves the Local Dream HTTP API on a desktop machine and
 // forwards the work to an image generation engine.
 //
 // Engines:
@@ -8,9 +8,9 @@
 //
 // Examples:
 //
-//	ld-adapter -engine fake
-//	ld-adapter -engine sdserver -sd-url http://127.0.0.1:1234
-//	ld-adapter -engine sdserver -sd-server-bin ./sd-server -- -m model.gguf --steps 20
+//	dreambridge -engine fake
+//	dreambridge -engine sdserver -sd-url http://127.0.0.1:1234
+//	dreambridge -engine sdserver -sd-server-bin ./sd-server -- -m model.gguf --steps 20
 package main
 
 import (
@@ -30,8 +30,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
-	"github.com/olecve/local-dream-adapter/internal/server"
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/server"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -92,7 +92,7 @@ func parseFlags() config {
 	}
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("ld-adapter", version)
+		fmt.Println("dreambridge", version)
 		os.Exit(0)
 	}
 	c.sdArgs = flag.Args()
@@ -145,13 +145,13 @@ func run(cfg config, log *slog.Logger) error {
 		ctl := &server.Control{
 			Engine: eng,
 			Model: server.Model{
-				ID: cfg.modelID, Name: cfg.modelName, Description: "served by ld-adapter (" + eng.Name() + ")",
+				ID: cfg.modelID, Name: cfg.modelName, Description: "served by dreambridge (" + eng.Name() + ")",
 				IsSDXL: cfg.isSDXL, GenerationSize: cfg.modelSize,
 				Steps: cfg.steps, CFG: cfg.cfg, Scheduler: cfg.scheduler,
 			},
 			Upscalers: upscalers,
 			Device:    device,
-			Version:   "ld-adapter " + version,
+			Version:   "dreambridge " + version,
 			Log:       log,
 		}
 		servers = append(servers, &http.Server{Addr: net.JoinHostPort(cfg.host, fmt.Sprint(cfg.controlPort)), Handler: ctl.Handler()})

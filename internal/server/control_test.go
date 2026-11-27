@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
+	"github.com/olecve/dreambridge/internal/engine"
 )
 
 func newControl(t *testing.T, e engine.Engine) *httptest.Server {

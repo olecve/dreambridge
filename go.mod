@@ -1,3 +1,3 @@
-module github.com/olecve/local-dream-adapter
+module github.com/olecve/dreambridge
 
 go 1.25

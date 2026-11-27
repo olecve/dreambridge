@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/olecve/local-dream-adapter/internal/engine"
+	"github.com/olecve/dreambridge/internal/engine"
 )
 
 // Values from Local Dream's RemoteProtocol.kt.
