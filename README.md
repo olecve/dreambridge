@@ -46,8 +46,6 @@ You get four `progress` events, then a `complete` event with a base64 PNG.
 
 ## macOS setup
 
-Tested on an M3 MacBook (macOS 27). Any Apple Silicon Mac should work.
-
 ### 1. Install tools
 
 ```sh
