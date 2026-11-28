@@ -663,7 +663,7 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 	if pngData == nil {
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
-			r.log.Warn("cannot save the image", "id", id, "err", err)
+			r.saveFailed(id, err)
 			return
 		}
 		pngData = buf.Bytes()
@@ -673,12 +673,12 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 	// Owner only: these are the clients' real images, saved without being
 	// asked, so other users of the computer must not browse them.
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		r.log.Warn("cannot save the image", "id", id, "err", err)
+		r.saveFailed(id, err)
 		return
 	}
 	path, err := writeNew(filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d", now.Format("150405"), id, seed)), ".png", pngData)
 	if err != nil {
-		r.log.Warn("cannot save the image", "id", id, "err", err)
+		r.saveFailed(id, err)
 		return
 	}
 	r.log.Info("image saved", "id", id, "path", path)
@@ -711,4 +711,12 @@ func writeNew(stem, ext string, data []byte) (string, error) {
 		return path, nil
 	}
 	return "", fmt.Errorf("no free file name for %s%s", stem, ext)
+}
+
+// saveFailed records an image copy that was not saved. The client got its
+// result, so the generation itself still counts as done.
+func (r *bridge) saveFailed(id string, err error) {
+	// No sd-server output: it has no part in saving a file.
+	f := r.failures.Add(diag.Failure{Kind: diag.KindSave, Error: fmt.Sprintf("image copy of %s not saved: %v", id, err)})
+	r.log.Error("failure", "kind", f.Kind, "id", id, "err", err, "hint", f.Hint)
 }

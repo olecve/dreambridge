@@ -69,3 +69,9 @@ func TestTail(t *testing.T) {
 		t.Fatal("reset kept lines")
 	}
 }
+
+func TestExplainPermissionDenied(t *testing.T) {
+	if got := Explain("image copy of r7 not saved: open outputs/images/x.png: permission denied", nil); !strings.Contains(got, "may not write there") {
+		t.Fatalf("hint = %q", got)
+	}
+}

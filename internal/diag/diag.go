@@ -19,6 +19,7 @@ const (
 	KindCrash    Kind = "crash"            // sd-server exited by itself
 	KindGenerate Kind = "generate"         // a generation failed
 	KindDownload Kind = "download"         // a model download failed
+	KindSave     Kind = "save"             // a copy of a generated image was not saved
 	KindUnclean  Kind = "unclean shutdown" // the previous run ended abruptly
 )
 
@@ -156,6 +157,8 @@ var rules = []rule{
 		"The file needs an account. Set HF_TOKEN (Hugging Face) or CIVITAI_TOKEN (Civitai) before starting dreambridge."},
 	{regexp.MustCompile(`(?i)returned a web page`),
 		"The link opens a web page, not the file. Copy the file's download link instead."},
+	{regexp.MustCompile(`(?i)permission denied|access is denied|read-only file system`),
+		"dreambridge may not write there. Check the folder's permissions, or move the dreambridge folder somewhere you own, such as your home folder."},
 	{regexp.MustCompile(`(?i)no space left|disk full|not enough space`),
 		"The disk is full. Free some space; model files are large."},
 }

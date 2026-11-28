@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -180,5 +181,15 @@ func TestImageCopiesAreOwnerOnly(t *testing.T) {
 		if fi.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s is %v, want owner only", p, fi.Mode().Perm())
 		}
+	}
+}
+
+func TestFailedImageCopyIsRecorded(t *testing.T) {
+	b := testBridge(t)
+	os.WriteFile(filepath.Join(b.outputsDir, "images"), []byte("a file, not a folder"), 0o644)
+	b.keepImage("r7", image.NewRGBA(image.Rect(0, 0, 8, 8)), nil, 1)
+	f := b.Failures()
+	if len(f) != 1 || f[0].Kind != diag.KindSave || !strings.Contains(f[0].Error, "r7") || len(f[0].Output) != 0 {
+		t.Fatalf("failures %+v", f)
 	}
 }
