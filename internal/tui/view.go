@@ -683,7 +683,7 @@ func (m model) analysisLines(w int) []string {
 // others with rest. The dashboard cuts long lines, and these must be read
 // in full.
 func wrapStyled(style lipgloss.Style, first, rest, text string, w int) []string {
-	limit := max(w-ansi.StringWidth(first), 20)
+	limit := max(w-max(ansi.StringWidth(first), ansi.StringWidth(rest)), 20)
 	var out []string
 	for i, l := range strings.Split(ansi.Wrap(text, limit, ""), "\n") {
 		prefix := rest

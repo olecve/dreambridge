@@ -801,3 +801,21 @@ func TestAnalysisWrapsLongFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestWrapStyledFitsTheWidth(t *testing.T) {
+	text := strings.Repeat("word ", 60) + "end"
+	for _, prefixes := range [][2]string{{"  ", "    "}, {"    last readings: ", "      "}} {
+		lines := wrapStyled(dimStyle, prefixes[0], prefixes[1], text, 80)
+		var words []string
+		for _, l := range lines {
+			l = visible(l)
+			if ansi.StringWidth(l) > 80 {
+				t.Fatalf("%q: line wider than 80: %q", prefixes[0], l)
+			}
+			words = append(words, strings.Fields(strings.TrimPrefix(l, prefixes[0]))...)
+		}
+		if got := strings.Join(words, " "); !strings.HasSuffix(got, "word end") {
+			t.Fatalf("text lost: %q", got)
+		}
+	}
+}
