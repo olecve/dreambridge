@@ -89,6 +89,8 @@ type Options struct {
 	// GPUs reads GPU load, memory, temperature and power; nil hides the
 	// GPU line. It is called from one goroutine at a time.
 	GPUs func() []sysstat.GPU
+	// Analyze reads the logs for the analysis screen; nil hides it.
+	Analyze func() diag.Analysis
 	// Notice, if set, is shown in the picker and on the dashboard, for
 	// example that the previous run ended abruptly.
 	Notice string

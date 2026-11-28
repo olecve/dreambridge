@@ -1,0 +1,325 @@
+package diag
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Severity orders findings.
+type Severity int
+
+const (
+	SevInfo Severity = iota
+	SevWarn
+	SevProblem
+)
+
+// Finding is one suspicious thing found in the logs or the live readings.
+type Finding struct {
+	Severity Severity
+	Text     string
+	Hint     string // what to do, or ""
+}
+
+// RunSummary describes one run of dreambridge from its log file.
+type RunSummary struct {
+	Path     string
+	Started  time.Time
+	Current  bool   // the run that is going on now
+	Clean    bool   // ended with "dreambridge stopped" or "shutting down"
+	Model    string // last model in use
+	Mode     string // its GPU mode
+	Done     int    // generations finished
+	Failed   int    // generations failed
+	Errors   []string
+	LastStep string // "step 5 of 20" of the last generation that did not finish, or ""
+	// InGeneration is true when the log ends inside a generation: started,
+	// maybe with progress, without its end.
+	InGeneration bool
+	LastMonitor  string // attributes of the last monitor line
+}
+
+// Analysis is the result of reading the logs.
+type Analysis struct {
+	Runs     []RunSummary // newest first
+	Findings []Finding    // most serious first
+}
+
+// AnalyzeLogs reads the newest run logs in dir (up to 10). current is this
+// run's log file, which is still being written.
+func AnalyzeLogs(dir, current string) Analysis {
+	files, _ := filepath.Glob(filepath.Join(dir, "dreambridge-*.log"))
+	sort.Sort(sort.Reverse(sort.StringSlice(files)))
+	if len(files) > 10 {
+		files = files[:10]
+	}
+	var a Analysis
+	for _, f := range files {
+		a.Runs = append(a.Runs, summarizeRun(f, f == current))
+	}
+	a.Findings = findings(a.Runs)
+	return a
+}
+
+var (
+	kvRe       = regexp.MustCompile(`(\w+)=("(?:[^"\\]|\\.)*"|\S+)`)
+	logNameRe  = regexp.MustCompile(`dreambridge-(\d{8}-\d{6})\.log$`)
+	gpuTempRe  = regexp.MustCompile(`(\d+)C\b`)
+	fractionRe = regexp.MustCompile(`([\d.]+)/([\d.]+)GB`)
+)
+
+// fields parses a slog text line into key → value (quotes removed).
+func fields(line string) map[string]string {
+	out := map[string]string{}
+	for _, m := range kvRe.FindAllStringSubmatch(line, -1) {
+		v := m[2]
+		if uq, err := strconv.Unquote(v); err == nil {
+			v = uq
+		}
+		out[m[1]] = v
+	}
+	return out
+}
+
+func summarizeRun(path string, current bool) RunSummary {
+	r := RunSummary{Path: path, Current: current}
+	if m := logNameRe.FindStringSubmatch(path); m != nil {
+		r.Started, _ = time.ParseInLocation("20060102-150405", m[1], time.Local)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return r
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	var progress string
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.Contains(line, "msg=") {
+			continue // sd-server output
+		}
+		kv := fields(line)
+		switch kv["msg"] {
+		case "dreambridge stopped", "shutting down":
+			r.Clean = true
+		case "model in use":
+			r.Model = baseName(kv["model"])
+			if r.Model == "" {
+				r.Model = kv["engine"]
+			}
+			r.Mode = kv["mode"]
+			if r.Mode == "" && kv["safe_mode"] == "true" {
+				r.Mode = "safe"
+			}
+		case "generate":
+			r.InGeneration, progress = true, ""
+		case "generation progress":
+			progress = fmt.Sprintf("step %s of %s", kv["step"], kv["total"])
+		case "sending result":
+			progress = "sending the result"
+		case "generation done":
+			r.Done++
+			r.InGeneration, progress = false, ""
+		case "generation failed":
+			r.Failed++
+			r.InGeneration, progress = false, ""
+			r.Errors = append(r.Errors, kv["err"])
+		case "monitor":
+			r.LastMonitor = strings.TrimSpace(line[strings.Index(line, "msg=monitor")+len("msg=monitor"):])
+		case "failure":
+			if kv["kind"] != string(KindGenerate) { // already logged as "generation failed"
+				r.Errors = append(r.Errors, kv["kind"]+": "+kv["err"])
+			}
+		}
+	}
+	if r.InGeneration {
+		r.LastStep = progress
+	}
+	return r
+}
+
+// findings turns run summaries into suspicious things, most serious first.
+func findings(runs []RunSummary) []Finding {
+	var out []Finding
+	var abrupt, abruptGPU, cleanGentle int
+	finished := 0
+	for _, r := range runs {
+		if r.Current {
+			continue
+		}
+		finished++
+		gentle := r.Mode == "igpu" || r.Mode == "cpu"
+		if r.Clean {
+			if gentle {
+				cleanGentle++
+			}
+			continue
+		}
+		abrupt++
+		if !gentle {
+			abruptGPU++
+		}
+	}
+	// The newest run that ended abruptly: how far it got, and the readings.
+	for _, r := range runs {
+		if r.Current || r.Clean {
+			continue
+		}
+		when := r.Started.Format("Jan 2 15:04")
+		model := r.Model
+		if model == "" {
+			model = "no model"
+		}
+		mode := r.Mode
+		if mode == "" {
+			mode = "normal"
+		}
+		var text string
+		switch {
+		case r.InGeneration && r.LastStep == "":
+			text = fmt.Sprintf("The run of %s (%s, %s mode) ended abruptly at the start of a generation: the GPU's first moment of full load.", when, model, mode)
+		case r.InGeneration:
+			text = fmt.Sprintf("The run of %s (%s, %s mode) ended abruptly during a generation, at %s.", when, model, mode, r.LastStep)
+		default:
+			text = fmt.Sprintf("The run of %s (%s, %s mode) ended abruptly while no generation was running.", when, model, mode)
+		}
+		out = append(out, Finding{SevProblem, text,
+			"If the whole computer restarted, the GPU's load likely hit a power, heat or driver problem. Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."})
+		out = append(out, monitorFindings(r.LastMonitor, "before that crash")...)
+		break
+	}
+	if abrupt >= 2 {
+		f := Finding{Severity: SevProblem, Text: fmt.Sprintf("%d of the last %d runs ended abruptly.", abrupt, finished)}
+		if abruptGPU == abrupt && cleanGentle > 0 {
+			f.Text += " All of them used the dedicated GPU (normal or safe mode); runs on the integrated GPU or CPU only ended cleanly."
+			f.Hint = "The dedicated GPU under load is the trigger: check the BIOS, the GPU driver, power settings (for example a Silent mode), or have the laptop checked. Meanwhile use the integrated GPU or CPU only."
+		}
+		out = append(out, f)
+	}
+	seen := map[string]bool{}
+	for _, r := range runs {
+		for _, e := range r.Errors {
+			if e == "" || seen[e] {
+				continue
+			}
+			seen[e] = true
+			out = append(out, Finding{SevWarn, "Error: " + e, Explain(e, nil)})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
+	return out
+}
+
+// monitorFindings looks for warning signs in a monitor line.
+func monitorFindings(monitor, when string) []Finding {
+	if monitor == "" {
+		return nil
+	}
+	kv := fields("msg=monitor " + monitor)
+	var out []Finding
+	for k, v := range kv {
+		if !strings.HasPrefix(k, "gpu") {
+			continue
+		}
+		if m := gpuTempRe.FindStringSubmatch(v); m != nil {
+			if t, _ := strconv.Atoi(m[1]); t >= 85 {
+				out = append(out, Finding{SevWarn, fmt.Sprintf("The GPU was hot %s: %s.", when, v),
+					"Overheating can crash the computer: clean the vents, use a flat hard surface, or a quieter, lower-power mode."})
+			}
+		}
+		if m := fractionRe.FindStringSubmatch(v); m != nil && nearlyFull(m[1], m[2]) {
+			out = append(out, Finding{SevWarn, fmt.Sprintf("The GPU's memory was nearly full %s: %s.", when, v),
+				"Use a smaller image size or model, or safe mode."})
+		}
+	}
+	if m := fractionRe.FindStringSubmatch(kv["memory"]); m != nil && nearlyFull(m[1], m[2]) {
+		out = append(out, Finding{SevWarn, fmt.Sprintf("The computer's memory was nearly full %s: %s.", when, kv["memory"]),
+			"Close other programs, or use a smaller model."})
+	}
+	if strings.HasPrefix(kv["power"], "battery") {
+		out = append(out, Finding{SevWarn, fmt.Sprintf("The computer ran on battery %s (%s).", when, kv["power"]),
+			"Plug in the charger: a GPU at full load can draw more power than the battery gives."})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Text < out[j].Text })
+	return out
+}
+
+func nearlyFull(used, total string) bool {
+	u, err1 := strconv.ParseFloat(used, 64)
+	t, err2 := strconv.ParseFloat(total, 64)
+	return err1 == nil && err2 == nil && t > 0 && u/t >= 0.95
+}
+
+// Text formats the analysis for -check-logs.
+func (a Analysis) Text() string {
+	var b strings.Builder
+	b.WriteString("dreambridge log check\n\n")
+	if len(a.Findings) == 0 {
+		b.WriteString("Nothing suspicious found.\n")
+	}
+	for _, f := range a.Findings {
+		b.WriteString(map[Severity]string{SevProblem: "PROBLEM: ", SevWarn: "warning: ", SevInfo: ""}[f.Severity] + f.Text + "\n")
+		if f.Hint != "" {
+			b.WriteString("  → " + f.Hint + "\n")
+		}
+	}
+	b.WriteString("\nRuns (newest first):\n")
+	for _, r := range a.Runs {
+		b.WriteString("  " + r.Line() + "\n")
+		if r.LastMonitor != "" && !r.Clean && !r.Current {
+			b.WriteString("    last readings: " + r.LastMonitor + "\n")
+		}
+	}
+	return b.String()
+}
+
+// Line describes a run in one line.
+func (r RunSummary) Line() string {
+	end := "ended abruptly"
+	switch {
+	case r.Current:
+		end = "running now"
+	case r.Clean:
+		end = "ended cleanly"
+	}
+	model, mode := r.Model, r.Mode
+	if model == "" {
+		model = "no model"
+	}
+	if mode == "" {
+		mode = "normal"
+	}
+	s := fmt.Sprintf("%s  %-14s %s, %s mode, %d done, %d failed", r.Started.Format("Jan 2 15:04"), end, model, mode, r.Done, r.Failed)
+	if r.InGeneration && !r.Clean && !r.Current {
+		where := r.LastStep
+		if where == "" {
+			where = "at its start"
+		}
+		s += ", stopped inside a generation (" + where + ")"
+	}
+	return s
+}
+
+// baseName returns a path's last element, for Windows and Unix paths alike:
+// logs from one system may be read on another.
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// Section is the analysis as a report section.
+func (a Analysis) Section() Section {
+	text := strings.TrimSuffix(a.Text(), "\n")
+	lines := strings.Split(text, "\n")
+	return Section{Title: "Log analysis", Lines: lines[2:]} // without the title line
+}

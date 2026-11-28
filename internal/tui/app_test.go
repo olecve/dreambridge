@@ -681,3 +681,62 @@ func TestDashboardGPULine(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisScreen(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	calls := 0
+	opt.Analyze = func() diag.Analysis {
+		calls++
+		return diag.Analysis{
+			Findings: []diag.Finding{
+				{Severity: diag.SevProblem, Text: "The run of Nov 1 ended abruptly.", Hint: "Try the GPU mode menu."},
+				{Severity: diag.SevWarn, Text: "Error: out of memory"},
+			},
+			Runs: []diag.RunSummary{{Started: time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local), Model: "m.gguf", LastMonitor: "gpu0=\"90C\""}},
+		}
+	}
+	m := newModel(opt)
+	m = run(t, send(m, size, startedMsg{}), m.analyze())
+	text := screenText(m)
+	if !strings.Contains(text, "⚠ Analysis: The run of Nov 1 ended abruptly. (+1 more) (a: details)") || !strings.Contains(text, "a analysis") {
+		t.Fatalf("dashboard:\n%s", text)
+	}
+	next, cmd := m.Update(key("a"))
+	m = run(t, next.(model), cmd)
+	text = screenText(m)
+	for _, want := range []string{"Analysis", "Now", "nothing suspicious", "The run of Nov 1 ended abruptly.", "→ Try the GPU mode menu.",
+		"Error: out of memory", "Recent runs", "Nov 1 10:00 ended abruptly m.gguf", "last readings: gpu0=\"90C\""} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("analysis view lacks %q:\n%s", want, text)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("analyzed %d times, want 2 (start and open)", calls)
+	}
+	if mm := send(m, key("esc")); mm.showAnalysis {
+		t.Fatal("esc did not close the analysis")
+	}
+}
+
+func TestAnalysisLiveFindings(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	g := sysstat.GPU{Name: "Test GPU", Busy: 100, TempC: 92, PowerW: -1, MemUsed: 79 << 27, MemTotal: 10 << 30}
+	m := send(newModel(opt), size, startedMsg{},
+		statsMsg{sample: sysstat.Sample{MemTotal: 16 << 30, MemUsed: 4 << 30}, gpus: []sysstat.GPU{g}}, key("a"))
+	text := screenText(m)
+	if !strings.Contains(text, "Test GPU is hot: 92 °C.") || !strings.Contains(text, "Test GPU's memory is nearly full") || strings.Contains(text, "computer's memory") {
+		t.Fatalf("live findings:\n%s", text)
+	}
+}
+
+func TestNoAnalysisWithoutAnalyzer(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, startedMsg{}, key("a"))
+	if m.showAnalysis || strings.Contains(screenText(m), "a analysis") {
+		t.Fatal("analysis without an analyzer")
+	}
+}

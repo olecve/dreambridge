@@ -60,6 +60,7 @@ type config struct {
 	mode        tui.GPUMode // how much sd-server uses the GPU
 	igpuBackend string      // sd-server backend of the integrated GPU, for ModeIGPU
 	report      bool
+	checkLogs   bool
 
 	fakeStepDelay time.Duration
 
@@ -89,6 +90,7 @@ func parseFlags() config {
 	flag.StringVar(&c.engine, "engine", "fake", "engine: fake or sdserver (default sdserver when -model is given)")
 	flag.StringVar(&c.model, "model", "", "model file for sd-server; starts sd-server automatically")
 	flag.BoolVar(&c.selfTest, "test", false, "generate one test image into the outputs folder, print the result and exit")
+	flag.BoolVar(&c.checkLogs, "check-logs", false, "read the logs of the last runs, print what looks suspicious (crashes, how far they got, the last readings, errors) and exit")
 	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
 	flag.Func("safe", "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spike (s cycles modes in the terminal UI)", func(v string) error {
 		if v == "" || v == "true" {
@@ -149,6 +151,10 @@ func run(cfg config) int {
 	if cfg.report {
 		return writeOfflineReport()
 	}
+	if cfg.checkLogs {
+		fmt.Print(diag.AnalyzeLogs(logDir(), "").Text())
+		return 0
+	}
 	if err := finishConfig(&cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 2
@@ -172,6 +178,8 @@ func run(cfg config) int {
 		fmt.Fprintln(os.Stderr, "dreambridge: no log file:", err)
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{ReplaceAttr: shortTime}))
+	// Marks a clean end in the log, so the log check tells it from a crash.
+	defer log.Info("dreambridge stopped")
 
 	var events server.Events
 	if state != nil {
@@ -219,9 +227,12 @@ func run(cfg config) int {
 			SDServer: findSDServer(), ModelDirs: dirs,
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
 			Start: start, OpenFolder: openFolder,
-			Stats:  (&sysstat.Sampler{}).Sample,
-			Power:  sysstat.ReadPower,
-			GPUs:   (&sysstat.GPUSampler{}).Read,
+			Stats: (&sysstat.Sampler{}).Sample,
+			Power: sysstat.ReadPower,
+			GPUs:  (&sysstat.GPUSampler{}).Read,
+			Analyze: func() diag.Analysis {
+				return diag.AnalyzeLogs(logDir(), logPath)
+			},
 			Notice: notice,
 		})
 		if err != nil {
@@ -295,7 +306,7 @@ func writeOfflineReport() int {
 		Version: version, SDServer: findSDServer(), LogPath: last,
 		Sections: []diag.Section{{Title: "Folders", Lines: []string{
 			"models: " + strings.Join(modelDirs(), ", "), "logs: " + logDir(), "outputs: " + outputsDir(),
-		}}},
+		}}, diag.AnalyzeLogs(logDir(), "").Section()},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge: cannot write the report:", err)

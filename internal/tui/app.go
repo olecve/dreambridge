@@ -79,23 +79,26 @@ type model struct {
 	canBack   bool // a model is running, so Esc returns to the dashboard
 
 	// Dashboard.
-	status      Status
-	starting    bool
-	startErr    string
-	testing     bool
-	notice      string
-	noticeErr   bool
-	logFull     bool
-	logScroll   int // lines scrolled up from the bottom
-	confirmQuit bool
-	stats       *sysstat.Sample // latest reading, nil before the first
-	statsErr    string
-	power       sysstat.Power
-	gpus        []sysstat.GPU
-	modeMenu    bool // the GPU mode menu is open
-	modeCursor  int  // its selected row, an index into AllModes
-	showFails   bool // the failures view instead of the dashboard
-	failScroll  int  // lines scrolled down in the failures view
+	status       Status
+	starting     bool
+	startErr     string
+	testing      bool
+	notice       string
+	noticeErr    bool
+	logFull      bool
+	logScroll    int // lines scrolled up from the bottom
+	confirmQuit  bool
+	stats        *sysstat.Sample // latest reading, nil before the first
+	statsErr     string
+	power        sysstat.Power
+	gpus         []sysstat.GPU
+	modeMenu     bool          // the GPU mode menu is open
+	modeCursor   int           // its selected row, an index into AllModes
+	showFails    bool          // the failures view instead of the dashboard
+	showAnalysis bool          // the analysis view instead of the dashboard
+	analysis     diag.Analysis // the latest log analysis
+	anaScroll    int           // lines scrolled down in the analysis view
+	failScroll   int           // lines scrolled down in the failures view
 }
 
 // Messages.
@@ -118,7 +121,8 @@ type (
 		err      error
 		canceled bool // stopped by the user; not a failure
 	}
-	statsMsg struct {
+	analysisMsg struct{ a diag.Analysis }
+	statsMsg    struct {
 		sample sysstat.Sample
 		err    error
 		power  sysstat.Power
@@ -136,7 +140,7 @@ func newModel(opt Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{tick(), healthTick(), m.readStats(0)}
+	cmds := []tea.Cmd{tick(), healthTick(), m.readStats(0), m.analyze()}
 	if m.opt.Start != nil {
 		cmds = append(cmds, m.use(*m.opt.Start))
 	}
@@ -201,6 +205,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.checkHealth(), healthTick())
 	case healthMsg:
 		m.opt.State.SetHealth(msg.err)
+		return m, nil
+	case analysisMsg:
+		m.analysis = msg.a
 		return m, nil
 	case statsMsg:
 		m.power, m.gpus = msg.power, msg.gpus
@@ -461,6 +468,28 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	page := max(m.height/2, 1)
+	if m.showAnalysis {
+		switch key {
+		case "up", "k":
+			m.anaScroll = max(m.anaScroll-1, 0)
+			return m, nil
+		case "down", "j":
+			m.anaScroll++
+			return m, nil
+		case "pgup":
+			m.anaScroll = max(m.anaScroll-page, 0)
+			return m, nil
+		case "pgdown":
+			m.anaScroll += page
+			return m, nil
+		case "home", "g":
+			m.anaScroll = 0
+			return m, nil
+		case "end", "G":
+			m.anaScroll = 1 << 30
+			return m, nil
+		}
+	}
 	if m.showFails {
 		// In the failures view the scroll keys move through the failures.
 		switch key {
@@ -533,9 +562,17 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "l":
 		m.logFull, m.showFails = !m.logFull, false
 	case "f":
-		m.showFails, m.logFull, m.failScroll = !m.showFails, false, 0
+		m.showFails, m.logFull, m.showAnalysis, m.failScroll = !m.showFails, false, false, 0
+	case "a":
+		if m.opt.Analyze == nil {
+			return m, nil
+		}
+		m.showAnalysis, m.showFails, m.logFull, m.anaScroll = !m.showAnalysis, false, false, 0
+		if m.showAnalysis {
+			return m, m.analyze()
+		}
 	case "esc":
-		m.showFails, m.logFull = false, false
+		m.showFails, m.logFull, m.showAnalysis = false, false, false
 	case "up", "k":
 		m.logScroll++
 	case "down", "j":
@@ -658,4 +695,37 @@ func (m model) chooseMode(mode GPUMode) (tea.Model, tea.Cmd) {
 	m.starting = true
 	backend := m.opt.Backend
 	return m, func() tea.Msg { return startedMsg{backend.Restart()} }
+}
+
+// analyze reads the logs in the background.
+func (m model) analyze() tea.Cmd {
+	if m.opt.Analyze == nil {
+		return nil
+	}
+	analyze := m.opt.Analyze
+	return func() tea.Msg { return analysisMsg{analyze()} }
+}
+
+// liveFindings are warning signs in the current readings.
+func (m model) liveFindings() []diag.Finding {
+	var out []diag.Finding
+	for _, g := range m.gpus {
+		if g.TempC >= 85 {
+			out = append(out, diag.Finding{Severity: diag.SevWarn, Text: fmt.Sprintf("%s is hot: %.0f °C.", g.Name, g.TempC),
+				Hint: "Overheating can crash the computer: clean the vents, use a flat hard surface, or a lower-power mode."})
+		}
+		if g.MemTotal > 0 && float64(g.MemUsed) >= 0.95*float64(g.MemTotal) {
+			out = append(out, diag.Finding{Severity: diag.SevWarn, Text: fmt.Sprintf("%s's memory is nearly full: %s of %s.", g.Name, gb(g.MemUsed), gb(g.MemTotal)),
+				Hint: "Use a smaller image size or model, or safe mode."})
+		}
+	}
+	if s := m.stats; s != nil && s.MemTotal > 0 && float64(s.MemUsed) >= 0.95*float64(s.MemTotal) {
+		out = append(out, diag.Finding{Severity: diag.SevWarn, Text: fmt.Sprintf("The computer's memory is nearly full: %s of %s.", gb(s.MemUsed), gb(s.MemTotal)),
+			Hint: "Close other programs, or use a smaller model."})
+	}
+	if m.power.Known && m.power.OnBattery && m.status.Engine == "sd-server" {
+		out = append(out, diag.Finding{Severity: diag.SevWarn, Text: "Running on battery.",
+			Hint: "Plug in the charger: a GPU at full load can draw more power than the battery gives."})
+	}
+	return out
 }

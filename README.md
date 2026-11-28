@@ -249,7 +249,7 @@ Requests
 ───────────────────────────────────────────────────────────────────────────────
 Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-122349.log
   ...
- t  test image   o  outputs   m  change model   l  full log   ↑↓  scroll log   q  quit
+ t  test image   o  outputs   m  change model   l  full log   a  analysis   ↑↓  scroll log   q  quit
 ```
 
 | Key | Action |
@@ -261,6 +261,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 | `m` | Back to the model picker, to switch models. The ports stay open, so clients do not need to reconnect |
 | `l` | Show the log full screen, or the dashboard again |
 | `f` | Show recent failures with their likely cause and sd-server's last output (see [When something fails](#when-something-fails)) |
+| `a` | **Analysis:** what looks suspicious in the current readings and in the logs of the last runs (see [Log analysis](#log-analysis)) |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the log. `End` follows new lines again |
 | `q` | Quit, after a confirmation. `Ctrl+C` quits at once |
 
@@ -354,6 +355,7 @@ When something does not work, a report collects everything needed to find out wh
 - the network addresses, listening ports and the devices that connected;
 - recent requests and the last generation's timing;
 - recent failures with their likely cause and `sd-server`'s output;
+- the [log analysis](#log-analysis) of the last runs;
 - the last 200 lines of the log.
 
 Your home folder is shown as `~`, and anything that looks like a token or key is masked. Prompts are never logged.
@@ -361,6 +363,26 @@ Your home folder is shown as `~`, and anything that looks like a token or key is
 - In the dashboard, press `d`. The file is `outputs/dreambridge-report-<time>.txt`.
 - If dreambridge itself does not start, run `dreambridge -report`. It writes the system and `sd-server` parts and
   the log of the last run.
+
+### Log analysis
+
+dreambridge reads the logs of its last 10 runs and points out what looks suspicious:
+
+- a run that **ended abruptly** (the computer restarted or the program was killed), and how far it got: at the start
+  of a generation, at step 5 of 20, or while idle. Each run logs `dreambridge stopped` when it ends normally, so a
+  log without it ended abruptly;
+- the **last readings** before that crash: a hot GPU (85 °C or more), GPU memory or RAM 95 % full, or battery power;
+- a **pattern**, for example "3 of the last 4 runs ended abruptly. All of them used the dedicated GPU; runs on the
+  integrated GPU or CPU only ended cleanly";
+- **errors** from the logs, with their likely cause.
+
+Where to see it:
+
+- The dashboard shows the most serious finding in one line: `⚠ Analysis: … (a: details)`.
+- Press `a` for the analysis screen. It also checks the current readings (a hot GPU, nearly full memory, battery),
+  and lists the recent runs. The logs are read again each time it opens.
+- `dreambridge -check-logs` prints the same analysis and exits, without starting anything.
+- The diagnostics report includes it.
 
 The repository's issue form ("Something does not work") asks for this file, the `-test` result, the computer, the
 model and the client.
@@ -538,6 +560,7 @@ Run `dreambridge -h` for the full list.
 | (none) | | In a terminal: the model picker, then the dashboard |
 | `-model` | – | Model file. Starts `sd-server` with it; sets `-engine sdserver` |
 | `-test` | off | Generate one test image into `outputs/`, print the result and exit (see [Test that it works](#test-that-it-works)) |
+| `-check-logs` | off | Print the [log analysis](#log-analysis) of the last runs and exit |
 | `-report` | off | Write a diagnostics report into `outputs/` and exit, without starting anything (see [Diagnostics report](#diagnostics-report)) |
 | `-engine` | `fake` | `fake` or `sdserver` |
 | `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |

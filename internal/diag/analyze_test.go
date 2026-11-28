@@ -1,0 +1,104 @@
+package diag
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeLog(t *testing.T, dir, name string, lines ...string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	return p
+}
+
+func TestAnalyzeLogs(t *testing.T) {
+	dir := t.TempDir()
+	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		`time=14:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=igpu`,
+		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
+		`time=14:00:40 level=INFO msg="generation done" id=r1 total_ms=30000`,
+		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
+	writeLog(t, dir, "dreambridge-20261128-150000.log",
+		`time=15:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
+		`time=15:00:05 level=INFO msg=monitor cpu=20% memory=10.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`,
+		`time=15:00:06 level=INFO msg=generate id=r1 steps=20`)
+	writeLog(t, dir, "dreambridge-20261128-152450.log",
+		`time=15:24:51 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
+		`time=15:25:00 level=INFO msg=generate id=r1 steps=20`,
+		`time=15:25:03 level=INFO msg="generation progress" id=r1 step=5 total=20`,
+		`time=15:25:04 level=INFO msg=monitor cpu=30% memory=12.0/31.2GB power=AC,80% gpu0="AMD Radeon RX 6800S 98% 6.0/8.0GB 80C 92W"`,
+		`ggml_vulkan: some sd-server output`)
+	current := writeLog(t, dir, "dreambridge-20261128-153039.log", `time=15:30:39 level=INFO msg=listening addr=:8081`)
+
+	a := AnalyzeLogs(dir, current)
+	if len(a.Runs) != 4 || !a.Runs[0].Current || a.Runs[3].Clean != true {
+		t.Fatalf("runs %+v", a.Runs)
+	}
+	newest := a.Runs[1]
+	if newest.Clean || !newest.InGeneration || newest.LastStep != "step 5 of 20" || newest.Mode != "normal" || newest.Model != "sd15.safetensors" {
+		t.Fatalf("crashed run %+v", newest)
+	}
+	text := a.Text()
+	for _, want := range []string{
+		"PROBLEM: The run of Nov 28 15:24 (sd15.safetensors, normal mode) ended abruptly during a generation, at step 5 of 20.",
+		"PROBLEM: 2 of the last 3 runs ended abruptly. All of them used the dedicated GPU",
+		"stopped inside a generation (step 5 of 20)",
+		"ended cleanly",
+		"running now",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if a.Findings[0].Severity != SevProblem {
+		t.Errorf("the most serious finding must come first: %+v", a.Findings[0])
+	}
+}
+
+func TestMonitorFindings(t *testing.T) {
+	fs := monitorFindings(`cpu=20% memory=30.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`, "before that crash")
+	var text []string
+	for _, f := range fs {
+		text = append(text, f.Text)
+	}
+	all := strings.Join(text, "\n")
+	for _, want := range []string{"GPU was hot before that crash", "GPU's memory was nearly full", "computer's memory was nearly full", "ran on battery"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	if len(monitorFindings(`cpu=5% memory=8.0/31.2GB power=AC,100% gpu0="X 10% 1.0/8.0GB 50C 20W"`, "now")) != 0 {
+		t.Error("calm readings gave findings")
+	}
+}
+
+func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
+	dir := t.TempDir()
+	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
+		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
+		`time=14:00:12 level=ERROR msg=failure kind=generate err="sd-server: out of memory" hint=x`,
+		`time=14:00:13 level=ERROR msg=failure kind=start err="exit status 1" hint=x`,
+		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
+	a := AnalyzeLogs(dir, "")
+	if r := a.Runs[0]; !r.Clean || r.Failed != 1 || len(r.Errors) != 2 {
+		t.Fatalf("run %+v", r)
+	}
+	if len(a.Findings) != 2 || a.Findings[0].Text != "Error: sd-server: out of memory" || a.Findings[0].Hint == "" {
+		t.Fatalf("findings %+v", a.Findings)
+	}
+	s := a.Section()
+	if s.Title != "Log analysis" || !strings.HasPrefix(s.Lines[0], "warning: Error: sd-server: out of memory") {
+		t.Fatalf("section %+v", s)
+	}
+}
+
+func TestAnalyzeNoLogs(t *testing.T) {
+	a := AnalyzeLogs(t.TempDir(), "")
+	if len(a.Runs) != 0 || !strings.Contains(a.Text(), "Nothing suspicious found.") {
+		t.Fatalf("%+v", a)
+	}
+}

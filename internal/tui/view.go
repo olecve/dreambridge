@@ -225,6 +225,23 @@ func (m model) viewRun() string {
 			lines = append(lines, warnStyle.Render("  → "+f.Hint))
 		}
 	}
+	if top := m.topFinding(); top != "" && !m.showFails && !m.showAnalysis {
+		lines = append(lines, top)
+	}
+	if m.showAnalysis {
+		footer := m.runFooter(w)
+		body := m.analysisLines(w)
+		room := max(m.height-len(lines)-len(footer), 1)
+		off := min(m.anaScroll, max(len(body)-room, 0))
+		body = body[off:]
+		if len(body) > room {
+			body = append(body[:room-1], warnStyle.Render(fmt.Sprintf("  ↓ %d more lines (↓ PgDn End)", len(body)-room+1)))
+		}
+		if off > 0 && len(body) > 0 {
+			body[0] = warnStyle.Render(fmt.Sprintf("  ↑ %d lines above (↑ PgUp Home)", off))
+		}
+		return m.frame(append(lines, body...), footer...)
+	}
 	if m.showFails {
 		footer := m.runFooter(w)
 		body := m.failureLines(fails, w)
@@ -526,6 +543,9 @@ func (m model) runFooter(w int) []string {
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}
+	if m.opt.Analyze != nil {
+		pairs = append(pairs, "a", "analysis")
+	}
 	pairs = append(pairs, "↑↓", "scroll log", "q", "quit")
 	return []string{keyBar(w, pairs...)}
 }
@@ -571,4 +591,65 @@ func (m model) viewModeMenu() string {
 		dimStyle.Render("If the computer crashes or restarts while generating, try safe mode, then the integrated GPU,"),
 		dimStyle.Render("then CPU only. CPU only never uses the GPU."))
 	return m.frame(lines, keyBar(m.width, "↑↓", "move", "enter", "choose", "esc", "cancel"))
+}
+
+// topFinding is the most serious finding of the log analysis, as one
+// dashboard line, or "".
+func (m model) topFinding() string {
+	fs := m.analysis.Findings
+	if len(fs) == 0 || fs[0].Severity < diag.SevWarn {
+		return ""
+	}
+	style := warnStyle
+	if fs[0].Severity == diag.SevProblem {
+		style = errStyle
+	}
+	more := ""
+	if len(fs) > 1 {
+		more = fmt.Sprintf(" (+%d more)", len(fs)-1)
+	}
+	return style.Render("⚠ Analysis: "+fs[0].Text) + dimStyle.Render(more+"  (a: details)")
+}
+
+// analysisLines is the analysis view: live warnings, findings from the logs
+// with what to do, and the recent runs.
+func (m model) analysisLines(w int) []string {
+	lines := []string{rule(w), boldStyle.Render("Analysis") + dimStyle.Render(" (a or esc: back; refreshed when opened)"), ""}
+	section := func(title string, fs []diag.Finding) {
+		lines = append(lines, boldStyle.Render(title))
+		if len(fs) == 0 {
+			lines = append(lines, dimStyle.Render("  nothing suspicious"))
+		}
+		for _, f := range fs {
+			style := warnStyle
+			if f.Severity == diag.SevProblem {
+				style = errStyle
+			}
+			lines = append(lines, style.Render("  • "+f.Text))
+			if f.Hint != "" {
+				lines = append(lines, dimStyle.Render("    → "+f.Hint))
+			}
+		}
+		lines = append(lines, "")
+	}
+	section("Now", m.liveFindings())
+	section("From the logs of the last runs", m.analysis.Findings)
+	lines = append(lines, boldStyle.Render("Recent runs")+dimStyle.Render(" (newest first)"))
+	if len(m.analysis.Runs) == 0 {
+		lines = append(lines, dimStyle.Render("  no logs yet"))
+	}
+	for _, r := range m.analysis.Runs {
+		style := okStyle
+		switch {
+		case r.Current:
+			style = dimStyle
+		case !r.Clean:
+			style = errStyle
+		}
+		lines = append(lines, style.Render("  "+r.Line()))
+		if r.LastMonitor != "" && !r.Clean && !r.Current {
+			lines = append(lines, dimStyle.Render("    last readings: "+r.LastMonitor))
+		}
+	}
+	return lines
 }
