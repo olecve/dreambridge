@@ -241,3 +241,20 @@ func TestShuttingDownIsNotAnEndInNewLogs(t *testing.T) {
 		t.Fatalf("run %+v", r)
 	}
 }
+
+func TestLoggedHintsAreKept(t *testing.T) {
+	dir := t.TempDir()
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:01 level=INFO msg="generation started" id=r1`,
+		`time=10:00:02 level=WARN msg="generation failed" id=r1 err="sd-server: HTTP 500"`,
+		`time=10:00:02 level=ERROR msg=failure kind=generate err="sd-server: HTTP 500" hint="The GPU driver reset (device lost)."`,
+		`time=10:00:03 level=ERROR msg=failure kind=crash err="exit status 1" hint="Out of GPU memory."`,
+		`time=10:00:09 level=INFO msg="dreambridge stopped"`)
+	got := map[string]string{}
+	for _, f := range AnalyzeLogs(dir, "").Findings {
+		got[f.Text] = f.Hint
+	}
+	if got["Error: sd-server: HTTP 500"] != "The GPU driver reset (device lost)." || got["Error: crash: exit status 1"] != "Out of GPU memory." {
+		t.Fatalf("findings %+v", got)
+	}
+}

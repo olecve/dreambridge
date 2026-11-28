@@ -48,12 +48,18 @@ type RunSummary struct {
 	Mode     string // its GPU mode
 	Done     int    // generations finished
 	Failed   int    // generations failed
-	Errors   []string
+	Errors   []LoggedError
 	LastStep string // "step 5 of 20" of the last generation that did not finish, or ""
 	// InGeneration is true when the log ends inside a generation: started,
 	// maybe with progress, without its end.
 	InGeneration bool
 	LastMonitor  string // attributes of the last monitor line
+}
+
+// LoggedError is an error from a log, with the hint logged with it. The
+// hint can come from sd-server's output, which the log check cannot see.
+type LoggedError struct {
+	Text, Hint string
 }
 
 // Analysis is the result of reading the logs.
@@ -179,13 +185,21 @@ func summarizeRun(path string, current bool) RunSummary {
 		case "generation failed":
 			r.Failed++
 			delete(active, kv["id"])
-			r.Errors = append(r.Errors, kv["err"])
+			r.Errors = append(r.Errors, LoggedError{Text: kv["err"]})
 		case "monitor":
 			r.LastMonitor = strings.TrimSpace(line[strings.Index(line, "msg=monitor")+len("msg=monitor"):])
 		case "failure":
-			if kv["kind"] != string(KindGenerate) { // already logged as "generation failed"
-				r.Errors = append(r.Errors, kv["kind"]+": "+kv["err"])
+			if kv["kind"] == string(KindGenerate) {
+				// Already logged as "generation failed": add the hint.
+				for i := len(r.Errors) - 1; i >= 0; i-- {
+					if r.Errors[i].Text == kv["err"] {
+						r.Errors[i].Hint = kv["hint"]
+						break
+					}
+				}
+				continue
 			}
+			r.Errors = append(r.Errors, LoggedError{kv["kind"] + ": " + kv["err"], kv["hint"]})
 		}
 	}
 	if !r.EndKnown && shutdown {
@@ -264,11 +278,15 @@ func findings(runs []RunSummary) []Finding {
 	seen := map[string]bool{}
 	for _, r := range runs {
 		for _, e := range r.Errors {
-			if e == "" || seen[e] {
+			if e.Text == "" || seen[e.Text] {
 				continue
 			}
-			seen[e] = true
-			out = append(out, Finding{SevWarn, "Error: " + e, Explain(e, nil)})
+			seen[e.Text] = true
+			hint := e.Hint
+			if hint == "" {
+				hint = Explain(e.Text, nil)
+			}
+			out = append(out, Finding{SevWarn, "Error: " + e.Text, hint})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
