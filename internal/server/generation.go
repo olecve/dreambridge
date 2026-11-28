@@ -200,9 +200,18 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	ev.GenerateStart(req.Prompt, req.Width, req.Height, req.Steps)
 	start := time.Now()
 	var progressTime time.Duration // delivering progress, not the engine's work
+	lastQuarter := 0
 	res, err := g.Engine.Generate(ctx, req.Request, func(step, total int, preview image.Image) (err error) {
 		began := time.Now()
 		defer func() { progressTime += time.Since(began) }()
+		// Milestones in the log show how far a generation got if the whole
+		// computer crashes during it.
+		if total > 0 {
+			if q := step * 4 / total; q > lastQuarter && q < 4 {
+				lastQuarter = q
+				g.Log.Info("generation progress", "id", id, "step", step, "total", total)
+			}
+		}
 		ev.GenerateProgress(step, total)
 		ev := map[string]any{"type": "progress", "step": step, "total_steps": total}
 		if preview != nil {
@@ -245,6 +254,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
+	g.Log.Info("sending result", "id", id, "engine_ms", timing.Engine.Milliseconds())
 	sendStart := time.Now()
 	sendErr := sse.send("complete", map[string]any{
 		"type":               "complete",

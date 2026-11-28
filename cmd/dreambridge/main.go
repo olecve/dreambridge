@@ -140,8 +140,9 @@ func run(cfg config) int {
 	}
 	logPath := ""
 	if f, path, err := openLogFile(time.Now()); err == nil {
-		defer f.Close()
-		logOut, logPath = io.MultiWriter(logOut, f), path
+		sf := newSyncedFile(f)
+		defer sf.Close()
+		logOut, logPath = io.MultiWriter(logOut, sf), path
 	} else {
 		fmt.Fprintln(os.Stderr, "dreambridge: no log file:", err)
 	}

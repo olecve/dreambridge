@@ -497,3 +497,26 @@ func TestSDXLAlwaysUsesTheFixedCanvas(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerationLogsMilestones(t *testing.T) {
+	var logs strings.Builder
+	var mu sync.Mutex
+	w := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return logs.Write(p) })
+	srv := newGenWith(t, &Generation{Engine: &engine.Fake{}, Log: slog.New(slog.NewTextHandler(w, nil))})
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"x","steps":8,"width":64,"height":64}`).Body)
+	mu.Lock()
+	defer mu.Unlock()
+	l := logs.String()
+	for _, want := range []string{"step=2 total=8", "step=4 total=8", "step=6 total=8", `msg="sending result"`} {
+		if !strings.Contains(l, want) {
+			t.Errorf("log missing %q:\n%s", want, l)
+		}
+	}
+	if strings.Contains(l, "step=8 total=8") {
+		t.Error("the last step is logged as done, not as a milestone")
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
