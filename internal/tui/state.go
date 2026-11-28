@@ -48,10 +48,12 @@ type State struct {
 	selectedAt    time.Time
 	selectedError string
 
-	requests []string
-	logs     []string
-	clients  map[string]*clientSeen // other devices, by IP
-	partial  []byte                 // log output not yet ending in a newline
+	requests  []string
+	logs      []string
+	warning   string // the latest settings warning
+	warningAt time.Time
+	clients   map[string]*clientSeen // other devices, by IP
+	partial   []byte                 // log output not yet ending in a newline
 }
 
 // NewState returns an empty State.
@@ -124,6 +126,12 @@ func (s *State) ModelSelected(modelID string, width, height int, err error) {
 	if err != nil {
 		s.selectedError = err.Error()
 	}
+}
+
+func (s *State) SettingsWarning(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.warning, s.warningAt = msg, s.now()
 }
 
 func (s *State) GenerateStart(prompt string, width, height, steps int) {
@@ -217,6 +225,8 @@ type snapshot struct {
 	selectedAt            time.Time
 	requests, logs        []string
 	clients               []clientLine // newest first
+	warning               string
+	warningAt             time.Time
 }
 
 func (s *State) snapshot() snapshot {
@@ -230,7 +240,7 @@ func (s *State) snapshot() snapshot {
 		lastSize: s.lastSize, lastSteps: s.lastSteps, done: s.done, failed: s.failed,
 		selected: s.selected, selectedErr: s.selectedError, selectedAt: s.selectedAt,
 		requests: append([]string(nil), s.requests...), logs: append([]string(nil), s.logs...),
-		clients: s.clientLines(),
+		clients: s.clientLines(), warning: s.warning, warningAt: s.warningAt,
 	}
 }
 

@@ -385,3 +385,42 @@ func TestGenerateAppliesAspectRatioOnlyForSDXL(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsWarnings(t *testing.T) {
+	sdxs := ModelProfile{OneStep: true, NativeSize: 512}
+	sdxl := ModelProfile{NativeSize: 1024}
+	sd15 := ModelProfile{NativeSize: 512}
+	cases := []struct {
+		p    ModelProfile
+		r    engine.Request
+		want string // part of the only warning, "" for none
+	}{
+		{sdxs, engine.Request{Steps: 1, CFG: 1, Width: 512, Height: 512}, ""},
+		{sdxs, engine.Request{Steps: 20, CFG: 7, Width: 512, Height: 512}, "one-step model"},
+		{sdxl, engine.Request{Steps: 25, CFG: 6, Width: 1024, Height: 576}, ""},
+		{sdxl, engine.Request{Steps: 25, CFG: 6, Width: 512, Height: 512}, "SDXL works best"},
+		{sd15, engine.Request{Steps: 20, CFG: 7, Width: 512, Height: 768}, ""},
+		{sd15, engine.Request{Steps: 20, CFG: 7, Width: 1536, Height: 1024}, "trained at 512"},
+		{ModelProfile{}, engine.Request{Steps: 50, CFG: 20, Width: 2048, Height: 2048}, ""},
+	}
+	for _, c := range cases {
+		got := settingsWarnings(c.p, c.r)
+		if (c.want == "" && len(got) != 0) || (c.want != "" && (len(got) != 1 || !strings.Contains(got[0], c.want))) {
+			t.Errorf("%+v %+v: got %q, want %q", c.p, c.r, got, c.want)
+		}
+	}
+}
+
+func TestGenerateReportsSettingsWarnings(t *testing.T) {
+	rec := &recorder{}
+	g := &Generation{Engine: &engine.Fake{}, Log: quiet, Events: rec,
+		Profile: func() ModelProfile { return ModelProfile{OneStep: true, NativeSize: 512} }}
+	srv := newGenWith(t, g)
+	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"x","steps":20,"cfg":7}`).Body)
+	if evs[len(evs)-1].name != "complete" {
+		t.Fatal("a warning must not stop the request")
+	}
+	if !strings.Contains(rec.all(), "warning this is a one-step model") {
+		t.Fatalf("events:\n%s", rec.all())
+	}
+}

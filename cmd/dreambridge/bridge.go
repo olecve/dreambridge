@@ -65,7 +65,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		tail:       diag.NewTail(30),
 	}
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
-	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL}
+	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
 		device, _ := os.Hostname()
@@ -259,6 +259,19 @@ func eventsOrNoop(e server.Events) server.Events {
 	return e
 }
 
+// profile describes the model in use, for settings warnings.
+func (r *bridge) profile() server.ModelProfile {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cur.engine != "sdserver" {
+		return server.ModelProfile{} // the fake engine takes any settings
+	}
+	return server.ModelProfile{
+		OneStep:    strings.Contains(strings.ToLower(filepath.Base(r.cur.model)), "sdxs"),
+		NativeSize: r.cur.modelSize,
+	}
+}
+
 // isSDXL reports whether the model in use is SDXL.
 func (r *bridge) isSDXL() bool {
 	r.mu.Lock()
@@ -275,6 +288,7 @@ func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
 		BaseURL: fmt.Sprintf("http://127.0.0.1:%d", r.base.port),
 		OutDir:  r.outputsDir,
 		Steps:   c.steps, CFG: c.cfg, Width: c.modelSize, Height: c.modelSize,
+		Scheduler: c.scheduler,
 	})
 }
 

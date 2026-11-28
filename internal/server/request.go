@@ -207,3 +207,26 @@ func aspectTargetSize(ratio string, canvas int) (w, h int, ok bool) {
 	}
 	return max(canvas*rw/rh/8*8, 8), canvas, true
 }
+
+// ModelProfile is what the server knows about the model in use.
+type ModelProfile struct {
+	OneStep    bool // a one-step model such as SDXS: 1 step, CFG 1
+	NativeSize int  // the size it was trained at: 512 (SD 1.5) or 1024 (SDXL); 0 if unknown
+}
+
+// settingsWarnings lists settings that usually give broken or poor images
+// with this model.
+func settingsWarnings(p ModelProfile, r engine.Request) []string {
+	var out []string
+	if p.OneStep && (r.Steps > 4 || r.CFG > 2) {
+		out = append(out, fmt.Sprintf("this is a one-step model (SDXS): use 1 step and CFG 1; %d steps and CFG %g give broken images", r.Steps, r.CFG))
+	}
+	side := max(r.Width, r.Height)
+	switch {
+	case p.NativeSize >= 1024 && side < 768:
+		out = append(out, fmt.Sprintf("SDXL works best at about 1024×1024; %d×%d usually looks poor", r.Width, r.Height))
+	case p.NativeSize > 0 && p.NativeSize <= 512 && side > 1024:
+		out = append(out, fmt.Sprintf("SD 1.5 models were trained at 512×512; at %d×%d they often repeat or break the subject (generate at 512 and upscale)", r.Width, r.Height))
+	}
+	return out
+}

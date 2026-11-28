@@ -30,16 +30,17 @@ const (
 
 // Options describes the test generation.
 type Options struct {
-	BaseURL  string // generation port, for example http://127.0.0.1:8081
-	OutDir   string // where the PNG is saved
-	Prompt   string
-	Negative string
-	Steps    int
-	CFG      float64
-	Width    int
-	Height   int
-	Seed     uint32
-	Client   *http.Client
+	BaseURL   string // generation port, for example http://127.0.0.1:8081
+	OutDir    string // where the PNG is saved
+	Prompt    string
+	Negative  string
+	Steps     int
+	CFG       float64
+	Width     int
+	Height    int
+	Seed      uint32
+	Scheduler string // Local Dream name, "" for the server's default
+	Client    *http.Client
 	// Progress, if set, is called for each progress event.
 	Progress func(step, total int)
 }
@@ -76,6 +77,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		"width":           opt.Width,
 		"height":          opt.Height,
 		"seed":            opt.Seed,
+		"scheduler":       opt.Scheduler,
 		"output_format":   "png",
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opt.BaseURL, "/")+"/generate", bytes.NewReader(body))

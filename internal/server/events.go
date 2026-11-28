@@ -35,6 +35,9 @@ type Events interface {
 	GenerateProgress(step, total int)
 	// GenerateDone is called when a generation ends. err is nil on success.
 	GenerateDone(t Timing, err error)
+	// SettingsWarning is called when a request's settings do not suit the
+	// model, for example 20 steps on a one-step model. The request still runs.
+	SettingsWarning(msg string)
 }
 
 // Timing breaks down where a generation's time went.
@@ -57,6 +60,7 @@ func (NoEvents) ModelSelected(string, int, int, error) {}
 func (NoEvents) GenerateStart(string, int, int, int)   {}
 func (NoEvents) GenerateProgress(int, int)             {}
 func (NoEvents) GenerateDone(Timing, error)            {}
+func (NoEvents) SettingsWarning(string)                {}
 
 func eventsOrNoop(e Events) Events {
 	if e == nil {

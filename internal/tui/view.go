@@ -350,6 +350,9 @@ func (m model) generationLines(s snapshot) []string {
 		lines = append(lines, l+dimStyle.Render("  ("+detail+")"))
 	}
 	lines = append(lines, boldStyle.Render("Total ")+fmt.Sprintf("%d done, %d failed", s.done, s.failed))
+	if s.warning != "" {
+		lines = append(lines, boldStyle.Render("Note  ")+warnStyle.Render(s.warningAt.Format("15:04:05")+" "+s.warning))
+	}
 	if m.notice != "" {
 		style := okStyle
 		if m.noticeErr {

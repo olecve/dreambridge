@@ -41,6 +41,8 @@ func (r *recorder) GenerateStart(p string, w, h, steps int) {
 	r.add("start %q %dx%d %d", p, w, h, steps)
 }
 func (r *recorder) GenerateProgress(step, total int) { r.add("progress %d/%d", step, total) }
+func (r *recorder) SettingsWarning(msg string)       { r.add("warning %s", msg) }
+
 func (r *recorder) GenerateDone(_ Timing, err error) {
 	r.add("done %v", err)
 }

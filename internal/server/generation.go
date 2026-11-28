@@ -34,6 +34,9 @@ type Generation struct {
 	// FixedCanvas, if set, reports whether the current model renders on a
 	// fixed 1024×1024 canvas (SDXL), where aspect_ratio picks the shape.
 	FixedCanvas func() bool
+	// Profile, if set, describes the current model, to warn about settings
+	// that do not suit it.
+	Profile func() ModelProfile
 
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
@@ -129,6 +132,12 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		g.Log.Warn("generate rejected", "id", id, "reason", msg)
 		writeError(w, http.StatusBadRequest, "request_error", msg)
 		return
+	}
+	if g.Profile != nil {
+		for _, w := range settingsWarnings(g.Profile(), req.Request) {
+			g.Log.Warn("settings do not suit the model", "id", id, "warning", w)
+			eventsOrNoop(g.Events).SettingsWarning(w)
+		}
 	}
 	// Prompts and images stay out of the log; settings are enough to debug.
 	g.Log.Info("generate",

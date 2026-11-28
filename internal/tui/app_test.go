@@ -477,3 +477,12 @@ func TestDashboardShowsTimingBreakdown(t *testing.T) {
 		t.Fatalf("timing not shown:\n%s", text)
 	}
 }
+
+func TestDashboardShowsSettingsWarning(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	opt.State.SettingsWarning("this is a one-step model (SDXS): use 1 step and CFG 1")
+	if text := screenText(send(newModel(opt), size, startedMsg{})); !strings.Contains(text, "Note") || !strings.Contains(text, "one-step model (SDXS)") {
+		t.Fatalf("warning not shown:\n%s", text)
+	}
+}
