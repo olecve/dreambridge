@@ -13,7 +13,8 @@ There is a ready-made Intel package on the [release page](https://github.com/ole
     very roughly 1–3 minutes per SD 1.5 image (512×512, 20 steps) on an Intel i7/i9. Start with the small SDXS model (1 step).
 - **GPU memory:** the Metal build starts on an Intel Iris Plus GPU, but that GPU gets only about 1.5 GB.
   SD 1.5 models need about 1.6 GB for the UNet alone, so generation fails with `cannot make enough memory
-  available on MTL0`. Use CPU only (press `s` on the dashboard), or the small SDXS model, which fits.
+  available on MTL0`. Download **Stable Diffusion 1.5 Q4_0** from the picker instead: its UNet needs about 0.5 GB.
+  The small SDXS model fits too. CPU only (press `s` on the dashboard) also works, but it is very slow.
 - **Requirements:** macOS 12 (Monterey) or newer, and a CPU with AVX2 (Intel Macs from 2013 on).
 - The Intel builds are cross-compiled on Apple Silicon and tested there under Rosetta only, not on a real Intel Mac yet.
 
