@@ -2,7 +2,6 @@ package sysstat
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -86,19 +85,7 @@ func (s *gpuState) read() []GPU {
 	if r, _, _ := procPdhCollectQueryData.Call(s.query); r != 0 {
 		return nil
 	}
-	// Load per adapter: per engine type, the sum over processes; the busiest
-	// engine type is the adapter's load, as Task Manager shows it.
-	perType := map[string]map[string]float64{} // luid → engine type → %
-	for name, v := range counterArray(s.engines) {
-		luid, typ := engineInstance(name)
-		if luid == "" {
-			continue
-		}
-		if perType[luid] == nil {
-			perType[luid] = map[string]float64{}
-		}
-		perType[luid][typ] += v
-	}
+	load := adapterLoad(counterArray(s.engines))
 	mem := map[string]float64{}
 	if s.memory != 0 {
 		for name, v := range counterArray(s.memory) {
@@ -112,11 +99,8 @@ func (s *gpuState) read() []GPU {
 	seen := map[string]bool{}
 	addGPU := func(luid, name string, total uint64) {
 		g := newGPU(name)
-		if types, ok := perType[luid]; ok {
-			g.Busy = 0
-			for _, v := range types {
-				g.Busy = max(g.Busy, min(v, 100))
-			}
+		if v, ok := load[luid]; ok {
+			g.Busy = v
 		}
 		if v, ok := mem[luid]; ok {
 			g.MemUsed = uint64(v)
@@ -130,32 +114,12 @@ func (s *gpuState) read() []GPU {
 	for _, a := range s.adapters {
 		addGPU(a.luid, a.name, a.dedicated)
 	}
-	for luid := range perType { // adapters DXGI did not list
+	for luid := range load { // adapters DXGI did not list
 		if !seen[luid] {
 			addGPU(luid, "GPU "+luid, 0)
 		}
 	}
 	return mergeLHM(out, s.lhm.read())
-}
-
-var engineRe = regexp.MustCompile(`luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+).*engtype_(.+)$`)
-var luidRe = regexp.MustCompile(`luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)`)
-
-// engineInstance splits "pid_1_luid_0x00000000_0x0000D1B2_phys_0_eng_0_engtype_3D".
-func engineInstance(name string) (luid, typ string) {
-	m := engineRe.FindStringSubmatch(name)
-	if m == nil {
-		return "", ""
-	}
-	return strings.ToLower(m[1]), m[2]
-}
-
-func luidOf(name string) string {
-	m := luidRe.FindStringSubmatch(name)
-	if m == nil {
-		return ""
-	}
-	return strings.ToLower(m[1])
 }
 
 type pdhFmtCounterValueItemDouble struct {
