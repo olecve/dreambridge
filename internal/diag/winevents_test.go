@@ -19,6 +19,7 @@ const sampleEvents = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/eve
 <Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{331c3b3a-2005-44c2-ac5e-77220c37d6b4}'/><EventID>41</EventID><Version>8</Version><Level>1</Level><TimeCreated SystemTime='2026-11-28T13:31:06.5000000Z'/></System><EventData><Data Name='BugcheckCode'>0</Data><Data Name='BugcheckParameter1'>0x0</Data><Data Name='PowerButtonTimestamp'>0</Data></EventData></Event>
 <Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2026-11-27T09:00:00Z'/></System><EventData><Data Name='BugcheckCode'>278</Data></EventData></Event>
 <Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-WER-SystemErrorReporting'/><EventID Qualifiers='16384'>1001</EventID><Level>2</Level><TimeCreated SystemTime='2026-11-27T09:00:10Z'/></System><EventData><Data Name='param1'>0x00000124 (0x0000000000000000, 0xffffb00000001234, 0x00000000be000000, 0x00000000800400a1)</Data><Data Name='param2'>C:\Windows\Minidump\112726-9000-01.dmp</Data></EventData></Event>
+<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Something-Else'/><EventID>1001</EventID><Level>4</Level><TimeCreated SystemTime='2026-11-28T12:00:00Z'/></System></Event>
 `
 
 func TestParseSystemEvents(t *testing.T) {
@@ -87,7 +88,7 @@ func TestParseSystemEventsEmpty(t *testing.T) {
 
 func TestSystemEventQuery(t *testing.T) {
 	q := systemEventQuery(7)
-	for _, want := range []string{"Microsoft-Windows-WHEA-Logger", "EventID=41", "EventID=1001", "EventID=4101", "EventID=6008", "604800000"} {
+	for _, want := range []string{"Microsoft-Windows-WHEA-Logger", "EventID=41", "Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001", "EventID=4101", "EventID=6008", "604800000"} {
 		if !strings.Contains(q, want) {
 			t.Errorf("query lacks %q: %s", want, q)
 		}

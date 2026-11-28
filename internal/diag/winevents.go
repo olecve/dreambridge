@@ -58,8 +58,7 @@ func (e SystemEvent) Kind() EventKind {
 			return EventBlueScreen
 		}
 		return EventPowerLoss
-	case e.Provider == providerBugCheck && e.ID == 1001,
-		strings.EqualFold(e.Provider, "BugCheck") && e.ID == 1001:
+	case e.Provider == providerBugCheck && e.ID == 1001:
 		return EventBlueScreen
 	case e.Provider == providerWHEA:
 		return EventHardware
@@ -189,10 +188,10 @@ func (e SystemEvent) Hint() string {
 
 // systemEventQuery selects the crash-related records of the last days.
 func systemEventQuery(days int) string {
-	return fmt.Sprintf("*[System[(Provider[@Name='%s'] or (Provider[@Name='%s'] and EventID=41) or EventID=1001 or "+
+	return fmt.Sprintf("*[System[(Provider[@Name='%s'] or (Provider[@Name='%s'] and EventID=41) or (Provider[@Name='%s'] and EventID=1001) or "+
 		"(Provider[@Name='%s'] and EventID=4101) or (Provider[@Name='%s'] and EventID=6008)) and "+
 		"TimeCreated[timediff(@SystemTime) <= %d]]]",
-		providerWHEA, providerKernelPower, providerDisplay, providerEventLog, int64(days)*24*3600*1000)
+		providerWHEA, providerKernelPower, providerBugCheck, providerDisplay, providerEventLog, int64(days)*24*3600*1000)
 }
 
 // ReadSystemEvents returns the crash-related records of the last days from
@@ -252,6 +251,9 @@ func ParseSystemEvents(data []byte) ([]SystemEvent, error) {
 			} else {
 				e.Values = append(e.Values, d.Value)
 			}
+		}
+		if e.Kind() == EventOther {
+			continue // not a crash record, even if the query let it through
 		}
 		out = append(out, e)
 	}
