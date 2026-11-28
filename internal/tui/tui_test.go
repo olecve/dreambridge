@@ -142,3 +142,20 @@ func TestUpscalerCatalogEntriesAreComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestUpscalerLinksOutsideTheModelsFolderAreSkipped(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(filepath.Join(models, "upscalers"), 0o755)
+	outside := filepath.Join(dir, "elsewhere.pth")
+	os.WriteFile(outside, []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(models, "kept.pth"), []byte("x"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(models, "upscalers", "outside.pth")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	os.Symlink(filepath.Join(models, "kept.pth"), filepath.Join(models, "upscalers", "inside.pth"))
+	ups := FindUpscalers([]string{models})
+	if len(ups) != 1 || filepath.Base(ups[0].Path) != "inside.pth" {
+		t.Fatalf("upscalers %+v: only links inside the models folder load", ups)
+	}
+}

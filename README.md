@@ -510,7 +510,8 @@ Local Dream's upscale button sends an image to `/upscale` and gets it back 4× l
 small model; the client chooses which one each time, from the list dreambridge offers.
 
 - **Where they go:** an `upscalers` folder inside a models folder, for example `models/upscalers/`. The picker lists
-  them in their own **Upscalers** group and does not offer them as diffusion models.
+  them in their own **Upscalers** group and does not offer them as diffusion models. A link there must point to a
+  file inside the same models folder: `sd-server` loads upscalers only from there, so other links are not listed.
 - **Download:** the Upscalers group offers three that `sd-server` runs (each checked in a real `sd-server`):
 
   | Upscaler | Size | Good for |

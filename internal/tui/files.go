@@ -33,13 +33,26 @@ func FindUpscalers(dirs []string) []ModelFile {
 		if err != nil {
 			continue
 		}
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue
+		}
 		for _, e := range entries {
-			info, err := e.Info()
-			if err != nil || e.IsDir() || !upscalerExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			if !upscalerExts[strings.ToLower(filepath.Ext(e.Name()))] {
 				continue
 			}
 			abs, err := filepath.Abs(filepath.Join(up, e.Name()))
 			if err != nil || seen[abs] {
+				continue
+			}
+			// sd-server loads only files inside its --model-dir, the
+			// models folder, and checks where a link really points.
+			real, err := filepath.EvalSymlinks(abs)
+			if err != nil || !inside(root, real) {
+				continue
+			}
+			info, err := os.Stat(real)
+			if err != nil || info.IsDir() {
 				continue
 			}
 			seen[abs] = true
@@ -120,4 +133,10 @@ func humanSize(n int64) string {
 	default:
 		return fmt.Sprintf("%d KB", n/1024)
 	}
+}
+
+// inside reports whether path is in dir or below it.
+func inside(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
