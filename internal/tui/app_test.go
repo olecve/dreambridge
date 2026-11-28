@@ -1,0 +1,351 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/olecve/dreambridge/internal/selftest"
+)
+
+// fakeBackend records what the UI asks for.
+type fakeBackend struct {
+	mu      sync.Mutex
+	used    []Choice
+	useErr  error
+	health  error
+	tests   int
+	testRes selftest.Result
+	testErr error
+}
+
+func (b *fakeBackend) Use(c Choice) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.used = append(b.used, c)
+	return b.useErr
+}
+func (b *fakeBackend) Health(context.Context) error { return b.health }
+func (b *fakeBackend) SelfTest(context.Context) (selftest.Result, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tests++
+	return b.testRes, b.testErr
+}
+func (b *fakeBackend) Status() Status {
+	return Status{Engine: "sd-server", Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
+}
+
+func testOptions(t *testing.T, b *fakeBackend) Options {
+	models := t.TempDir()
+	os.WriteFile(filepath.Join(models, "local-model.gguf"), []byte("x"), 0o644)
+	return Options{
+		Backend: b, State: NewState(), Version: "v-test",
+		SDServer: "/bin/sd-server", ModelDirs: []string{models}, DownloadDir: models,
+		Download: func(context.Context, string, string, func(int64, int64)) (string, error) {
+			return "", errors.New("no download in this test")
+		},
+	}
+}
+
+// send applies messages and returns the updated model.
+func send(m tea.Model, msgs ...tea.Msg) model {
+	for _, msg := range msgs {
+		m, _ = m.Update(msg)
+	}
+	return m.(model)
+}
+
+func key(s string) tea.KeyPressMsg {
+	switch s {
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	}
+	return tea.KeyPressMsg{Code: rune(s[0]), Text: s}
+}
+
+// run executes a command and feeds its message back, like the program does.
+func run(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("expected a command")
+	}
+	return send(m, cmd())
+}
+
+// screenText is the visible screen with runs of spaces collapsed, so tests
+// can match "esc back" whatever the padding.
+func screenText(m model) string {
+	lines := strings.Split(visible(m.View().Content), "\n")
+	for i, l := range lines {
+		lines[i] = strings.Join(strings.Fields(l), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+var size = tea.WindowSizeMsg{Width: 120, Height: 40}
+
+func TestPickerListsModelsDownloadsAndFake(t *testing.T) {
+	m := send(newModel(testOptions(t, &fakeBackend{})), size)
+	text := screenText(m)
+	for _, want := range []string{"Choose a model", "local-model.gguf", "⬇ " + Catalog[0].Name, "⬇ Paste a link", "Fake engine", "enter choose"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if m.items[m.cursor].kind != itemLocal {
+		t.Fatalf("cursor should start on the local model, is on %v", m.items[m.cursor].kind)
+	}
+}
+
+func TestPickerStartsLocalModel(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size)
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if len(b.used) != 1 || filepath.Base(b.used[0].ModelPath) != "local-model.gguf" {
+		t.Fatalf("used %+v", b.used)
+	}
+	if m.screen != screenRun || m.starting {
+		t.Fatalf("screen %v starting %v", m.screen, m.starting)
+	}
+	text := screenText(send(m, tickMsg{}))
+	for _, want := range []string{"192.168.1.20", "control :8808", "generation :8081", "t test image", "m change model"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("dashboard missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestPickerFakeEngineAndBack(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size)
+	m = send(m, key("up")) // wraps to the last item: the fake engine
+	if m.items[m.cursor].kind != itemFake {
+		t.Fatalf("cursor on %v", m.items[m.cursor].kind)
+	}
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if !b.used[0].Fake {
+		t.Fatalf("used %+v", b.used)
+	}
+	// m opens the picker again; esc returns to the dashboard.
+	m = send(m, key("m"))
+	if m.screen != screenPicker || !strings.Contains(screenText(m), "esc back") {
+		t.Fatalf("picker not shown with back: %v", m.screen)
+	}
+	if m = send(m, key("esc")); m.screen != screenRun {
+		t.Fatal("esc did not return to the dashboard")
+	}
+}
+
+func TestPasteLinkStartsDownload(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	var gotURL, gotName string
+	opt.Download = func(_ context.Context, rawURL, fileName string, progress func(int64, int64)) (string, error) {
+		gotURL, gotName = rawURL, fileName
+		progress(50, 100)
+		path := filepath.Join(opt.DownloadDir, "pasted.safetensors")
+		return path, os.WriteFile(path, []byte("x"), 0o644)
+	}
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemLink {
+			m.cursor = i
+		}
+	}
+	m = send(m, key("enter"), tea.PasteMsg{Content: "https://example.com/pasted.safetensors\n"})
+	if !strings.Contains(screenText(m), "https://example.com/pasted.safetensors") {
+		t.Fatalf("pasted text not shown:\n%s", screenText(m))
+	}
+	next, cmd := m.Update(key("enter"))
+	m = next.(model)
+	// Feed download events until it is done.
+	for m.dl != nil {
+		next, cmd = m.Update(cmd())
+		m = next.(model)
+	}
+	if gotURL != "https://example.com/pasted.safetensors" || gotName != "" {
+		t.Fatalf("download got %q %q", gotURL, gotName)
+	}
+	if it := m.items[m.cursor]; filepath.Base(it.path) != "pasted.safetensors" || !strings.Contains(m.note, "Saved") {
+		t.Fatalf("downloaded model not selected: %+v, note %q", it, m.note)
+	}
+}
+
+func TestCatalogDownloadErrorIsShown(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Download = func(context.Context, string, string, func(int64, int64)) (string, error) {
+		return "", errors.New("HTTP 404")
+	}
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if m.dl != nil || !strings.Contains(screenText(m), "Download failed: HTTP 404") {
+		t.Fatalf("error not shown:\n%s", screenText(m))
+	}
+}
+
+func TestTypedPathInput(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	file := filepath.Join(opt.ModelDirs[0], "local-model.gguf")
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemPath {
+			m.cursor = i
+		}
+	}
+	m = send(m, key("enter"))
+	for _, r := range "/no/such" {
+		m = send(m, key(string(r)))
+	}
+	m = send(m, key("enter"))
+	if !strings.Contains(m.note, "Not a file") {
+		t.Fatalf("note %q", m.note)
+	}
+	m = send(m, key("enter"), tea.PasteMsg{Content: `"` + file + `"`})
+	next, cmd := m.Update(key("enter"))
+	run(t, next.(model), cmd)
+	if len(b.used) != 1 || b.used[0].ModelPath != file {
+		t.Fatalf("used %+v", b.used)
+	}
+}
+
+func TestDashboardSelfTest(t *testing.T) {
+	b := &fakeBackend{testRes: selftest.Result{Path: "/out/test.png", Width: 512, Height: 512, GenMs: 4200}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	m = send(m, startedMsg{})
+	next, cmd := m.Update(key("t"))
+	m = next.(model)
+	if !m.testing || !strings.Contains(screenText(m), "generating a test image") {
+		t.Fatal("test not started")
+	}
+	m = run(t, m, cmd)
+	if b.tests != 1 || m.testing || !strings.Contains(screenText(m), "test image saved (512x512, 4.2s): /out/test.png") {
+		t.Fatalf("result not shown:\n%s", screenText(m))
+	}
+
+	b.testErr = errors.New("out of memory")
+	next, cmd = m.Update(key("t"))
+	m = run(t, next.(model), cmd)
+	if !strings.Contains(screenText(m), "test failed: out of memory") {
+		t.Fatalf("error not shown:\n%s", screenText(m))
+	}
+}
+
+func TestDashboardStartFailureAndHealth(t *testing.T) {
+	b := &fakeBackend{useErr: errors.New("sd-server not found"), health: errors.New("no models loaded")}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{ModelPath: "m.gguf"}
+	m := send(newModel(opt), size)
+	m = run(t, m, m.use(*opt.Start))
+	if !strings.Contains(screenText(m), "Failed to start: sd-server not found") || !strings.Contains(screenText(m), "● failed") {
+		t.Fatalf("start error not shown:\n%s", screenText(m))
+	}
+	b.useErr = nil
+	m = send(m, startedMsg{}, healthMsg{b.health})
+	if text := screenText(m); !strings.Contains(text, "● not ready") || !strings.Contains(text, "no models loaded") {
+		t.Fatalf("health not shown:\n%s", text)
+	}
+}
+
+func TestDashboardShowsGenerationAndLogs(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	for i := 0; i < 100; i++ {
+		opt.State.Write([]byte("log line " + string(rune('A'+i%26)) + "\n"))
+	}
+	opt.State.SetHealth(nil)
+	opt.State.GenerateStart("a red fox", 512, 512, 20)
+	opt.State.GenerateProgress(10, 20)
+	opt.State.Request("10.0.0.5", "POST", "/generate", 200, time.Second)
+	m := send(newModel(opt), size, startedMsg{})
+	text := screenText(m)
+	for _, want := range []string{"● generating", "10/20", `"a red fox"`, "10.0.0.5", "log line"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q:\n%s", want, text)
+		}
+	}
+	if lines := strings.Split(m.View().Content, "\n"); len(lines) != size.Height {
+		t.Fatalf("view has %d lines, want %d", len(lines), size.Height)
+	}
+	// Scrolling up shows the hint, End follows again.
+	m = send(m, key("up"), key("up"))
+	if !strings.Contains(screenText(m), "scrolled up 2 lines") {
+		t.Fatalf("no scroll hint:\n%s", screenText(m))
+	}
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if m.logScroll != 0 {
+		t.Fatal("End did not follow the log")
+	}
+	// l shows the log full screen.
+	if full := screenText(send(m, key("l"))); strings.Contains(full, "Connect your web UI") {
+		t.Fatal("full log still shows the dashboard")
+	}
+}
+
+func TestQuitAsksFirst(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, startedMsg{}, key("q"))
+	if !m.confirmQuit || !strings.Contains(screenText(m), "Stop dreambridge and sd-server?") {
+		t.Fatal("no confirmation")
+	}
+	if m = send(m, key("n")); m.confirmQuit {
+		t.Fatal("n did not cancel")
+	}
+	m = send(m, key("q"))
+	if _, cmd := m.Update(key("y")); cmd == nil {
+		t.Fatal("y did not quit")
+	}
+}
+
+func TestOpenOutputs(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	var opened string
+	opt.OpenFolder = func(p string) error { opened = p; return nil }
+	m := send(newModel(opt), size, startedMsg{}, tickMsg{}, key("o"))
+	if opened != "/out" || !strings.Contains(screenText(m), "opened /out") {
+		t.Fatalf("opened %q", opened)
+	}
+}
+
+func TestNoSDServerOnlyFakeRuns(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.SDServer = ""
+	m := send(newModel(opt), size)
+	if !strings.Contains(screenText(m), "sd-server not found") {
+		t.Fatal("no warning")
+	}
+	m.cursor = 0 // the local model
+	m = send(m, key("enter"))
+	if m.screen != screenPicker || !strings.Contains(m.note, "sd-server was not found") {
+		t.Fatalf("local model should not start: screen %v note %q", m.screen, m.note)
+	}
+}

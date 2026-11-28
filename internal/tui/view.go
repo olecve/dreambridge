@@ -1,0 +1,312 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func (m model) View() tea.View {
+	var content string
+	switch {
+	case m.width == 0:
+		content = ""
+	case m.screen == screenPicker:
+		content = m.viewPicker()
+	default:
+		content = m.viewRun()
+	}
+	v := tea.NewView(content)
+	v.AltScreen = true
+	v.WindowTitle = "dreambridge"
+	return v
+}
+
+// frame cuts lines to the screen and pins footer to the last rows.
+func (m model) frame(lines []string, footer ...string) string {
+	h := max(m.height, 1)
+	room := h - len(footer)
+	if len(lines) > room {
+		lines = lines[:max(room, 0)]
+	}
+	for len(lines) < room {
+		lines = append(lines, "")
+	}
+	lines = append(lines, footer...)
+	for i := range lines {
+		lines[i] = fit(lines[i], m.width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// --- Picker ------------------------------------------------------------------
+
+func (m model) viewPicker() string {
+	w := m.width
+	lines := []string{
+		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render("Choose a model"),
+		"",
+	}
+	if m.opt.SDServer == "" {
+		lines = append(lines, warnStyle.Render("sd-server not found: only the fake engine can run. Put the stable-diffusion.cpp"),
+			warnStyle.Render("files in a \"sdcpp\" folder next to dreambridge, or pass -sd-server-bin."), "")
+	}
+
+	heading := ""
+	for i, it := range m.items {
+		var h string
+		switch it.kind {
+		case itemLocal:
+			h = "Models on this computer"
+		case itemCatalog, itemLink:
+			h = "Download"
+		default:
+			h = "Other"
+		}
+		if h != heading {
+			if heading != "" {
+				lines = append(lines, "")
+			}
+			lines = append(lines, dimStyle.Render(h))
+			heading = h
+		}
+		lines = append(lines, m.itemLine(it, i == m.cursor, w))
+	}
+	lines = append(lines, "")
+
+	switch {
+	case m.dl != nil:
+		lines = append(lines, m.downloadLines(w)...)
+	case m.input == inputLink:
+		lines = append(lines,
+			boldStyle.Render("Paste a link")+dimStyle.Render(" (Hugging Face file or page, Civitai download or version page, or a direct link)"),
+			"› "+m.inputText+cursorStyle.Render("▌"),
+			dimStyle.Render("Set HF_TOKEN or CIVITAI_TOKEN before starting dreambridge for files that need a login."))
+	case m.input == inputPath:
+		lines = append(lines, boldStyle.Render("Path to a model file")+dimStyle.Render(" (you can drag the file into this window)"),
+			"› "+m.inputText+cursorStyle.Render("▌"))
+	case m.note != "":
+		if m.noteErr {
+			lines = append(lines, errStyle.Render(m.note))
+		} else {
+			lines = append(lines, okStyle.Render(m.note))
+		}
+	}
+
+	var footer string
+	switch {
+	case m.dl != nil:
+		footer = keyBar(w, "esc", "stop download (resume later)", "ctrl+c", "quit")
+	case m.input != inputNone:
+		footer = keyBar(w, "enter", "ok", "esc", "cancel", "ctrl+u", "clear")
+	default:
+		pairs := []string{"↑↓", "move", "enter", "choose", "r", "rescan"}
+		if m.canBack {
+			pairs = append(pairs, "esc", "back")
+		}
+		pairs = append(pairs, "q", "quit")
+		footer = keyBar(w, pairs...)
+	}
+	return m.frame(lines, footer)
+}
+
+func (m model) itemLine(it item, selected bool, width int) string {
+	pointer := "  "
+	if selected {
+		pointer = cursorStyle.Render("› ")
+	}
+	label, size, note := "", "", ""
+	switch it.kind {
+	case itemLocal:
+		label, size = filepath.Base(it.path), humanSize(it.size)
+		note = filepath.Dir(it.path)
+		if !it.ready {
+			note = "needs sd-server"
+		}
+	case itemCatalog:
+		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
+	case itemLink:
+		label = "⬇ Paste a link…"
+		note = "Hugging Face, Civitai or a direct link"
+	case itemPath:
+		label = "Enter a path to a model file…"
+	case itemFake:
+		label = "Fake engine"
+		note = "test images, no model needed"
+	}
+	if selected {
+		label = cursorStyle.Render(fmt.Sprintf("%-44s", label))
+	} else {
+		label = fmt.Sprintf("%-44s", label)
+	}
+	return fit(fmt.Sprintf("%s%s %8s  %s", pointer, label, size, dimStyle.Render(note)), width)
+}
+
+func (m model) downloadLines(width int) []string {
+	d := m.dl
+	lines := []string{boldStyle.Render("Downloading ") + d.name}
+	speed := ""
+	if secs := time.Since(d.start).Seconds(); secs > 0.5 && d.done > 0 {
+		speed = "  " + humanSize(int64(float64(d.done)/secs)) + "/s"
+	}
+	if d.total > 0 {
+		pct := int(d.done * 100 / d.total)
+		barWidth := min(40, max(width-40, 10))
+		lines = append(lines, fmt.Sprintf("%s %3d%%  %s / %s%s", okStyle.Render(bar(int(d.done/1024), int(d.total/1024), barWidth)), pct, humanSize(d.done), humanSize(d.total), speed))
+	} else {
+		lines = append(lines, humanSize(d.done)+speed)
+	}
+	return lines
+}
+
+// --- Dashboard -----------------------------------------------------------------
+
+func (m model) viewRun() string {
+	w := m.width
+	s := m.opt.State.snapshot()
+	st := m.status
+	if st.GenPort == 0 {
+		st = m.opt.Backend.Status()
+	}
+
+	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
+		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
+	var lines []string
+	lines = append(lines, header)
+	if m.startErr != "" {
+		lines = append(lines, errStyle.Render("Failed to start: "+m.startErr))
+	} else if s.healthKnown && s.healthErr != nil && !m.starting {
+		lines = append(lines, warnStyle.Render("Not ready: "+s.healthErr.Error()))
+	}
+
+	if !m.logFull {
+		lines = append(lines, rule(w), boldStyle.Render("Connect your web UI or the Local Dream app to:"))
+		ports := fmt.Sprintf("generation :%d", st.GenPort)
+		if st.ControlPort != 0 {
+			ports = fmt.Sprintf("control :%d   ", st.ControlPort) + ports
+		}
+		hosts := st.Addrs
+		if st.LocalOnly {
+			hosts = nil
+		}
+		for _, h := range append(append([]string(nil), hosts...), "localhost") {
+			lines = append(lines, "  "+addrStyle.Render(fmt.Sprintf("%-15s", h))+" "+ports)
+		}
+		if st.LocalOnly {
+			lines = append(lines, warnStyle.Render("  Local only (-local-only): other devices cannot connect."))
+		} else {
+			lines = append(lines, dimStyle.Render("  Other devices: allow dreambridge in the firewall if they cannot connect."))
+		}
+		if s.selected != "" {
+			l := dimStyle.Render("Client selected: ") + s.selected + dimStyle.Render("  at "+s.selectedAt.Format("15:04:05"))
+			if s.selectedErr != "" {
+				l += errStyle.Render("  " + s.selectedErr)
+			}
+			lines = append(lines, l)
+		}
+		lines = append(lines, rule(w))
+		lines = append(lines, m.generationLines(s)...)
+		lines = append(lines, rule(w), boldStyle.Render("Requests"))
+		reqs := lastN(s.requests, 5)
+		if len(reqs) == 0 {
+			lines = append(lines, dimStyle.Render("  none yet"))
+		}
+		for _, r := range reqs {
+			lines = append(lines, "  "+r)
+		}
+	}
+
+	// The log fills the rest of the screen.
+	footer := m.runFooter(w)
+	lines = append(lines, rule(w))
+	logTitle := boldStyle.Render("Log")
+	if st.LogPath != "" {
+		logTitle += dimStyle.Render("  full log: " + st.LogPath)
+	}
+	lines = append(lines, logTitle)
+	room := m.height - len(lines) - len(footer)
+	if room > 0 {
+		lines = append(lines, m.logWindow(s.logs, room)...)
+	}
+	return m.frame(lines, footer...)
+}
+
+func (m model) engineBadge(s snapshot) string {
+	switch {
+	case m.startErr != "":
+		return errStyle.Render("● failed")
+	case m.starting:
+		return warnStyle.Render("● starting")
+	case !s.healthKnown:
+		return warnStyle.Render("● checking")
+	case s.healthErr != nil:
+		return errStyle.Render("● not ready")
+	case s.busy:
+		return addrStyle.Render("● generating")
+	default:
+		return okStyle.Render("● ready")
+	}
+}
+
+func (m model) generationLines(s snapshot) []string {
+	var lines []string
+	if s.busy {
+		lines = append(lines,
+			boldStyle.Render("Now   ")+fmt.Sprintf("%dx%d  ", s.width, s.height)+okStyle.Render(bar(s.step, s.total, 20))+
+				fmt.Sprintf(" %d/%d  %s", s.step, s.total, roundDur(s.now.Sub(s.jobStart))),
+			"      "+dimStyle.Render(quote(s.prompt)))
+	} else {
+		lines = append(lines, boldStyle.Render("Now   ")+dimStyle.Render("idle, waiting for requests"))
+	}
+	switch {
+	case s.lastDone.IsZero():
+		lines = append(lines, boldStyle.Render("Last  ")+dimStyle.Render("-"))
+	case s.lastErr != "":
+		lines = append(lines, boldStyle.Render("Last  ")+errStyle.Render("failed: "+s.lastErr))
+	default:
+		l := boldStyle.Render("Last  ") + fmt.Sprintf("%s, %d steps, %s", s.lastSize, s.lastSteps, roundDur(s.lastTook))
+		if s.lastFirstMs > 0 {
+			l += dimStyle.Render(fmt.Sprintf("  (first step %dms)", s.lastFirstMs))
+		}
+		lines = append(lines, l)
+	}
+	lines = append(lines, boldStyle.Render("Total ")+fmt.Sprintf("%d done, %d failed", s.done, s.failed))
+	if m.notice != "" {
+		style := okStyle
+		if m.noticeErr {
+			style = errStyle
+		}
+		if m.testing {
+			style = warnStyle
+		}
+		lines = append(lines, boldStyle.Render("Test  ")+style.Render(m.notice))
+	}
+	return lines
+}
+
+func (m model) logWindow(logs []string, room int) []string {
+	end := len(logs) - min(m.logScroll, max(len(logs)-room, 0))
+	start := max(end-room, 0)
+	var out []string
+	for _, l := range logs[start:end] {
+		out = append(out, dimStyle.Render("  "+l))
+	}
+	if m.logScroll > 0 && len(out) > 0 {
+		out[len(out)-1] = warnStyle.Render(fmt.Sprintf("  ↓ scrolled up %d lines, press End to follow", len(logs)-end))
+	}
+	return out
+}
+
+func (m model) runFooter(w int) []string {
+	if m.confirmQuit {
+		return []string{bannerStyle.Render(" Stop dreambridge and sd-server? ") + "  " + keyBar(w-40, "y", "yes", "n", "no")}
+	}
+	full := "full log"
+	if m.logFull {
+		full = "dashboard"
+	}
+	return []string{keyBar(w, "t", "test image", "o", "outputs", "m", "change model", "l", full, "↑↓", "scroll log", "q", "quit")}
+}

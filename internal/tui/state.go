@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxLogLines     = 200
+	maxLogLines     = 2000
 	maxRequestLines = 50
 )
 

@@ -1,0 +1,445 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/olecve/dreambridge/internal/selftest"
+)
+
+// Run shows the terminal UI until the user quits.
+func Run(opt Options) error {
+	_, err := tea.NewProgram(newModel(opt)).Run()
+	return err
+}
+
+type screen int
+
+const (
+	screenPicker screen = iota
+	screenRun
+)
+
+type inputKind int
+
+const (
+	inputNone inputKind = iota
+	inputLink
+	inputPath
+)
+
+type itemKind int
+
+const (
+	itemLocal itemKind = iota
+	itemCatalog
+	itemLink
+	itemPath
+	itemFake
+)
+
+// item is one row of the model picker.
+type item struct {
+	kind  itemKind
+	path  string // itemLocal
+	size  int64
+	cat   CatalogModel // itemCatalog
+	ready bool         // itemLocal: false when sd-server is missing
+}
+
+type download struct {
+	name        string
+	done, total int64
+	start       time.Time
+	cancel      context.CancelFunc
+	events      chan tea.Msg
+}
+
+type model struct {
+	opt           Options
+	width, height int
+	screen        screen
+
+	// Picker.
+	items     []item
+	cursor    int
+	input     inputKind
+	inputText string
+	dl        *download
+	note      string // message under the picker
+	noteErr   bool
+	canBack   bool // a model is running, so Esc returns to the dashboard
+
+	// Dashboard.
+	status      Status
+	starting    bool
+	startErr    string
+	testing     bool
+	notice      string
+	noticeErr   bool
+	logFull     bool
+	logScroll   int // lines scrolled up from the bottom
+	confirmQuit bool
+}
+
+// Messages.
+type (
+	tickMsg       struct{}
+	healthTickMsg struct{}
+	healthMsg     struct{ err error }
+	startedMsg    struct{ err error }
+	testDoneMsg   struct {
+		res selftest.Result
+		err error
+	}
+	dlProgressMsg struct{ done, total int64 }
+	dlDoneMsg     struct {
+		path string
+		err  error
+	}
+)
+
+func newModel(opt Options) model {
+	m := model{opt: opt}
+	m.buildItems("")
+	if opt.Start != nil {
+		m.screen, m.starting, m.canBack = screenRun, true, true
+	}
+	return m
+}
+
+func (m model) Init() tea.Cmd {
+	cmds := []tea.Cmd{tick(), healthTick()}
+	if m.opt.Start != nil {
+		cmds = append(cmds, m.use(*m.opt.Start))
+	}
+	return tea.Batch(cmds...)
+}
+
+func tick() tea.Cmd {
+	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func healthTick() tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return healthTickMsg{} })
+}
+
+func (m model) checkHealth() tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return healthMsg{m.opt.Backend.Health(ctx)}
+	}
+}
+
+func (m model) use(c Choice) tea.Cmd {
+	return func() tea.Msg { return startedMsg{m.opt.Backend.Use(c)} }
+}
+
+func waitDownload(ch chan tea.Msg) tea.Cmd {
+	return func() tea.Msg { return <-ch }
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case tickMsg:
+		m.status = m.opt.Backend.Status()
+		return m, tick()
+	case healthTickMsg:
+		return m, tea.Batch(m.checkHealth(), healthTick())
+	case healthMsg:
+		m.opt.State.SetHealth(msg.err)
+		return m, nil
+	case startedMsg:
+		m.starting = false
+		m.startErr = ""
+		if msg.err != nil {
+			m.startErr = msg.err.Error()
+		}
+		m.status = m.opt.Backend.Status()
+		return m, m.checkHealth()
+	case testDoneMsg:
+		m.testing = false
+		switch {
+		case msg.err != nil:
+			m.notice, m.noticeErr = "test failed: "+msg.err.Error(), true
+		case msg.res.Warning != "":
+			m.notice, m.noticeErr = fmt.Sprintf("test image saved, but %s: %s", msg.res.Warning, msg.res.Path), true
+		default:
+			m.notice, m.noticeErr = fmt.Sprintf("test image saved (%dx%d, %s): %s",
+				msg.res.Width, msg.res.Height, roundDur(time.Duration(msg.res.GenMs)*time.Millisecond), msg.res.Path), false
+		}
+		return m, nil
+	case dlProgressMsg:
+		if m.dl != nil {
+			m.dl.done, m.dl.total = msg.done, msg.total
+			return m, waitDownload(m.dl.events)
+		}
+		return m, nil
+	case dlDoneMsg:
+		m.dl = nil
+		if msg.err != nil {
+			m.note, m.noteErr = "Download failed: "+msg.err.Error(), true
+			m.buildItems("")
+		} else {
+			m.note, m.noteErr = "Saved "+msg.path+". Press Enter to start it.", false
+			m.buildItems(msg.path)
+		}
+		return m, nil
+	case tea.PasteMsg:
+		if m.input != inputNone {
+			m.inputText += strings.TrimSpace(strings.ReplaceAll(msg.Content, "\n", ""))
+		}
+		return m, nil
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			if m.dl != nil {
+				m.dl.cancel()
+			}
+			return m, tea.Quit
+		}
+		if m.screen == screenPicker {
+			return m.pickerKey(msg)
+		}
+		return m.runKey(msg)
+	}
+	return m, nil
+}
+
+// buildItems rescans the models and selects the one at selectPath, if given.
+func (m *model) buildItems(selectPath string) {
+	dirs := append([]string(nil), m.opt.ModelDirs...)
+	if m.opt.DownloadDir != "" {
+		dirs = append(dirs, m.opt.DownloadDir)
+	}
+	var items []item
+	for _, f := range FindModels(dirs) {
+		items = append(items, item{kind: itemLocal, path: f.Path, size: f.Size, ready: m.opt.SDServer != ""})
+	}
+	if m.canDownload() {
+		for _, c := range Catalog {
+			if _, err := os.Stat(filepath.Join(m.opt.DownloadDir, c.File)); err == nil {
+				continue // already in the local list
+			}
+			items = append(items, item{kind: itemCatalog, cat: c})
+		}
+		items = append(items, item{kind: itemLink})
+	}
+	if m.opt.SDServer != "" {
+		items = append(items, item{kind: itemPath})
+	}
+	items = append(items, item{kind: itemFake})
+	m.items = items
+
+	m.cursor = 0
+	for i, it := range items {
+		if selectPath != "" && it.path == selectPath {
+			m.cursor = i
+			return
+		}
+	}
+	// With no local models, start on the first download.
+	if selectPath == "" && (len(items) == 0 || items[0].kind != itemLocal) {
+		for i, it := range items {
+			if it.kind == itemCatalog {
+				m.cursor = i
+				return
+			}
+		}
+	}
+}
+
+func (m model) canDownload() bool { return m.opt.DownloadDir != "" && m.opt.Download != nil }
+
+func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.input != inputNone {
+		return m.inputKey(msg)
+	}
+	if m.dl != nil {
+		if key == "esc" || key == "q" {
+			m.dl.cancel()
+		}
+		return m, nil
+	}
+	switch key {
+	case "up", "k":
+		m.cursor = (m.cursor - 1 + len(m.items)) % len(m.items)
+	case "down", "j", "tab":
+		m.cursor = (m.cursor + 1) % len(m.items)
+	case "r":
+		m.buildItems("")
+		m.note = ""
+	case "esc":
+		if m.canBack {
+			m.screen = screenRun
+		}
+	case "q":
+		if m.canBack {
+			m.screen, m.confirmQuit = screenRun, true
+			return m, nil
+		}
+		return m, tea.Quit
+	case "enter", "space":
+		return m.choose()
+	}
+	return m, nil
+}
+
+func (m model) choose() (tea.Model, tea.Cmd) {
+	it := m.items[m.cursor]
+	m.note = ""
+	switch it.kind {
+	case itemLocal:
+		if !it.ready {
+			m.note, m.noteErr = "sd-server was not found, so models cannot run. Choose the fake engine, or see README.md.", true
+			return m, nil
+		}
+		return m.start(Choice{ModelPath: it.path})
+	case itemCatalog:
+		return m.startDownload(it.cat.URL, it.cat.File, it.cat.Name)
+	case itemLink:
+		m.input, m.inputText = inputLink, ""
+	case itemPath:
+		m.input, m.inputText = inputPath, ""
+	case itemFake:
+		return m.start(Choice{Fake: true})
+	}
+	return m, nil
+}
+
+func (m model) inputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.input, m.inputText = inputNone, ""
+	case "enter":
+		text := strings.Trim(strings.TrimSpace(m.inputText), `"'`)
+		kind := m.input
+		m.input, m.inputText = inputNone, ""
+		if text == "" {
+			return m, nil
+		}
+		if kind == inputLink {
+			return m.startDownload(text, "", text)
+		}
+		if st, err := os.Stat(text); err != nil || st.IsDir() {
+			m.note, m.noteErr = "Not a file: "+text, true
+			return m, nil
+		}
+		abs, _ := filepath.Abs(text)
+		return m.start(Choice{ModelPath: abs})
+	case "backspace":
+		if r := []rune(m.inputText); len(r) > 0 {
+			m.inputText = string(r[:len(r)-1])
+		}
+	case "ctrl+u":
+		m.inputText = ""
+	default:
+		if msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			m.inputText += msg.Text
+		}
+	}
+	return m, nil
+}
+
+func (m model) start(c Choice) (tea.Model, tea.Cmd) {
+	m.screen, m.starting, m.startErr, m.canBack = screenRun, true, "", true
+	m.notice, m.logScroll = "", 0
+	m.opt.State.SetHealth(fmt.Errorf("starting"))
+	return m, m.use(c)
+}
+
+func (m model) startDownload(rawURL, fileName, name string) (tea.Model, tea.Cmd) {
+	ctx, cancel := context.WithCancel(context.Background())
+	events := make(chan tea.Msg, 16)
+	m.dl = &download{name: name, total: -1, start: time.Now(), cancel: cancel, events: events}
+	m.note = ""
+	download := m.opt.Download
+	go func() {
+		path, err := download(ctx, rawURL, fileName, func(done, total int64) {
+			select {
+			case events <- dlProgressMsg{done, total}:
+			default: // the UI is behind; the next update carries the new numbers
+			}
+		})
+		if ctx.Err() != nil && err != nil {
+			err = fmt.Errorf("stopped; choose it again to resume")
+		}
+		events <- dlDoneMsg{path, err}
+	}()
+	return m, waitDownload(events)
+}
+
+func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.confirmQuit {
+		switch key {
+		case "y", "enter", "q":
+			return m, tea.Quit
+		default:
+			m.confirmQuit = false
+		}
+		return m, nil
+	}
+	page := max(m.height/2, 1)
+	switch key {
+	case "q":
+		m.confirmQuit = true
+	case "t":
+		if m.testing {
+			m.notice, m.noticeErr = "a test is already running", false
+			return m, nil
+		}
+		if s := m.opt.State.snapshot(); s.busy {
+			m.notice, m.noticeErr = "busy with a generation; try again when it is done", true
+			return m, nil
+		}
+		m.testing, m.notice, m.noticeErr = true, "generating a test image…", false
+		backend := m.opt.Backend
+		return m, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			defer cancel()
+			res, err := backend.SelfTest(ctx)
+			return testDoneMsg{res, err}
+		}
+	case "o":
+		dir := m.status.OutputsDir
+		if dir == "" {
+			dir = m.opt.Backend.Status().OutputsDir
+		}
+		if m.opt.OpenFolder != nil {
+			if err := m.opt.OpenFolder(dir); err != nil {
+				m.notice, m.noticeErr = "cannot open "+dir+": "+err.Error(), true
+			} else {
+				m.notice, m.noticeErr = "opened "+dir, false
+			}
+		}
+	case "m":
+		m.screen, m.note = screenPicker, ""
+		m.buildItems("")
+	case "l":
+		m.logFull = !m.logFull
+	case "up", "k":
+		m.logScroll++
+	case "down", "j":
+		m.logScroll = max(m.logScroll-1, 0)
+	case "pgup":
+		m.logScroll += page
+	case "pgdown":
+		m.logScroll = max(m.logScroll-page, 0)
+	case "home", "g":
+		m.logScroll = maxLogLines
+	case "end", "G":
+		m.logScroll = 0
+	}
+	return m, nil
+}

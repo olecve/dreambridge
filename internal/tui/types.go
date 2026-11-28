@@ -1,0 +1,58 @@
+package tui
+
+import (
+	"context"
+
+	"github.com/olecve/dreambridge/internal/selftest"
+)
+
+// Choice is the model to run.
+type Choice struct {
+	Fake      bool   // the fake engine: test images, no model
+	ModelPath string // a model file for sd-server
+	External  bool   // an sd-server that is already running (-sd-url)
+}
+
+// Status describes the running bridge for the dashboard.
+type Status struct {
+	Engine      string // "fake", "sd-server" or "none"
+	Model       string // file name or catalog name
+	ControlPort int    // 0 when the control port is off
+	GenPort     int
+	LocalOnly   bool
+	Addrs       []string // LAN addresses, see LANAddrs
+	LogPath     string
+	OutputsDir  string
+}
+
+// Backend is what the terminal UI controls.
+type Backend interface {
+	// Use switches to a model. It returns once the engine is started; the
+	// model may still be loading (see Health).
+	Use(Choice) error
+	Health(context.Context) error
+	// SelfTest generates one image through the bridge's own API.
+	SelfTest(context.Context) (selftest.Result, error)
+	Status() Status
+}
+
+// DownloadFunc downloads rawURL into the models folder and returns the
+// saved file's path. fileName may be empty; then the server or link names it.
+type DownloadFunc func(ctx context.Context, rawURL, fileName string, progress func(done, total int64)) (string, error)
+
+// Options configures Run.
+type Options struct {
+	Backend Backend
+	State   *State
+	Version string
+
+	SDServer    string   // sd-server binary found, or ""
+	ModelDirs   []string // folders searched for models
+	DownloadDir string   // where downloads are saved; "" turns downloading off
+	Download    DownloadFunc
+
+	// Start, if set, is started right away and the picker is skipped.
+	Start *Choice
+	// OpenFolder shows a folder in the system's file manager.
+	OpenFolder func(path string) error
+}
