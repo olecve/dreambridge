@@ -2,6 +2,7 @@ package diag
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +43,8 @@ func TestWriteReport(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "run.log")
 	var log strings.Builder
-	for i := 0; i < 250; i++ {
-		log.WriteString("line\n")
+	for i := 1; i <= 250; i++ {
+		fmt.Fprintf(&log, "line %d\n", i)
 	}
 	log.WriteString("last line token=hunter2\n")
 	os.WriteFile(logPath, []byte(log.String()), 0o644)
@@ -69,7 +70,8 @@ func TestWriteReport(t *testing.T) {
 	if strings.Contains(text, "hunter2") {
 		t.Error("token in the report")
 	}
-	if n := strings.Count(text, "\nline\n"); n > 200 {
-		t.Errorf("%d log lines, want at most 200", n)
+	// 251 lines in the file; the last 200 are lines 52..250 and the token line.
+	if !strings.Contains(text, "\nline 52\n") || strings.Contains(text, "\nline 51\n") || !strings.Contains(text, "\nline 250\n") {
+		t.Error("the report does not hold exactly the last 200 log lines")
 	}
 }

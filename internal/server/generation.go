@@ -43,6 +43,10 @@ type Generation struct {
 	slot     chan struct{}
 	slotOnce sync.Once
 
+	// queuedHook, if set, is called when a request starts waiting for the
+	// engine. Tests use it to know a request is really queued.
+	queuedHook func()
+
 	// The running generation's cancel function, and whether Pause stopped it.
 	curMu     sync.Mutex
 	cancelCur context.CancelFunc
@@ -162,6 +166,9 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
 
 	queued := time.Now()
+	if g.queuedHook != nil {
+		g.queuedHook()
+	}
 	if err := g.acquire(r.Context()); err != nil {
 		return // the client hung up while waiting
 	}

@@ -413,3 +413,25 @@ func TestRecordKeepsNoLinkAndIsPrivate(t *testing.T) {
 		t.Fatalf("record mode %v, want 0600", st.Mode().Perm())
 	}
 }
+
+func TestResumeSendsIfRangeWithTheValidator(t *testing.T) {
+	var gotRange, gotIfRange string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRange, gotIfRange = r.Header.Get("Range"), r.Header.Get("If-Range")
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Content-Range", "bytes 5-9/10")
+		w.Header().Set("Content-Length", "5")
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write([]byte("56789"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if gotRange != "bytes=5-" || gotIfRange != `"v1"` {
+		t.Fatalf("Range %q, If-Range %q; want bytes=5- and the stored ETag", gotRange, gotIfRange)
+	}
+}

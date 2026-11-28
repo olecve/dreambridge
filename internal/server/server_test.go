@@ -329,13 +329,26 @@ func (c *countingEngine) Generate(ctx context.Context, req engine.Request, p eng
 
 func TestAbandonedQueuedRequestNeverRuns(t *testing.T) {
 	eng := &countingEngine{Fake: engine.Fake{StepDelay: 20 * time.Millisecond}, calls: map[string]int{}}
-	srv := newGen(t, eng)
+	queued := make(chan struct{}, 2)
+	g := &Generation{Engine: eng, Log: quiet, queuedHook: func() { queued <- struct{}{} }}
+	srv := newGenWith(t, g)
 
 	first := make(chan []event, 1)
 	go func() { first <- readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"first","steps":15}`).Body) }()
-	time.Sleep(100 * time.Millisecond)
+	<-queued // the first request takes the engine
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		eng.mu.Lock()
+		running := eng.calls["first"] == 1
+		eng.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first request did not start")
+		}
+	}
 
-	// Queue a second request, then hang up while it waits.
+	// Queue a second request, and hang up only once it really waits.
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/generate", strings.NewReader(`{"prompt":"abandoned","steps":1}`))
 	go func() {
@@ -343,7 +356,7 @@ func TestAbandonedQueuedRequestNeverRuns(t *testing.T) {
 			resp.Body.Close()
 		}
 	}()
-	time.Sleep(50 * time.Millisecond)
+	<-queued
 	cancel()
 
 	if evs := <-first; evs[len(evs)-1].name != "complete" {

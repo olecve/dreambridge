@@ -23,6 +23,13 @@ func TestJobObjectKillsChild(t *testing.T) {
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
+	// ping runs for about a minute; it must still be running before the job
+	// closes, so an exit afterwards is the job's doing.
+	select {
+	case err := <-exited:
+		t.Fatalf("the helper exited by itself (%v); the test proves nothing", err)
+	case <-time.After(time.Second):
+	}
 	release()
 	select {
 	case <-exited:
