@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"io"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/engine"
 	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/tui"
 )
@@ -387,5 +389,16 @@ func TestUpscaleFailureIsRecordedWithItsHint(t *testing.T) {
 	f := b.Failures()
 	if len(f) != 1 || f[0].Kind != diag.KindUpscale || !strings.Contains(f[0].Error, "r5") || !strings.Contains(f[0].Hint, "cannot use this upscaler") {
 		t.Fatalf("failures %+v", f)
+	}
+}
+
+func TestRefusedUpscaleBorrowsNoOutput(t *testing.T) {
+	b := testBridge(t)
+	b.tail.Write([]byte("[E] unsupported image upscaler weights: 'x2plus.pth'\n"))
+	refused := fmt.Errorf("%w: unknown upscaler %q", engine.ErrUpscaleRequest, "upscalers/gone")
+	(&failureEvents{Events: server.NoEvents{}, b: b}).UpscaleFailed("r6", refused)
+	f := b.Failures()
+	if len(f) != 1 || len(f[0].Output) != 0 || strings.Contains(f[0].Hint, "cannot use this upscaler") {
+		t.Fatalf("a refused upscale borrowed sd-server's output: %+v", f)
 	}
 }

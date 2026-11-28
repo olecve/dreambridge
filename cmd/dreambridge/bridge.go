@@ -494,7 +494,14 @@ func (e *failureEvents) UpscaleFailed(id string, err error) {
 	e.b.mu.Lock()
 	model := e.b.cur.model
 	e.b.mu.Unlock()
-	e.b.record(diag.KindUpscale, fmt.Errorf("upscale %s: %w", id, err), model)
+	err = fmt.Errorf("upscale %s: %w", id, err)
+	if errors.Is(err, engine.ErrUpscaleRequest) {
+		// Refused before sd-server saw it: its output is about something
+		// else and could lend a wrong hint.
+		e.b.recordWith(diag.KindUpscale, err, model, nil)
+		return
+	}
+	e.b.record(diag.KindUpscale, err, model)
 }
 
 func (e *failureEvents) GenerateDone(t server.Timing, err error) {

@@ -383,17 +383,20 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 	g.curMu.Lock()
 	g.cancelCur = nil
 	g.curMu.Unlock()
+	if err != nil && !errors.Is(err, engine.ErrNotSupported) {
+		// Before releasing the engine: a model switch could otherwise
+		// replace the model and its output before the failure is recorded.
+		g.Log.Warn("upscale failed", "id", requestID(r), "err", err, "ms", duration.Milliseconds())
+		if f, ok := g.Events.(UpscaleFailures); ok && !errors.Is(err, context.Canceled) {
+			f.UpscaleFailed(requestID(r), err)
+		}
+	}
 	g.release()
 	if errors.Is(err, engine.ErrNotSupported) {
 		writeError(w, http.StatusNotImplemented, "server_error", "Server Err: upscale "+err.Error())
 		return
 	}
 	if err != nil {
-		id := requestID(r)
-		g.Log.Warn("upscale failed", "id", id, "err", err, "ms", duration.Milliseconds())
-		if f, ok := g.Events.(UpscaleFailures); ok && !errors.Is(err, context.Canceled) {
-			f.UpscaleFailed(id, err)
-		}
 		writeError(w, http.StatusInternalServerError, "server_error", "Server Err: "+err.Error())
 		return
 	}
