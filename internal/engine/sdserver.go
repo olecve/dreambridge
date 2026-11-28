@@ -31,6 +31,10 @@ type SDServer struct {
 	Client *http.Client
 	// PollInterval is how often /sdapi/v1/progress is polled.
 	PollInterval time.Duration
+	// UpscalerAllowed, if set, turns upscaling on: it reports whether a
+	// client's X-Upscaler-Path is one of the upscaler files offered.
+	// sd-server must have been started with --model-dir over those files.
+	UpscalerAllowed func(path string) bool
 
 	// wasReady is set once Health succeeded; after that, losing contact is
 	// a failure, not "still starting".
@@ -331,11 +335,6 @@ func (s *SDServer) getJSONTimeout(ctx context.Context, path string, out any, tim
 		return &httpStatusError{resp.StatusCode}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-// Upscale is not offered: sd-server has no standalone upscale endpoint.
-func (s *SDServer) Upscale(context.Context, image.Image, string) (image.Image, error) {
-	return nil, ErrNotSupported
 }
 
 // MapScheduler converts a Local Dream scheduler name to an sd-server sampler
