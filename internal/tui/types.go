@@ -65,6 +65,18 @@ type Backend interface {
 	// DetectIGPU looks for an integrated GPU in the background, once; the
 	// integrated GPU mode is offered when Status().IGPU is set.
 	DetectIGPU()
+	// LoRAs returns the LoRAs applied to every generation; SetLoRAs
+	// replaces them. Local Dream's API has no LoRA field, so they are
+	// chosen here and take effect from the next generation.
+	LoRAs() []LoRA
+	SetLoRAs([]LoRA)
+}
+
+// LoRA is an active LoRA: its path inside the LoRA folder (LoRAFile.Rel)
+// and its weight, usually between 0 and 1.
+type LoRA struct {
+	Rel    string
+	Weight float64
 }
 
 // DownloadFunc downloads rawURL into the models folder and returns the

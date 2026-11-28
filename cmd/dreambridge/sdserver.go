@@ -48,6 +48,9 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	for _, dir := range upscalerRoots(cfg.upscalers) {
 		args = append(args, "--model-dir", dir)
 	}
+	if cfg.loraDir != "" {
+		args = append(args, "--lora-model-dir", cfg.loraDir)
+	}
 	if len(cfg.upscalers) > 0 {
 		// A finished upscale job keeps its whole image, base64, until it
 		// expires (600 s by default); dreambridge reads it at once.

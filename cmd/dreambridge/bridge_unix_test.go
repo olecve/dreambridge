@@ -358,3 +358,37 @@ func TestUpscalersAreOfferedWithTheirFolder(t *testing.T) {
 		}
 	}
 }
+
+// TestChosenLoRAsReachSDServer starts sd-server with the LoRA folder and
+// applies only the chosen LoRAs that are still there.
+func TestChosenLoRAsReachSDServer(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(filepath.Join(models, "loras"), 0o755)
+	os.WriteFile(filepath.Join(models, "m.gguf"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(models, "loras", "pixel.safetensors"), []byte("x"), 0o644)
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	b.SetLoRAs([]tui.LoRA{{Rel: "pixel.safetensors", Weight: 0.8}, {Rel: "gone.safetensors", Weight: 1}})
+	if err := b.Use(tui.Choice{ModelPath: filepath.Join(models, "m.gguf")}); err != nil {
+		t.Fatal(err)
+	}
+	var args string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && args == ""; time.Sleep(50 * time.Millisecond) {
+		data, _ := os.ReadFile(argsFile)
+		args = strings.TrimSpace(string(data))
+	}
+	if !strings.Contains(args, "--lora-model-dir "+filepath.Join(models, "loras")) {
+		t.Fatalf("args %q", args)
+	}
+	got := b.activeLoRAs(filepath.Join(models, "loras"))
+	if len(got) != 1 || got[0].Path != "pixel.safetensors" || got[0].Multiplier != 0.8 {
+		t.Fatalf("active loras %+v: a LoRA no longer in the folder must be left out", got)
+	}
+}

@@ -75,6 +75,8 @@ type bridge struct {
 	clientSwitched bool
 	// closed is set by Close, under useMu; Use then starts nothing.
 	closed bool
+	// loras are the LoRAs chosen in the terminal UI, for every generation.
+	loras []tui.LoRA
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -220,6 +222,10 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.sdServerBin != "" && c.model != "" {
+			if dir, _ := tui.FindLoRAs(r.dirs()); dir != "" {
+				c.loraDir = dir
+				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir) }
+			}
 			// Upscaling needs our own sd-server, started over the files.
 			for _, f := range tui.FindUpscalers(r.dirs()) {
 				c.upscalers = append(c.upscalers, f.Path)
@@ -355,7 +361,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if r.gen.Keep != nil {
 		saved = r.imagesDir()
 	}
-	model = append(model, "saved images: "+saved)
+	model = append(model, "saved images: "+saved, "loras: "+describeLoRAs(r.LoRAs()))
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -938,4 +944,45 @@ func upscalerToken(file string) string {
 	}, stem)
 	sum := sha256.Sum256([]byte(file))
 	return fmt.Sprintf("upscalers/%s-%x", ascii, sum[:4])
+}
+
+// LoRAs returns the LoRAs chosen in the terminal UI.
+func (r *bridge) LoRAs() []tui.LoRA {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]tui.LoRA(nil), r.loras...)
+}
+
+// SetLoRAs replaces the chosen LoRAs; the next generation uses them.
+func (r *bridge) SetLoRAs(loras []tui.LoRA) {
+	r.mu.Lock()
+	r.loras = append([]tui.LoRA(nil), loras...)
+	r.mu.Unlock()
+	r.log.Info("loras", "active", describeLoRAs(loras))
+}
+
+// activeLoRAs are the chosen LoRAs that are still in dir, for sd-server: it
+// fails the whole generation on a LoRA path it does not know.
+func (r *bridge) activeLoRAs(dir string) []engine.LoRA {
+	var out []engine.LoRA
+	for _, l := range r.LoRAs() {
+		if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(l.Rel))); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		out = append(out, engine.LoRA{Path: l.Rel, Multiplier: l.Weight})
+	}
+	return out
+}
+
+// describeLoRAs lists LoRAs for the log and the report, like
+// "pixel-art-xl.safetensors 0.8".
+func describeLoRAs(loras []tui.LoRA) string {
+	if len(loras) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(loras))
+	for i, l := range loras {
+		parts[i] = fmt.Sprintf("%s %g", l.Rel, l.Weight)
+	}
+	return strings.Join(parts, ", ")
 }

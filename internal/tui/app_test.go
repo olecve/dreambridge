@@ -43,6 +43,7 @@ type fakeBackend struct {
 	igpu     string // integrated GPU name, "" for none
 	detects  int    // DetectIGPU calls
 	pending  bool   // still looking for the integrated GPU
+	loras    []LoRA
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -74,6 +75,18 @@ func (b *fakeBackend) Report(_ context.Context, extra []diag.Section) (string, e
 	b.reportSections = extra
 	return "/out/dreambridge-report.txt", nil
 }
+func (b *fakeBackend) LoRAs() []LoRA {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]LoRA(nil), b.loras...)
+}
+
+func (b *fakeBackend) SetLoRAs(l []LoRA) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.loras = append([]LoRA(nil), l...)
+}
+
 func (b *fakeBackend) DetectIGPU() {
 	b.mu.Lock()
 	defer b.mu.Unlock()

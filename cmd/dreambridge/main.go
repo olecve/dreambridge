@@ -74,6 +74,8 @@ type config struct {
 	// upscalers are the upscaler files offered with this model; sd-server
 	// gets --model-dir over them, since DGL jobs load models only there.
 	upscalers []string
+	// loraDir is the LoRA folder sd-server gets as --lora-model-dir.
+	loraDir string
 
 	modelID   string
 	modelName string
