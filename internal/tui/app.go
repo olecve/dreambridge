@@ -337,9 +337,9 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.buildItems("")
 		m.note = ""
 	case "s":
-		on := !m.opt.Backend.Status().SafeNext
-		m.opt.Backend.SetSafeMode(on)
-		m.note, m.noteErr = safeNote(on, "the next model you start"), false
+		next := m.opt.Backend.Status().ModeNext.Next()
+		m.opt.Backend.SetMode(next)
+		m.note, m.noteErr = modeNote(next, "the next model you start"), false
 	case "esc":
 		if m.canBack {
 			m.screen = screenRun
@@ -521,13 +521,13 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
 	case "s":
-		on := !m.opt.Backend.Status().SafeNext
-		m.opt.Backend.SetSafeMode(on)
+		next := m.opt.Backend.Status().ModeNext.Next()
+		m.opt.Backend.SetMode(next)
 		if m.status.Engine != "sd-server" || m.status.PID == 0 {
-			m.notice, m.noticeErr = safeNote(on, "the next sd-server model"), false
+			m.notice, m.noticeErr = modeNote(next, "the next sd-server model"), false
 			return m, nil
 		}
-		m.notice, m.noticeErr = safeNote(on, "now: restarting the model"), false
+		m.notice, m.noticeErr = modeNote(next, "now: restarting the model"), false
 		m.starting = true
 		backend := m.opt.Backend
 		return m, func() tea.Msg { return startedMsg{backend.Restart()} }
@@ -593,10 +593,7 @@ func fmtTime(t time.Time) string {
 	return t.Format("15:04:05")
 }
 
-// safeNote explains what toggling safe mode did.
-func safeNote(on bool, when string) string {
-	if on {
-		return "Safe mode on for " + when + ": images are decoded on the CPU, in tiles, which is gentler on the GPU."
-	}
-	return "Safe mode off for " + when + "."
+// modeNote explains what switching the GPU mode did.
+func modeNote(m GPUMode, when string) string {
+	return "GPU mode " + m.Label() + " for " + when + ": " + m.Explain() + "."
 }

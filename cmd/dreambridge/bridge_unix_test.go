@@ -105,35 +105,40 @@ func failuresOf(b *bridge) []diagFailure {
 	return out
 }
 
-// TestSafeModeArguments checks the arguments sd-server gets in safe mode:
-// the gentler options, before the user's own so those can override them.
-func TestSafeModeArguments(t *testing.T) {
-	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args")
-	stub := filepath.Join(dir, "sd-server")
-	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+// TestModeArguments checks the arguments sd-server gets in each GPU mode,
+// before the user's own so those can override them.
+func TestModeArguments(t *testing.T) {
+	for mode, want := range map[tui.GPUMode]string{
+		tui.ModeSafe: "--vae-tiling --backend vae=cpu",
+		tui.ModeCPU:  "--backend cpu --vae-tiling",
+	} {
+		dir := t.TempDir()
+		argsFile := filepath.Join(dir, "args")
+		stub := filepath.Join(dir, "sd-server")
+		os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
 
-	b := testBridge(t)
-	b.base.sdServerBin = stub
-	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
-	b.base.sdArgs = []string{"--vae-tile-size", "128x128"}
-	b.SetSafeMode(true)
-	if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); err != nil {
-		t.Fatal(err)
-	}
-	var args string
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if data, err := os.ReadFile(argsFile); err == nil && len(data) > 0 {
-			args = strings.TrimSpace(string(data))
-			break
+		b := testBridge(t)
+		b.base.sdServerBin = stub
+		b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+		b.base.sdArgs = []string{"--vae-tile-size", "128x128"}
+		b.SetMode(mode)
+		if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	safe := strings.Index(args, "--vae-tiling --backend vae=cpu")
-	user := strings.Index(args, "--vae-tile-size 128x128")
-	if safe < 0 || user < safe {
-		t.Fatalf("args %q: want the safe mode options, then the user's", args)
-	}
-	if st := b.Status(); !st.SafeMode || !st.SafeNext {
-		t.Fatalf("status %+v", st)
+		var args string
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if data, err := os.ReadFile(argsFile); err == nil && len(data) > 0 {
+				args = strings.TrimSpace(string(data))
+				break
+			}
+		}
+		at, user := strings.Index(args, want), strings.Index(args, "--vae-tile-size 128x128")
+		if at < 0 || user < at {
+			t.Fatalf("%s: args %q, want %q before the user's", mode, args, want)
+		}
+		if st := b.Status(); st.Mode != mode {
+			t.Fatalf("%s: status %+v", mode, st)
+		}
+		b.Close()
 	}
 }

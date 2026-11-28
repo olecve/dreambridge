@@ -16,7 +16,7 @@ type runMarker struct {
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"`
 	Model   string    `json:"model,omitempty"`
-	Safe    bool      `json:"safe_mode"`
+	Mode    string    `json:"mode"`
 }
 
 func markerPath() string { return filepath.Join(logDir(), "running.json") }
@@ -66,10 +66,10 @@ func (m runMarker) describe() string {
 	if m.Model != "" {
 		model = "model " + filepath.Base(m.Model)
 	}
-	safe := "off"
-	if m.Safe {
-		safe = "on"
+	mode := m.Mode
+	if mode == "" {
+		mode = "normal"
 	}
-	return fmt.Sprintf("dreambridge did not shut down cleanly last time (started %s, %s, safe mode %s): the computer may have crashed or restarted, or dreambridge was killed",
-		m.Started.Format("Jan 2 15:04"), model, safe)
+	return fmt.Sprintf("dreambridge did not shut down cleanly last time (started %s, %s, %s mode): the computer may have crashed or restarted, or dreambridge was killed",
+		m.Started.Format("Jan 2 15:04"), model, mode)
 }

@@ -254,7 +254,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 
 | Key | Action |
 |---|---|
-| `s` | **Safe mode** on or off; restarts the model to apply it (see [Safe mode](#safe-mode)) |
+| `s` | **GPU mode:** normal → safe → CPU only; restarts the model to apply it (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
 | `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
 | `o` | Open the `outputs` folder |
@@ -281,22 +281,27 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
 
-### Safe mode
+### Safe mode and CPU only
 
 Some computers crash, restart, or reset the graphics driver under the GPU's heaviest load, often a laptop on battery,
-an outdated driver, or too much heat. The biggest single burst of GPU work is the last step of each image: decoding
-it from the model's internal form (the VAE). Safe mode moves that step to the CPU and does it in tiles
-(`sd-server --vae-tiling --backend vae=cpu`). Images take somewhat longer to finish; the main generation still runs
-on the GPU.
+an outdated driver, an undervolt, or too much heat. The GPU mode sets how much `sd-server` uses the GPU:
 
-- Turn it on or off with `s` in the model picker (for the next model) or in the dashboard (restarts the model).
-- Start with it on: `dreambridge -safe`. Your own sd-server arguments after `--` come after the safe mode ones, so
+| Mode | sd-server options | What it does |
+|---|---|---|
+| **normal** | – | Everything on the GPU: fastest |
+| **safe** | `--vae-tiling --backend vae=cpu` | The last step of each image, decoding it (the VAE, the biggest single burst of GPU work), runs on the CPU in tiles |
+| **CPU only** | `--backend cpu --vae-tiling` | The GPU is not used at all. Slow (minutes per SD 1.5 image), but it works when the GPU crashes the computer, and it shows whether the GPU is the cause |
+
+- `s` switches normal → safe → CPU only → normal: in the model picker for the next model, in the dashboard by
+  restarting the model.
+- Start in a mode with `-safe` or `-cpu-only`. Your own sd-server arguments after `--` come after the mode's, so
   they can override them.
-- The dashboard header shows `safe mode` while it is on.
-- **After a crash it turns on by itself.** dreambridge keeps a small marker file while it runs and removes it at a
-  clean exit. If the marker is still there at the next start, the previous run ended abruptly (the computer crashed
-  or restarted, the power went off, or dreambridge was killed). Then safe mode is on for the new run, unless `-safe`
-  was given either way, and the picker, the dashboard and the failure list (`f`) say so, with the model that was in use.
+- The dashboard header shows `safe mode` or `CPU only` while one is on.
+- **After a crash, safe mode turns on by itself.** dreambridge keeps a small marker file while it runs and removes it
+  at a clean exit. If the marker is still there at the next start, the previous run ended abruptly (the computer
+  crashed or restarted, the power went off, or dreambridge was killed). Then safe mode is on for the new run, unless
+  a mode was given on the command line, and the picker, the dashboard and the failure list (`f`) say so, with the
+  model and mode that were in use.
 
 dreambridge cannot limit the GPU's power itself; if the computer still crashes, plug in the charger, update the GPU
 driver, and check Event Viewer (Windows Logs → System) for "Kernel-Power 41" or a "BugCheck" naming a driver.
@@ -527,7 +532,8 @@ Run `dreambridge -h` for the full list.
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
 | `-plain` | off | Plain log lines instead of the terminal UI |
-| `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode](#safe-mode)) |
+| `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
+| `-cpu-only` | off | CPU only: do not use the GPU at all; slow, but works when the GPU crashes the computer |
 | `-sd-url` | `http://127.0.0.1:1234` | Where `sd-server` listens |
 | `-sd-server-bin` | found automatically | The `sd-server` to start. Arguments after `--` go to it |
 | `-fake-step-delay` | 100ms | Time per step for the `fake` engine |

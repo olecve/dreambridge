@@ -52,7 +52,7 @@ type bridge struct {
 	proc      *child
 	cur       config      // settings of the model in use
 	choice    *tui.Choice // the model in use, for restarts
-	safe      bool        // safe mode for the next start
+	mode      tui.GPUMode // GPU mode for the next start
 	listening []string    // bound addresses, set by Listen
 }
 
@@ -111,7 +111,7 @@ func (r *bridge) Listen() error {
 func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Lock()
 	base := r.base
-	base.safe = r.safe
+	base.mode = r.mode
 	r.mu.Unlock()
 	c := withModel(base, choice)
 	if c.engine == "sdserver" && c.model != "" && c.sdServerBin == "" {
@@ -191,10 +191,10 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Unlock()
 	// Keep the run marker current, so an abrupt end names the model.
 	if m, ok := readMarker(); ok && m.PID == os.Getpid() {
-		m.Model, m.Safe = c.model, c.safe
+		m.Model, m.Mode = c.model, string(c.mode)
 		writeMarker(m)
 	}
-	r.log.Info("model in use", "engine", c.engine, "model", c.model, "safe_mode", c.safe)
+	r.log.Info("model in use", "engine", c.engine, "model", c.model, "mode", c.mode)
 	return nil
 }
 
@@ -254,7 +254,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	model = append(model,
 		fmt.Sprintf("catalog: id %s, size %d, sdxl %v, default steps %d, cfg %g, scheduler %s", c.modelID, c.modelSize, c.isSDXL, c.steps, c.cfg, c.scheduler),
 		"sd-server url: "+c.sdURL,
-		fmt.Sprintf("safe mode: %v (next start: %v)", c.safe, r.SafeMode()))
+		fmt.Sprintf("gpu mode: %s (next start: %s)", c.mode, r.Mode()))
 	if len(c.sdArgs) > 0 {
 		model = append(model, "sd-server extra arguments: "+strings.Join(c.sdArgs, " "))
 	}
@@ -280,22 +280,25 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	})
 }
 
-// SetSafeMode turns safe mode on or off for the next model start.
-func (r *bridge) SetSafeMode(on bool) {
+// SetMode sets the GPU mode for the next model start.
+func (r *bridge) SetMode(m tui.GPUMode) {
 	r.mu.Lock()
-	r.safe = on
+	r.mode = m
 	r.mu.Unlock()
-	r.log.Info("safe mode", "on", on)
+	r.log.Info("gpu mode", "mode", m)
 }
 
-// SafeMode reports whether safe mode is on for the next start.
-func (r *bridge) SafeMode() bool {
+// Mode is the GPU mode for the next start.
+func (r *bridge) Mode() tui.GPUMode {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.safe
+	if r.mode == "" {
+		return tui.ModeNormal
+	}
+	return r.mode
 }
 
-// Restart starts the model in use again, for example to apply safe mode.
+// Restart starts the model in use again, for example to apply a new mode.
 func (r *bridge) Restart() error {
 	r.mu.Lock()
 	choice := r.choice
@@ -411,7 +414,7 @@ func (r *bridge) Status() tui.Status {
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
-		SafeMode: c.safe, SafeNext: r.SafeMode(),
+		Mode: modeOr(c.mode), ModeNext: r.Mode(),
 	}
 }
 
@@ -513,4 +516,11 @@ func freeSDURL(sdURL string) (string, bool, error) {
 	ln.Close()
 	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
 	return u.String(), true, nil
+}
+
+func modeOr(m tui.GPUMode) tui.GPUMode {
+	if m == "" {
+		return tui.ModeNormal
+	}
+	return m
 }

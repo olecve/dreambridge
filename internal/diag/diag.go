@@ -147,7 +147,7 @@ var rules = []rule{
 	{regexp.MustCompile(`(?i)signal: killed|exit status 137`),
 		"sd-server was killed, most likely because the computer ran out of memory. Try a smaller model or image size."},
 	{regexp.MustCompile(`(?i)did not shut down cleanly`),
-		"If the whole computer restarted, the GPU's peak load likely hit a driver, power or heat problem. Safe mode (s) avoids the biggest load spike. Also plug in the charger, update the graphics driver, and check Event Viewer (Windows Logs → System) for Kernel-Power 41 or a BugCheck."},
+		"If the whole computer restarted, the GPU's peak load likely hit a driver, power or heat problem. Safe mode (s) avoids the biggest load spike; CPU only (s twice) does not use the GPU at all. Also plug in the charger, update the graphics driver, and check Event Viewer (Windows Logs → System) for Kernel-Power 41 or a BugCheck."},
 	{regexp.MustCompile(`(?i)not ready|not reachable|no models loaded`),
 		"sd-server is not ready yet. Large models take a while to load; if this lasts minutes, look at sd-server's output below."},
 	{regexp.MustCompile(`(?i)needs a login|HTTP 401|HTTP 403`),

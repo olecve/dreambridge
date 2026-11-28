@@ -55,10 +55,11 @@ func (m model) viewPicker() string {
 	if m.opt.Notice != "" {
 		lines = append(lines, warnStyle.Render("⚠ "+m.opt.Notice), "")
 	}
-	if st := m.opt.Backend.Status(); st.SafeNext {
-		lines = append(lines, okStyle.Render("Safe mode: on")+dimStyle.Render("  (images decoded on the CPU, in tiles; gentler on the GPU; s: turn off)"), "")
-	} else {
-		lines = append(lines, dimStyle.Render("Safe mode: off  (s: turn on if the computer or the graphics driver crashes under load)"), "")
+	switch mode := m.opt.Backend.Status().ModeNext; mode {
+	case ModeSafe, ModeCPU:
+		lines = append(lines, okStyle.Render("GPU mode: "+mode.Label())+dimStyle.Render("  ("+mode.Explain()+"; s: next mode)"), "")
+	default:
+		lines = append(lines, dimStyle.Render("GPU mode: normal  (s: safe mode or CPU only, if the computer or the graphics driver crashes under load)"), "")
 	}
 	if m.opt.SDServer == "" {
 		lines = append(lines, warnStyle.Render("sd-server not found: only the fake engine can run. Put the stable-diffusion.cpp"),
@@ -113,7 +114,7 @@ func (m model) viewPicker() string {
 	case m.input != inputNone:
 		footer = keyBar(w, "enter", "ok", "esc", "cancel", "ctrl+u", "clear")
 	default:
-		pairs := []string{"↑↓", "move", "enter", "choose", "s", "safe mode", "r", "rescan"}
+		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "r", "rescan"}
 		if m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}
@@ -184,8 +185,8 @@ func (m model) viewRun() string {
 
 	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
 		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
-	if st.SafeMode {
-		header += "  " + okStyle.Render("safe mode")
+	if st.Mode == ModeSafe || st.Mode == ModeCPU {
+		header += "  " + okStyle.Render(st.Mode.Label())
 	}
 	var lines []string
 	lines = append(lines, header)
@@ -460,11 +461,11 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	safe := "safe mode on"
-	if m.status.SafeNext {
-		safe = "safe mode off"
+	next := m.status.ModeNext
+	if next == "" {
+		next = ModeNormal
 	}
-	pairs := []string{"t", "test image", "s", safe, "d", "report", "o", "outputs", "m", "change model", "l", full}
+	pairs := []string{"t", "test image", "s", "mode: " + next.Next().Label(), "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}

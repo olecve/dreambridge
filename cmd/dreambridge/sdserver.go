@@ -23,6 +23,10 @@ import (
 // tiles. Some laptops crash or reset the graphics driver under that burst.
 var safeModeArgs = []string{"--vae-tiling", "--backend", "vae=cpu"}
 
+// cpuOnlyArgs keep sd-server off the GPU entirely. Tiling keeps the memory
+// for the final decoding small.
+var cpuOnlyArgs = []string{"--backend", "cpu", "--vae-tiling"}
+
 // child is a started sd-server process. exited is closed once it has exited.
 type child struct {
 	cmd    *exec.Cmd
@@ -41,10 +45,13 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	if cfg.model != "" {
 		args = append(args, "-m", cfg.model)
 	}
-	if cfg.safe {
+	switch cfg.mode {
+	case tui.ModeSafe:
 		args = append(args, safeModeArgs...)
+	case tui.ModeCPU:
+		args = append(args, cpuOnlyArgs...)
 	}
-	// The user's own arguments come last, so they can override safe mode.
+	// The user's own arguments come last, so they can override the mode.
 	args = append(args, cfg.sdArgs...)
 	cmd := exec.Command(cfg.sdServerBin, args...)
 	cmd.Stdout, cmd.Stderr = out, out

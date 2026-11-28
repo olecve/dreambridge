@@ -56,7 +56,7 @@ type config struct {
 	controlPort int
 	plain       bool
 	selfTest    bool
-	safe        bool // safe mode: gentler on the GPU
+	mode        tui.GPUMode // how much sd-server uses the GPU
 	report      bool
 
 	fakeStepDelay time.Duration
@@ -88,7 +88,22 @@ func parseFlags() config {
 	flag.StringVar(&c.model, "model", "", "model file for sd-server; starts sd-server automatically")
 	flag.BoolVar(&c.selfTest, "test", false, "generate one test image into the outputs folder, print the result and exit")
 	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
-	flag.BoolVar(&c.safe, "safe", false, "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spikes (can be toggled with s in the terminal UI)")
+	flag.Func("safe", "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spike (s cycles modes in the terminal UI)", func(v string) error {
+		if v == "" || v == "true" {
+			c.mode = tui.ModeSafe
+		} else if v != "false" {
+			return fmt.Errorf("-safe takes no value")
+		}
+		return nil
+	})
+	flag.Func("cpu-only", "CPU only: do not use the GPU at all; slow, but works when the GPU crashes the computer", func(v string) error {
+		if v == "" || v == "true" {
+			c.mode = tui.ModeCPU
+		} else if v != "false" {
+			return fmt.Errorf("-cpu-only takes no value")
+		}
+		return nil
+	})
 	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
 	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
 	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")
@@ -155,19 +170,22 @@ func run(cfg config) int {
 	rt := newBridge(cfg, log, logOut, logPath, events)
 
 	// A run that ended abruptly (often the whole computer crashing under GPU
-	// load) turns on safe mode, unless -safe was given either way.
+	// load) turns on safe mode, unless a mode was given on the command line.
+	if cfg.mode == "" {
+		cfg.mode = tui.ModeNormal
+	}
 	notice := ""
 	if prev, unclean := previousUncleanExit(); unclean {
 		notice = prev.describe()
-		if !cfg.set["safe"] {
-			cfg.safe = true
-			notice += ". Safe mode is on for this run (s turns it off)."
+		if !cfg.set["safe"] && !cfg.set["cpu-only"] && cfg.mode == tui.ModeNormal {
+			cfg.mode = tui.ModeSafe
+			notice += ". Safe mode is on for this run (s switches modes; CPU only does not use the GPU at all)."
 		}
-		log.Warn("previous run ended abruptly", "started", prev.Started, "model", prev.Model, "safe_mode", prev.Safe, "safe_mode_now", cfg.safe)
+		log.Warn("previous run ended abruptly", "started", prev.Started, "model", prev.Model, "mode", prev.Mode, "mode_now", cfg.mode)
 		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
 	}
-	rt.SetSafeMode(cfg.safe)
-	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Safe: cfg.safe})
+	rt.SetMode(cfg.mode)
+	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode)})
 	defer removeMarker()
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)

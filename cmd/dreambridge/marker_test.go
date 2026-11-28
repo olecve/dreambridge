@@ -33,7 +33,7 @@ func TestUncleanExitDetection(t *testing.T) {
 	// A marker left by a process that is gone: the previous run ended abruptly.
 	writeMarker(runMarker{PID: deadPID(t), Started: time.Date(2026, 11, 28, 12, 31, 0, 0, time.Local), Model: "/m/sd15.safetensors"})
 	prev, unclean := previousUncleanExit()
-	if !unclean || !strings.Contains(prev.describe(), "model sd15.safetensors, safe mode off") {
+	if !unclean || !strings.Contains(prev.describe(), "model sd15.safetensors, normal mode") {
 		t.Fatalf("unclean %v, %q", unclean, prev.describe())
 	}
 

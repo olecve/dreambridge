@@ -204,14 +204,14 @@ func TestBridgeRestartAppliesSafeMode(t *testing.T) {
 		t.Fatal("restart without a model should fail")
 	}
 	b.Use(tui.Choice{Fake: true})
-	b.SetSafeMode(true)
-	if st := b.Status(); st.SafeMode || !st.SafeNext {
+	b.SetMode(tui.ModeCPU)
+	if st := b.Status(); st.Mode != tui.ModeNormal || st.ModeNext != tui.ModeCPU {
 		t.Fatalf("before restart: %+v", st)
 	}
 	if err := b.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	if st := b.Status(); !st.SafeMode || st.Engine != "fake" {
+	if st := b.Status(); st.Mode != tui.ModeCPU || st.Engine != "fake" {
 		t.Fatalf("after restart: %+v", st)
 	}
 }

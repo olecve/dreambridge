@@ -33,7 +33,7 @@ type fakeBackend struct {
 
 	reportSections []diag.Section
 
-	safe     bool
+	mode     GPUMode
 	restarts int
 	engine   string // "" means sd-server
 	pid      int
@@ -68,10 +68,10 @@ func (b *fakeBackend) Report(_ context.Context, extra []diag.Section) (string, e
 	b.reportSections = extra
 	return "/out/dreambridge-report.txt", nil
 }
-func (b *fakeBackend) SetSafeMode(on bool) {
+func (b *fakeBackend) SetMode(m GPUMode) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.safe = on
+	b.mode = m
 }
 func (b *fakeBackend) Restart() error {
 	b.mu.Lock()
@@ -81,12 +81,15 @@ func (b *fakeBackend) Restart() error {
 }
 func (b *fakeBackend) Status() Status {
 	b.mu.Lock()
-	safe, engine, pid := b.safe, b.engine, b.pid
+	mode, engine, pid := b.mode, b.engine, b.pid
 	b.mu.Unlock()
+	if mode == "" {
+		mode = ModeNormal
+	}
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, SafeMode: safe, SafeNext: safe, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -587,27 +590,36 @@ func TestFailuresViewScrolls(t *testing.T) {
 	}
 }
 
-func TestSafeModeToggles(t *testing.T) {
-	// In the picker: s sets it for the next start.
+func TestGPUModeCycles(t *testing.T) {
+	// In the picker: s cycles normal → safe → CPU only → normal, for the next start.
 	b := &fakeBackend{}
 	m := send(newModel(testOptions(t, b)), size)
-	if !strings.Contains(screenText(m), "Safe mode: off") {
+	if !strings.Contains(screenText(m), "GPU mode: normal") {
 		t.Fatalf("picker:\n%s", screenText(m))
 	}
-	m = send(m, key("s"))
-	if !b.safe || !strings.Contains(screenText(m), "Safe mode: on") || b.restarts != 0 {
-		t.Fatalf("picker toggle: safe %v restarts %d\n%s", b.safe, b.restarts, screenText(m))
+	for _, want := range []GPUMode{ModeSafe, ModeCPU, ModeNormal} {
+		m = send(m, key("s"))
+		if b.mode != want || b.restarts != 0 {
+			t.Fatalf("after s: mode %q restarts %d, want %q", b.mode, b.restarts, want)
+		}
+		if want == ModeCPU && !strings.Contains(screenText(m), "GPU mode: CPU only") {
+			t.Fatalf("CPU only not shown:\n%s", screenText(m))
+		}
 	}
 
-	// On the dashboard with a running sd-server: s restarts it.
+	// On the dashboard with a running sd-server: s switches and restarts it.
 	b = &fakeBackend{pid: 4242}
 	opt := testOptions(t, b)
 	opt.Start = &Choice{ModelPath: "m.gguf"}
 	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
 	next, cmd := m.Update(key("s"))
 	m = run(t, next.(model), cmd)
-	if !b.safe || b.restarts != 1 || !strings.Contains(screenText(m), "safe mode") {
-		t.Fatalf("dashboard toggle: safe %v restarts %d\n%s", b.safe, b.restarts, screenText(m))
+	if b.mode != ModeSafe || b.restarts != 1 || !strings.Contains(screenText(m), "safe mode") {
+		t.Fatalf("dashboard: mode %q restarts %d\n%s", b.mode, b.restarts, screenText(m))
+	}
+	m = send(m, tickMsg{})
+	if !strings.Contains(screenText(m), "s mode: CPU only") {
+		t.Fatalf("footer should offer CPU only next:\n%s", screenText(m))
 	}
 
 	// With the fake engine there is nothing to restart.
@@ -615,8 +627,8 @@ func TestSafeModeToggles(t *testing.T) {
 	opt = testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
-	if _, cmd := m.Update(key("s")); cmd != nil || b.restarts != 0 || !b.safe {
-		t.Fatalf("fake engine: restarts %d safe %v", b.restarts, b.safe)
+	if _, cmd := m.Update(key("s")); cmd != nil || b.restarts != 0 || b.mode != ModeSafe {
+		t.Fatalf("fake engine: restarts %d mode %q", b.restarts, b.mode)
 	}
 }
 
