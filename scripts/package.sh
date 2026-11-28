@@ -66,7 +66,7 @@ cat > "$WIN/start-fake.bat" <<'EOF'
 rem Starts dreambridge with the fake engine: no model, test images only.
 "%~dp0dreambridge.exe" -engine fake %*
 EOF
-mkdir -p "$WIN/models"
+mkdir -p "$WIN/models" "$WIN/logs"
 
 # --- macOS -------------------------------------------------------------------
 check_commit() { # check_commit <build dir>
@@ -80,7 +80,7 @@ check_commit() { # check_commit <build dir>
 # mac_package <dir> <goarch> <sd-server build dir> [CPU-only build dir]
 mac_package() {
   local dir="$1" goarch="$2" bin="$SDCPP_DIR/$3/bin" cpu="${4:-}"
-  mkdir -p "$dir/sdcpp" "$dir/models"
+  mkdir -p "$dir/sdcpp" "$dir/models" "$dir/logs"
   CGO_ENABLED=0 GOOS=darwin GOARCH="$goarch" go build -ldflags "$LDFLAGS" -o "$dir/dreambridge" ./cmd/dreambridge
   cp "$bin/sd-server" "$bin/sd-cli" "$dir/sdcpp/"
   if [ -n "$cpu" ]; then
@@ -164,6 +164,7 @@ QUICK START
      Point your web UI there, or enter the IP in the Local Dream app.
 
   Press t in the dashboard to generate a test image into the "outputs" folder.
+  Logs of the last 10 runs are in the "logs" folder; d writes a diagnostics report.
   /health returns 503 until the model is loaded, then 200.
   q (or Ctrl+C) stops dreambridge and sd-server.
 

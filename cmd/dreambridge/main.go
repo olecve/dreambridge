@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -401,11 +402,62 @@ const keepLogs = 10
 // user's cache folder.
 var testLogDir string
 
-// logDir is where log files go: the user's cache folder.
+// logDir is where log files and the run marker go: a "logs" folder next to
+// dreambridge, so they are easy to find and send, or the user's cache folder
+// when the program's folder cannot be written (for example Program Files).
 func logDir() string {
 	if testLogDir != "" {
 		return testLogDir
 	}
+	logDirOnce.Do(func() { logDirPath = chooseLogDir(appDir(), cacheLogDir()) })
+	return logDirPath
+}
+
+var (
+	logDirOnce sync.Once
+	logDirPath string
+)
+
+// chooseLogDir prefers app/logs when it can be written, else fallback.
+func chooseLogDir(app, fallback string) string {
+	if app != "" {
+		dir := filepath.Join(app, "logs")
+		if writable(dir) {
+			return dir
+		}
+	}
+	return fallback
+}
+
+// writable reports whether files can be created in dir, creating it if
+// needed.
+func writable(dir string) bool {
+	if os.MkdirAll(dir, 0o755) != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	f.Close()
+	os.Remove(name)
+	return true
+}
+
+// appDir is the folder dreambridge's executable is in, or "".
+func appDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
+}
+
+func cacheLogDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		dir = os.TempDir()

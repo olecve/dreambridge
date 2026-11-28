@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -134,5 +135,23 @@ func TestPreviousLog(t *testing.T) {
 	current := filepath.Join(testLogDir, "dreambridge-20261128-153039.log")
 	if got := filepath.Base(previousLog(current)); got != "dreambridge-20261128-152450.log" {
 		t.Fatalf("previous log = %s", got)
+	}
+}
+
+func TestChooseLogDir(t *testing.T) {
+	app := t.TempDir()
+	if got := chooseLogDir(app, "/fallback"); got != filepath.Join(app, "logs") {
+		t.Fatalf("writable app folder: %s", got)
+	}
+	if got := chooseLogDir("", "/fallback"); got != "/fallback" {
+		t.Fatalf("no app folder: %s", got)
+	}
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		ro := t.TempDir()
+		os.Chmod(ro, 0o555)
+		defer os.Chmod(ro, 0o755)
+		if got := chooseLogDir(ro, "/fallback"); got != "/fallback" {
+			t.Fatalf("read-only app folder: %s", got)
+		}
 	}
 }

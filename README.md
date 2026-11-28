@@ -273,8 +273,9 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
   a GPU at full load can draw more power than the battery gives, which can crash the computer.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
 - **The full log**, including `sd-server`'s output, is written to a file per run, `dreambridge-<date>-<time>.log`,
-  in `~/Library/Caches/dreambridge/` on macOS, `%LocalAppData%\dreambridge\` on Windows and `~/.cache/dreambridge/`
-  on Linux. The last 10 runs are kept, so the log of a run that crashed is still there after a restart. Plain and
+  in a **`logs` folder next to `dreambridge`**. If that folder cannot be written (for example under Program Files),
+  the logs go to `~/Library/Caches/dreambridge/` on macOS, `%LocalAppData%\dreambridge\` on Windows and
+  `~/.cache/dreambridge/` on Linux. The last 10 runs are kept, so the log of a run that crashed is still there after a restart. Plain and
   `-test` mode write the same file. Lines are flushed to disk at once for warnings and errors and within a second
   otherwise, and generations log their progress at 25, 50 and 75 % and when the result is sent, so even after the
   whole computer crashed, the log shows how far the last generation got.
