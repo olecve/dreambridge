@@ -22,5 +22,10 @@ func openFolder(path string) error {
 		cmd = exec.Command("xdg-open", path)
 	}
 	// Explorer returns exit code 1 even on success, so only start errors count.
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// Reap the launcher when it exits, so no finished process is left behind.
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
