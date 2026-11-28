@@ -708,8 +708,19 @@ func (r *bridge) otherModels() []server.Model {
 	return out
 }
 
-// switchTo starts the model a control port client selected.
+// switchTo starts the model a control port client selected: one from the
+// models folders, or the model in use again (which may be elsewhere).
 func (r *bridge) switchTo(id string) error {
+	r.mu.Lock()
+	cur, choice := r.cur, r.choice
+	r.mu.Unlock()
+	if choice != nil && id == cur.modelID {
+		r.log.Info("a client switched back to the model in use", "model", cur.model)
+		r.mu.Lock()
+		r.clientSwitched = true
+		r.mu.Unlock()
+		return r.Use(*choice)
+	}
 	c, ok := r.switchable()[id]
 	if !ok {
 		err := fmt.Errorf("model %q is no longer in the models folder", id)

@@ -62,7 +62,8 @@ type Control struct {
 	// Others lists the models a client can switch to besides Model, like
 	// the other installed models Local Dream lists. Nil turns switching off.
 	Others func() []Model
-	// SwitchTo starts the model with this id from Others. It can take
+	// SwitchTo starts the model with this id from Others, or the model in
+	// use again. It can take
 	// seconds, so /select runs it in the background; it must end with
 	// SetModel on success.
 	SwitchTo func(id string) error
@@ -219,7 +220,13 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	}
 	c.mu.Unlock()
 	if !ok {
-		if _, found := c.other(body.ModelID); found {
+		// The model in use counts even when Others does not list it, for
+		// example a -model file outside the models folders.
+		_, found := c.other(body.ModelID)
+		if body.ModelID == want && c.SwitchTo != nil {
+			found = true
+		}
+		if found {
 			c.switchModel(requestID(r), body.ModelID, body.Width, body.Height)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return

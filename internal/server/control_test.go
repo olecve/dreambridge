@@ -336,3 +336,36 @@ func TestControlKeepsTheNewestOfOverlappingSwitches(t *testing.T) {
 		t.Fatalf("after switching back: %+v", st)
 	}
 }
+
+func TestControlSwitchesBackToAModelOutsideOthers(t *testing.T) {
+	gate := make(chan struct{})
+	var started []string
+	var mu sync.Mutex
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "elsewhere"}, Log: quiet,
+		Others: func() []Model { return []Model{{ID: "b"}} }, // the model in use is not in the folder
+	}
+	c.SwitchTo = func(id string) error {
+		if id == "b" {
+			<-gate
+		}
+		mu.Lock()
+		started = append(started, id)
+		mu.Unlock()
+		c.SetModel(Model{ID: id}, nil)
+		return nil
+	}
+	srv := newServer(t, c.Handler())
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	if resp := post(t, srv.URL+"/select", `{"model_id":"elsewhere"}`); resp.StatusCode != 200 {
+		t.Fatalf("selecting the model in use during a switch: %d", resp.StatusCode)
+	}
+	close(gate)
+	if st := waitStatus(t, srv.URL, "running"); st["serving_model_id"] != "elsewhere" {
+		t.Fatalf("status %+v", st)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(started) == 0 || started[len(started)-1] != "elsewhere" { // b may be skipped
+		t.Fatalf("started %v", started)
+	}
+}
