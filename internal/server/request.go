@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 
 	"github.com/olecve/dreambridge/internal/engine"
 	"github.com/olecve/dreambridge/internal/imageutil"
@@ -33,6 +35,9 @@ type generateBody struct {
 	ShowDiffusionStride  *int         `json:"show_diffusion_stride"`
 	PreviewFormat        string       `json:"preview_format"`
 	OutputFormat         string       `json:"output_format"`
+	// AspectRatio ("16:9") picks the output shape for fixed-canvas models
+	// (SDXL). The Local Dream app sends it with every request.
+	AspectRatio string `json:"aspect_ratio"`
 
 	// Features of Local Dream's own pipelines that the adapter does not
 	// implement. They are rejected with a clear error instead of ignored.
@@ -55,7 +60,14 @@ func (e errJSON) Error() string { return e.err.Error() }
 
 const maxSide = 4096
 
-func parseGenerate(data []byte) (parsedRequest, error) {
+// parseOptions describes the current model, where parsing depends on it.
+type parseOptions struct {
+	// FixedCanvas is true for models Local Dream renders on a fixed
+	// 1024×1024 canvas (SDXL); aspect_ratio applies to them only.
+	FixedCanvas bool
+}
+
+func parseGenerate(data []byte, opts parseOptions) (parsedRequest, error) {
 	var b generateBody
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -96,6 +108,11 @@ func parseGenerate(data []byte) (parsedRequest, error) {
 	}
 	if b.Size != nil {
 		r.Width, r.Height = *b.Size, *b.Size
+	}
+	if opts.FixedCanvas {
+		if w, h, ok := aspectTargetSize(b.AspectRatio, 1024); ok {
+			r.Width, r.Height = w, h
+		}
 	}
 
 	seed, err := parseSeed(b.Seed)
@@ -169,4 +186,24 @@ func valueOr[T any](p *T, def T) T {
 		return def
 	}
 	return *p
+}
+
+// aspectTargetSize mirrors Local Dream's computeAspectTargetSize: for a
+// non-square "W:H", the longest side is canvas and the other is scaled and
+// aligned down to a multiple of 8. Square, empty or malformed ratios return
+// ok == false, which keeps the requested size.
+func aspectTargetSize(ratio string, canvas int) (w, h int, ok bool) {
+	a, b, found := strings.Cut(ratio, ":")
+	if !found {
+		return 0, 0, false
+	}
+	rw, err1 := strconv.Atoi(a)
+	rh, err2 := strconv.Atoi(b)
+	if err1 != nil || err2 != nil || rw <= 0 || rh <= 0 || rw == rh {
+		return 0, 0, false
+	}
+	if rw > rh {
+		return canvas, max(canvas*rh/rw/8*8, 8), true
+	}
+	return max(canvas*rw/rh/8*8, 8), canvas, true
 }

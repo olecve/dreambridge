@@ -303,6 +303,8 @@ Point the web UI at the machine running `dreambridge`, the same way you point it
 - **Same machine:** `http://localhost:8081`.
 - **Another device on the LAN** (a phone, another PC): use the computer's IP that the dashboard shows,
   for example `http://192.168.1.20:8081`. In the Local Dream app, enter just the IP; it uses 8808 and 8081 itself.
+- **The Local Dream app always sends generation requests to port 8081**, whatever control port you enter. Keep
+  `-port` at 8081 when you use the app; only other clients can use a different generation port.
 - **Host mode:** a client that calls `/select` sees `running` in `/status` as soon as `sd-server` has a model.
   The catalog in `/models` lists one model. Set what it shows with `-model-id`, `-model-name`, `-model-size`, `-sdxl`
   and the `-default-*` flags.
@@ -400,6 +402,9 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 - An invalid request gets HTTP 400 with `{"error":{"message":"...","type":"request_error"}}` before any stream starts.
 - `raw` means base64 of packed RGB bytes, `width × height × 3`.
 - Closing the connection cancels the generation, and `dreambridge` interrupts `sd-server`.
+- `aspect_ratio` (for example `16:9`) is applied for SDXL models the way Local Dream does it: the longest side is
+  1024, the other is scaled and aligned down to a multiple of 8 (16:9 gives 1024×576). For other models it is ignored,
+  as in Local Dream.
 - `ultrafix` and `reference_images` are not supported yet and return 400. Other unknown fields are ignored.
 
 ### Other routes

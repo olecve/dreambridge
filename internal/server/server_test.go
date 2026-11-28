@@ -356,3 +356,32 @@ func TestAbandonedQueuedRequestNeverRuns(t *testing.T) {
 		t.Fatalf("the abandoned request ran %d times", eng.calls["abandoned"])
 	}
 }
+
+func TestAspectTargetSizeMatchesLocalDream(t *testing.T) {
+	cases := map[string][3]int{ // ratio → w, h, ok
+		"16:9": {1024, 576, 1}, "9:16": {576, 1024, 1}, "3:2": {1024, 680, 1}, "2:3": {680, 1024, 1},
+		"4:3": {1024, 768, 1}, "1:1": {0, 0, 0}, "": {0, 0, 0}, "abc": {0, 0, 0}, "0:5": {0, 0, 0}, "16:x": {0, 0, 0},
+	}
+	for ratio, want := range cases {
+		w, h, ok := aspectTargetSize(ratio, 1024)
+		if w != want[0] || h != want[1] || ok != (want[2] == 1) {
+			t.Errorf("%q: got %d×%d %v, want %d×%d %v", ratio, w, h, ok, want[0], want[1], want[2] == 1)
+		}
+	}
+}
+
+func TestGenerateAppliesAspectRatioOnlyForSDXL(t *testing.T) {
+	body := `{"prompt":"x","steps":1,"width":1024,"height":1024,"aspect_ratio":"16:9"}`
+	for name, sdxl := range map[string]bool{"sdxl": true, "sd1.5": false} {
+		srv := newGenWith(t, &Generation{Engine: &engine.Fake{}, Log: quiet, FixedCanvas: func() bool { return sdxl }})
+		evs := readEvents(t, post(t, srv.URL+"/generate", body).Body)
+		done := evs[len(evs)-1].data
+		wantH := 1024.0
+		if sdxl {
+			wantH = 576
+		}
+		if done["width"] != 1024.0 || done["height"] != wantH {
+			t.Errorf("%s: result %v×%v, want 1024×%v", name, done["width"], done["height"], wantH)
+		}
+	}
+}

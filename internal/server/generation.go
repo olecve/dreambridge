@@ -31,6 +31,9 @@ type Generation struct {
 	Log    *slog.Logger
 	// Events, if set, receives requests and generation progress.
 	Events Events
+	// FixedCanvas, if set, reports whether the current model renders on a
+	// fixed 1024×1024 canvas (SDXL), where aspect_ratio picks the shape.
+	FixedCanvas func() bool
 
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
@@ -115,7 +118,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request_error", "Read body: "+err.Error())
 		return
 	}
-	req, err := parseGenerate(data)
+	req, err := parseGenerate(data, parseOptions{FixedCanvas: g.FixedCanvas != nil && g.FixedCanvas()})
 	if err != nil {
 		var je errJSON
 		if errors.As(err, &je) {

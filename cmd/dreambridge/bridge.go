@@ -56,7 +56,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		serveErr:   make(chan error, 2),
 		childErr:   make(chan error, 1),
 	}
-	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events}
+	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
 		device, _ := os.Hostname()
@@ -181,6 +181,13 @@ func (r *bridge) watch(proc *child) {
 }
 
 func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
+
+// isSDXL reports whether the model in use is SDXL.
+func (r *bridge) isSDXL() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cur.isSDXL
+}
 
 // SelfTest generates one image through our own /generate endpoint.
 func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
