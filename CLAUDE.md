@@ -23,6 +23,7 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 | `cmd/dreambridge` | Flags; `bridge` owns both ports and an `engine.Switch`, starts/stops `sd-server`, and implements `tui.Backend`; plain and `-test` modes |
 | `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
 | `internal/tui` | Bubble Tea UI: model picker (download catalog in `catalog.go`) and dashboard; `State` collects server events and logs |
+| `internal/sysstat` | System and sd-server CPU/memory, one file per OS (no cgo: `/proc`, `kernel32`, `sysctl`/`vm_stat`/`ps`) |
 | `internal/selftest` | One `/generate` through the bridge's own port, saved to `outputs/` (dashboard `t`, `-test`) |
 | `internal/download` | Model downloads: Hugging Face / Civitai link normalizing, resume via `.part` files, progress, `HF_TOKEN` / `CIVITAI_TOKEN` |
 | `internal/engine` | `Engine` interface, `Fake`, `SDServer`, and `Switch` (swap the engine while serving) |

@@ -232,6 +232,7 @@ With `-model` or `-engine` on the command line, the picker is skipped.
 
 ```
 dreambridge v0.0.3  ● ready  engine: sd-server  model: sdxs-512-tinySDdistilled_Q8_0.gguf
+CPU █░░░░░░░░░  13%   Memory ████████░░ 13.4 GB / 16.0 GB   sd-server 0.7 GB · 0% CPU
 ───────────────────────────────────────────────────────────────────────────────
 Connect your web UI or the Local Dream app to:
   192.168.1.20    control :8808   generation :8081
@@ -262,6 +263,9 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge.log
 
 - **Engine status:** `● starting`, `● checking`, `● not ready` (with the reason, for example while the model loads),
   `● ready`, `● generating`, or `● failed` when `sd-server` cannot start.
+- **CPU and memory** of the whole computer, and of `sd-server` itself (its memory is roughly the model's size).
+  `sd-server`'s CPU is in % of one core, so it goes above 100 % when it uses several cores. The bars turn yellow at
+  60 % and red at 85 %. GPU use is not shown; on Apple Silicon, GPU memory is part of the memory figure.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
 - **The full log**, including `sd-server`'s output, is written to a file: `~/Library/Caches/dreambridge/` on macOS,
   `%LocalAppData%\dreambridge\` on Windows, `~/.cache/dreambridge/` on Linux.
@@ -467,6 +471,7 @@ uses only the Go standard library. All of it is pure Go, so cross-compiling need
 | `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
 | `internal/tui` | The Bubble Tea terminal UI: model picker (with the download catalog) and dashboard |
 | `internal/selftest` | The test generation behind `t` and `-test` |
+| `internal/sysstat` | CPU and memory readings for the dashboard: `/proc` on Linux, `kernel32` on Windows, `sysctl`/`vm_stat`/`ps` on macOS |
 | `internal/download` | Model downloads: link normalizing (Hugging Face, Civitai), resume, progress |
 | `internal/engine` | The `Engine` interface, the `fake` engine and the `sdserver` engine |
 | `internal/imageutil` | Raw RGB, PNG and JPEG encoding, resizing |
