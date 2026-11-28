@@ -337,7 +337,8 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.buildItems("")
 		m.note = ""
 	case "s":
-		next := m.opt.Backend.Status().ModeNext.Next()
+		st := m.opt.Backend.Status()
+		next := st.ModeNext.Next(st.IGPU != "")
 		m.opt.Backend.SetMode(next)
 		m.note, m.noteErr = modeNote(next, "the next model you start"), false
 	case "esc":
@@ -521,7 +522,8 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
 	case "s":
-		next := m.opt.Backend.Status().ModeNext.Next()
+		st := m.opt.Backend.Status()
+		next := st.ModeNext.Next(st.IGPU != "")
 		m.opt.Backend.SetMode(next)
 		if m.status.Engine != "sd-server" || m.status.PID == 0 {
 			m.notice, m.noticeErr = modeNote(next, "the next sd-server model"), false

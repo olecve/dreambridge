@@ -37,6 +37,7 @@ type fakeBackend struct {
 	restarts int
 	engine   string // "" means sd-server
 	pid      int
+	igpu     string // integrated GPU name, "" for none
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -89,7 +90,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -652,5 +653,21 @@ func TestBatteryWarning(t *testing.T) {
 	m = send(m, statsMsg{sample: sysstat.Sample{MemTotal: 16 << 30}, power: sysstat.Power{Known: true, Percent: 100}})
 	if text := screenText(m); strings.Contains(text, "On battery") || !strings.Contains(text, "Power AC 100%") {
 		t.Fatalf("on AC:\n%s", text)
+	}
+}
+
+func TestIGPUModeOnlyWithAnIntegratedGPU(t *testing.T) {
+	b := &fakeBackend{igpu: "AMD Radeon(TM) Graphics"}
+	m := send(newModel(testOptions(t, b)), size)
+	m = send(m, key("s"), key("s")) // normal → safe → integrated GPU
+	if b.mode != ModeIGPU || !strings.Contains(screenText(m), "GPU mode: integrated GPU (AMD Radeon(TM) Graphics)") {
+		t.Fatalf("mode %q\n%s", b.mode, screenText(m))
+	}
+	m = send(m, key("s"))
+	if b.mode != ModeCPU {
+		t.Fatalf("after the integrated GPU: %q, want CPU only", b.mode)
+	}
+	if ModeSafe.Next(false) != ModeCPU {
+		t.Fatal("without an integrated GPU, safe must go straight to CPU only")
 	}
 }

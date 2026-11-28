@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,5 +141,25 @@ func TestModeArguments(t *testing.T) {
 			t.Fatalf("%s: status %+v", mode, st)
 		}
 		b.Close()
+	}
+}
+
+// TestIntegratedGPUFromListDevices uses a stub sd-server that prints the
+// device lines of a laptop with a built-in and a dedicated GPU.
+func TestIntegratedGPUFromListDevices(t *testing.T) {
+	stub := filepath.Join(t.TempDir(), "sd-server")
+	os.WriteFile(stub, []byte(`#!/bin/sh
+echo 'ggml_vulkan: 0 = AMD Radeon RX 6800S (AMD proprietary driver) | uma: 0 | rebar: 1'
+echo 'ggml_vulkan: 1 = AMD Radeon(TM) Graphics (AMD proprietary driver) | uma: 1 | rebar: 1'
+`), 0o755)
+	dev, err := integratedGPU(stub)
+	if err != nil || dev.Backend != "vulkan1" || dev.Name != "AMD Radeon(TM) Graphics" {
+		t.Fatalf("device %+v, %v", dev, err)
+	}
+
+	none := filepath.Join(t.TempDir(), "sd-server")
+	os.WriteFile(none, []byte("#!/bin/sh\necho 'MTL0\tApple M3'\n"), 0o755)
+	if _, err := integratedGPU(none); !errors.Is(err, errNoIntegratedGPU) {
+		t.Fatalf("no integrated GPU: %v", err)
 	}
 }

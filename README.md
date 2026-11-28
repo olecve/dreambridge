@@ -291,11 +291,12 @@ an outdated driver, an undervolt, or too much heat. The GPU mode sets how much `
 |---|---|---|
 | **normal** | – | Everything on the GPU: fastest |
 | **safe** | `--vae-tiling --backend vae=cpu` | The last step of each image, decoding it (the VAE, the biggest single burst of GPU work), runs on the CPU in tiles |
+| **integrated GPU** | `--backend vulkanN` (the built-in GPU, found with `sd-server --list-devices`) | Runs on the computer's built-in GPU instead of the dedicated one: far less power, still much faster than the CPU. Offered only when the computer has one |
 | **CPU only** | `--backend cpu --vae-tiling` | The GPU is not used at all. Slow (minutes per SD 1.5 image), but it works when the GPU crashes the computer, and it shows whether the GPU is the cause |
 
-- `s` switches normal → safe → CPU only → normal: in the model picker for the next model, in the dashboard by
-  restarting the model.
-- Start in a mode with `-safe` or `-cpu-only`. Your own sd-server arguments after `--` come after the mode's, so
+- `s` switches normal → safe → integrated GPU → CPU only → normal: in the model picker for the next model, in the
+  dashboard by restarting the model.
+- Start in a mode with `-safe`, `-igpu` or `-cpu-only`. Your own sd-server arguments after `--` come after the mode's, so
   they can override them.
 - The dashboard header shows `safe mode` or `CPU only` while one is on.
 - **After a crash, safe mode turns on by itself.** dreambridge keeps a small marker file while it runs and removes it
@@ -534,6 +535,7 @@ Run `dreambridge -h` for the full list.
 | `-control-port` | 8808 | Control port; `0` turns it off |
 | `-plain` | off | Plain log lines instead of the terminal UI |
 | `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
+| `-igpu` | off | Integrated GPU: run on the built-in GPU instead of the dedicated one |
 | `-cpu-only` | off | CPU only: do not use the GPU at all; slow, but works when the GPU crashes the computer |
 | `-sd-url` | `http://127.0.0.1:1234` | Where `sd-server` listens |
 | `-sd-server-bin` | found automatically | The `sd-server` to start. Arguments after `--` go to it |

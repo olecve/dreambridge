@@ -55,9 +55,13 @@ func (m model) viewPicker() string {
 	if m.opt.Notice != "" {
 		lines = append(lines, warnStyle.Render("⚠ "+m.opt.Notice), "")
 	}
-	switch mode := m.opt.Backend.Status().ModeNext; mode {
-	case ModeSafe, ModeCPU:
-		lines = append(lines, okStyle.Render("GPU mode: "+mode.Label())+dimStyle.Render("  ("+mode.Explain()+"; s: next mode)"), "")
+	switch st := m.opt.Backend.Status(); st.ModeNext {
+	case ModeSafe, ModeCPU, ModeIGPU:
+		label := st.ModeNext.Label()
+		if st.ModeNext == ModeIGPU && st.IGPU != "" {
+			label += " (" + st.IGPU + ")"
+		}
+		lines = append(lines, okStyle.Render("GPU mode: "+label)+dimStyle.Render("  ("+st.ModeNext.Explain()+"; s: next mode)"), "")
 	default:
 		lines = append(lines, dimStyle.Render("GPU mode: normal  (s: safe mode or CPU only, if the computer or the graphics driver crashes under load)"), "")
 	}
@@ -185,8 +189,15 @@ func (m model) viewRun() string {
 
 	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
 		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
-	if st.Mode == ModeSafe || st.Mode == ModeCPU {
+	switch st.Mode {
+	case ModeSafe, ModeCPU:
 		header += "  " + okStyle.Render(st.Mode.Label())
+	case ModeIGPU:
+		label := st.Mode.Label()
+		if st.IGPU != "" {
+			label += " (" + st.IGPU + ")"
+		}
+		header += "  " + okStyle.Render(label)
 	}
 	var lines []string
 	lines = append(lines, header)
@@ -465,7 +476,7 @@ func (m model) runFooter(w int) []string {
 	if next == "" {
 		next = ModeNormal
 	}
-	pairs := []string{"t", "test image", "s", "mode: " + next.Next().Label(), "d", "report", "o", "outputs", "m", "change model", "l", full}
+	pairs := []string{"t", "test image", "s", "mode: " + next.Next(m.status.IGPU != "").Label(), "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}

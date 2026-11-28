@@ -58,6 +58,7 @@ type config struct {
 	plain       bool
 	selfTest    bool
 	mode        tui.GPUMode // how much sd-server uses the GPU
+	igpuBackend string      // sd-server backend of the integrated GPU, for ModeIGPU
 	report      bool
 
 	fakeStepDelay time.Duration
@@ -94,6 +95,14 @@ func parseFlags() config {
 			c.mode = tui.ModeSafe
 		} else if v != "false" {
 			return fmt.Errorf("-safe takes no value")
+		}
+		return nil
+	})
+	flag.Func("igpu", "integrated GPU: run on the built-in GPU instead of the dedicated one (far less power, faster than the CPU)", func(v string) error {
+		if v == "" || v == "true" {
+			c.mode = tui.ModeIGPU
+		} else if v != "false" {
+			return fmt.Errorf("-igpu takes no value")
 		}
 		return nil
 	})
@@ -178,7 +187,7 @@ func run(cfg config) int {
 	notice := ""
 	if prev, unclean := previousUncleanExit(); unclean {
 		notice = prev.describe()
-		if !cfg.set["safe"] && !cfg.set["cpu-only"] && cfg.mode == tui.ModeNormal {
+		if !cfg.set["safe"] && !cfg.set["cpu-only"] && !cfg.set["igpu"] && cfg.mode == tui.ModeNormal {
 			cfg.mode = tui.ModeSafe
 			notice += ". Safe mode is on for this run (s switches modes; CPU only does not use the GPU at all)."
 		}
@@ -186,6 +195,7 @@ func run(cfg config) int {
 		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
 	}
 	rt.SetMode(cfg.mode)
+	go rt.detectIGPU() // the integrated GPU mode is offered once it is known
 	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode)})
 	defer removeMarker()
 	if err := rt.Listen(); err != nil {

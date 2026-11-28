@@ -50,6 +50,8 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 		args = append(args, safeModeArgs...)
 	case tui.ModeCPU:
 		args = append(args, cpuOnlyArgs...)
+	case tui.ModeIGPU:
+		args = append(args, "--backend", cfg.igpuBackend)
 	}
 	// The user's own arguments come last, so they can override the mode.
 	args = append(args, cfg.sdArgs...)

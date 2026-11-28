@@ -53,6 +53,7 @@ type bridge struct {
 	cur       config      // settings of the model in use
 	choice    *tui.Choice // the model in use, for restarts
 	mode      tui.GPUMode // GPU mode for the next start
+	igpu      gpuDevice   // the integrated GPU, once detected
 	listening []string    // bound addresses, set by Listen
 }
 
@@ -118,6 +119,15 @@ func (r *bridge) Use(choice tui.Choice) error {
 		if c.sdServerBin = findSDServer(); c.sdServerBin == "" {
 			return errSDServerNotFound
 		}
+	}
+	if c.mode == tui.ModeIGPU && c.engine == "sdserver" && c.model != "" {
+		dev, err := integratedGPU(c.sdServerBin)
+		if err != nil {
+			r.record(diag.KindStart, err, c.model)
+			return err
+		}
+		c.igpuBackend = dev.Backend
+		r.log.Info("using the integrated GPU", "device", dev.Name, "backend", dev.Backend)
 	}
 
 	r.useMu.Lock()
@@ -299,6 +309,27 @@ func (r *bridge) Mode() tui.GPUMode {
 	return r.mode
 }
 
+// detectIGPU finds the integrated GPU in the background, so the UI can offer
+// its mode. Without sd-server or an integrated GPU, the mode is not offered.
+func (r *bridge) detectIGPU() {
+	bin := r.base.sdServerBin
+	if bin == "" {
+		bin = findSDServer()
+	}
+	if bin == "" {
+		return
+	}
+	dev, err := integratedGPU(bin)
+	if err != nil {
+		r.log.Info("integrated GPU mode not available", "reason", err)
+		return
+	}
+	r.mu.Lock()
+	r.igpu = dev
+	r.mu.Unlock()
+	r.log.Info("integrated GPU found", "device", dev.Name, "backend", dev.Backend)
+}
+
 // Restart starts the model in use again, for example to apply a new mode.
 func (r *bridge) Restart() error {
 	r.mu.Lock()
@@ -399,6 +430,7 @@ func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
 func (r *bridge) Status() tui.Status {
 	r.mu.Lock()
 	c := r.cur
+	igpuName := r.igpu.Name
 	listening := append([]string(nil), r.listening...)
 	pid := 0
 	if r.proc != nil && r.proc.cmd.Process != nil {
@@ -415,7 +447,7 @@ func (r *bridge) Status() tui.Status {
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
-		Mode: modeOr(c.mode), ModeNext: r.Mode(),
+		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName,
 	}
 }
 

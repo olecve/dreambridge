@@ -35,6 +35,9 @@ type Status struct {
 	// Mode is the GPU mode the model in use started with; ModeNext is the
 	// setting for the next start.
 	Mode, ModeNext GPUMode
+	// IGPU names the integrated GPU, or is "" when there is none (or it is
+	// not known yet). The integrated GPU mode is offered only with one.
+	IGPU string
 }
 
 // Backend is what the terminal UI controls.
