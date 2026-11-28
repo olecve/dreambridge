@@ -507,6 +507,28 @@ for example `-- --diffusion-model ... --vae ... --llm ...`.
 **Important for 1-step models:** the web UI sends its own `steps` and `cfg`. For SDXS, set the UI to 1 step and CFG 1,
 or the image comes out wrong. The `-default-steps` and `-default-cfg` flags only change what `/models` suggests.
 
+### What to use on this computer
+
+Starting points by computer, worked out from the models' sizes. Two findings come from real hardware so far: SD 1.5
+fp16 does not fit an Intel Mac's Iris Plus GPU (CPU only works but is very slow), and a gaming laptop that restarted
+under load on its dedicated GPU ran fine on its integrated GPU and CPU only.
+
+| Computer | GPU memory | Model | GPU mode |
+|---|---|---|---|
+| Apple Silicon Mac, 8 GB | shared with RAM | SD 1.5 fp16 | normal |
+| Apple Silicon Mac, 16 GB or more | shared with RAM | SDXL, or SD 1.5 | normal |
+| Intel Mac with Iris or UHD graphics | about 1.5 GB | SD 1.5 Q4_0, or SDXS | normal |
+| Intel Mac with an AMD GPU | 4–8 GB | SD 1.5 fp16 (Metal on AMD GPUs is not tested) | normal |
+| Windows or Linux, GPU with 8 GB or more | 8 GB+ | SD 1.5, SDXL | normal; safe if the computer restarts |
+| Windows or Linux, GPU with 4–6 GB | 4–6 GB | SD 1.5 fp16 or Q4_0 | safe |
+| Only an integrated GPU | shared with RAM | SD 1.5 Q4_0 | integrated GPU on a PC, normal on a Mac |
+| No usable GPU | – | SDXS (1 step, CFG 1) | CPU only |
+
+- A model that does not fit fails with an error such as `cannot make enough memory available` or `out of memory`;
+  the failure's likely cause says so. Choose a smaller model from the list rather than CPU only, which is very slow.
+- If the whole computer restarts or the screen goes black during a generation, see
+  [Safe mode and CPU only](#safe-mode-and-cpu-only) and [Log analysis](#log-analysis).
+
 ---
 
 ## API
