@@ -267,10 +267,13 @@ func TestGeneratedImagesAreSaved(t *testing.T) {
 	if _, err := b.SelfTest(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var files []string
-	for deadline := time.Now().Add(5 * time.Second); len(files) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		files, _ = filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*-r*-seed*.png"))
+	// Wait for the save to finish, not just for the file to appear.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.gen.WaitKept(ctx); err != nil {
+		t.Fatal(err)
 	}
+	files, _ := filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*-r*-seed*.png"))
 	if len(files) != 1 {
 		t.Fatalf("saved images: %v", files)
 	}
