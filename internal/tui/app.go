@@ -99,6 +99,9 @@ type model struct {
 	analysis     diag.Analysis // the latest log analysis
 	anaScroll    int           // lines scrolled down in the analysis view
 	failScroll   int           // lines scrolled down in the failures view
+
+	gpuMemName string // the GPU the picker's marks are for
+	gpuMem     uint64 // memory a model can use on it; 0 if unknown
 }
 
 // Messages.
@@ -122,7 +125,11 @@ type (
 		canceled bool // stopped by the user; not a failure
 	}
 	analysisMsg struct{ a diag.Analysis }
-	statsMsg    struct {
+	gpuMemMsg   struct {
+		name  string
+		bytes uint64
+	}
+	statsMsg struct {
 		sample sysstat.Sample
 		err    error
 		power  sysstat.Power
@@ -140,7 +147,7 @@ func newModel(opt Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{tick(), healthTick(), m.readStats(0), m.analyze()}
+	cmds := []tea.Cmd{tick(), healthTick(), m.readStats(0), m.analyze(), m.readGPUMemory()}
 	if m.opt.Start != nil {
 		cmds = append(cmds, m.use(*m.opt.Start))
 	}
@@ -208,6 +215,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case analysisMsg:
 		m.analysis = msg.a
+		return m, nil
+	case gpuMemMsg:
+		m.gpuMemName, m.gpuMem = msg.name, msg.bytes
 		return m, nil
 	case statsMsg:
 		m.power, m.gpus = msg.power, msg.gpus
@@ -592,6 +602,11 @@ func (m model) reportSections() []diag.Section {
 	if s.warning != "" {
 		dash = append(dash, "settings warning: "+s.warning)
 	}
+	if m.gpuMem > 0 {
+		dash = append(dash, fmt.Sprintf("gpu memory for models: %s (%s)", gb(m.gpuMem), m.gpuMemName))
+	} else if m.opt.GPUMemory != nil {
+		dash = append(dash, "gpu memory for models: unknown")
+	}
 	if m.stats != nil {
 		dash = append(dash, fmt.Sprintf("cpu %.0f%%, memory %s / %s, sd-server %s", m.stats.CPU, gb(m.stats.MemUsed), gb(m.stats.MemTotal), gb(m.stats.ProcRSS)))
 	}
@@ -683,6 +698,31 @@ func (m model) chooseMode(mode GPUMode) (tea.Model, tea.Cmd) {
 }
 
 // analyze reads the logs in the background.
+func (m model) readGPUMemory() tea.Cmd {
+	if m.opt.GPUMemory == nil {
+		return nil
+	}
+	read := m.opt.GPUMemory
+	return func() tea.Msg {
+		name, bytes := read()
+		return gpuMemMsg{name, bytes}
+	}
+}
+
+// fits reports whether a catalog model fits the GPU's memory, and whether
+// that is known. It is not known in CPU only mode (no GPU memory used) or
+// integrated GPU mode (the marks are for the default GPU).
+func (m model) fits(c CatalogModel) (fits, known bool) {
+	if m.gpuMem == 0 || c.GPUNeed <= 0 {
+		return false, false
+	}
+	switch m.opt.Backend.Status().ModeNext {
+	case ModeCPU, ModeIGPU:
+		return false, false
+	}
+	return uint64(c.GPUNeed) <= m.gpuMem, true
+}
+
 func (m model) analyze() tea.Cmd {
 	if m.opt.Analyze == nil {
 		return nil

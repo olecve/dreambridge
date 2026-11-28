@@ -94,6 +94,11 @@ type Options struct {
 	// GPUs reads GPU load, memory, temperature and power; nil hides the
 	// GPU line. It is called from one goroutine at a time.
 	GPUs func() []sysstat.GPU
+	// GPUMemory returns the GPU sd-server uses by default and how much
+	// memory a model can use on it (0 if unknown). The picker marks which
+	// catalog models fit. It may be slow; it runs once, in the background.
+	// Nil hides the marks.
+	GPUMemory func() (name string, bytes uint64)
 	// Analyze reads the logs for the analysis screen; nil hides it.
 	Analyze func() diag.Analysis
 	// Notice, if set, is shown in the picker and on the dashboard, for

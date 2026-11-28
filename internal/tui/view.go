@@ -89,7 +89,11 @@ func (m model) viewPicker() string {
 			if heading != "" {
 				lines = append(lines, "")
 			}
-			lines = append(lines, dimStyle.Render(h))
+			line := dimStyle.Render(h)
+			if h == "Download" && m.marksShown() {
+				line += dimStyle.Render(fmt.Sprintf("  (marks for %s: about %s for models)", m.gpuMemName, gb(m.gpuMem)))
+			}
+			lines = append(lines, line)
 			heading = h
 		}
 		lines = append(lines, m.itemLine(it, i == m.cursor, w))
@@ -112,6 +116,15 @@ func (m model) viewPicker() string {
 			lines = append(lines, errStyle.Render(m.note))
 		} else {
 			lines = append(lines, okStyle.Render(m.note))
+		}
+	default:
+		if m.cursor < len(m.items) && m.items[m.cursor].kind == itemCatalog {
+			c := m.items[m.cursor].cat
+			if fits, known := m.fits(c); known && !fits {
+				lines = append(lines,
+					warnStyle.Render(fmt.Sprintf("Needs about %s of GPU memory; this GPU has about %s, so it will likely fail.", gb(uint64(c.GPUNeed)), gb(m.gpuMem))),
+					dimStyle.Render("Choose a model marked fits, or CPU only (s), which works with any model but is slow."))
+			}
 		}
 	}
 
@@ -137,7 +150,7 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	if selected {
 		pointer = cursorStyle.Render("› ")
 	}
-	label, size, note := "", "", ""
+	label, size, note, mark := "", "", "", ""
 	switch it.kind {
 	case itemLocal:
 		label, size = filepath.Base(it.path), humanSize(it.size)
@@ -147,6 +160,11 @@ func (m model) itemLine(it item, selected bool, width int) string {
 		}
 	case itemCatalog:
 		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
+		if fits, known := m.fits(it.cat); known && fits {
+			mark = okStyle.Render("✓ fits") + dimStyle.Render(" · ")
+		} else if known {
+			mark = warnStyle.Render("too big for this GPU") + dimStyle.Render(" · ")
+		}
 	case itemLink:
 		label = "⬇ Paste a link…"
 		note = "Hugging Face, Civitai or a direct link"
@@ -161,7 +179,7 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	} else {
 		label = fmt.Sprintf("%-44s", label)
 	}
-	return fit(fmt.Sprintf("%s%s %8s  %s", pointer, label, size, dimStyle.Render(note)), width)
+	return fit(fmt.Sprintf("%s%s %8s  %s%s", pointer, label, size, mark, dimStyle.Render(note)), width)
 }
 
 func (m model) downloadLines(width int) []string {
@@ -706,4 +724,14 @@ func wrapStyled(style lipgloss.Style, first, rest, text string, w int) []string 
 		out = append(out, style.Render(prefix+strings.TrimRight(l, " ")))
 	}
 	return out
+}
+
+// marksShown reports whether the catalog shows fit marks.
+func (m model) marksShown() bool {
+	for _, c := range Catalog {
+		if _, known := m.fits(c); known {
+			return true
+		}
+	}
+	return false
 }

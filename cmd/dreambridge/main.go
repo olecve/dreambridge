@@ -229,9 +229,10 @@ func run(cfg config) int {
 			SDServer: findSDServer(), ModelDirs: dirs,
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
 			Start: start, OpenFolder: openFolder,
-			Stats: (&sysstat.Sampler{}).Sample,
-			Power: sysstat.ReadPower,
-			GPUs:  (&sysstat.GPUSampler{}).Read,
+			Stats:     (&sysstat.Sampler{}).Sample,
+			Power:     sysstat.ReadPower,
+			GPUs:      (&sysstat.GPUSampler{}).Read,
+			GPUMemory: sysstat.ModelMemory,
 			Analyze: func() diag.Analysis {
 				return diag.AnalyzeLogs(logDir(), logPath)
 			},

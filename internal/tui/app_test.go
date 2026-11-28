@@ -841,3 +841,55 @@ func TestAnalysisShowsWindowsRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestPickerMarksWhichModelsFitTheGPU(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.GPUMemory = func() (string, uint64) { return "Intel Iris Plus Graphics", 1536 << 20 }
+	m := newModel(opt)
+	msg := m.readGPUMemory()()
+	m = send(m, size, msg)
+	text := screenText(m)
+	for _, want := range []string{"marks for Intel Iris Plus Graphics: about 1.5 GB", "✓ fits", "too big for this GPU"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, Catalog[0].Name) && !strings.Contains(line, "✓ fits") {
+			t.Errorf("SDXS should fit 1.5 GB: %q", line)
+		}
+	}
+
+	// The cursor on a model that does not fit explains why.
+	for i, it := range m.items {
+		if it.kind == itemCatalog && it.cat.File == "v1-5-pruned-emaonly-fp16.safetensors" {
+			m.cursor = i
+		}
+	}
+	if text := screenText(m); !strings.Contains(text, "Needs about 2.5 GB of GPU memory; this GPU has about 1.5 GB") {
+		t.Errorf("no warning for a model that does not fit:\n%s", text)
+	}
+	if !strings.Contains(strings.Join(m.reportSections()[0].Lines, "\n"), "gpu memory for models: 1.5 GB (Intel Iris Plus Graphics)") {
+		t.Errorf("report: %q", m.reportSections()[0].Lines)
+	}
+
+	// CPU only uses no GPU memory, so the marks go away.
+	b.mode = ModeCPU
+	if text := screenText(m); strings.Contains(text, "fits") || strings.Contains(text, "too big") {
+		t.Errorf("marks in CPU only mode:\n%s", text)
+	}
+}
+
+func TestPickerHasNoMarksWhenGPUMemoryIsUnknown(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.GPUMemory = func() (string, uint64) { return "", 0 }
+	m := newModel(opt)
+	m = send(m, size, m.readGPUMemory()())
+	if text := screenText(m); strings.Contains(text, "fits") || strings.Contains(text, "too big") {
+		t.Errorf("marks without a known GPU memory:\n%s", text)
+	}
+	if !strings.Contains(strings.Join(m.reportSections()[0].Lines, "\n"), "gpu memory for models: unknown") {
+		t.Errorf("report: %q", m.reportSections()[0].Lines)
+	}
+}
