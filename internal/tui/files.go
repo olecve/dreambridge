@@ -48,26 +48,37 @@ func FindLoRAs(dirs []string) (string, []LoRAFile) {
 		if err != nil {
 			continue
 		}
-		var out []LoRAFile
-		filepath.WalkDir(abs, func(path string, e os.DirEntry, err error) error {
-			if err != nil || e.IsDir() || !dl.LoRAExts[strings.ToLower(filepath.Ext(path))] {
-				return nil
-			}
-			info, err := e.Info()
-			if err != nil || !info.Mode().IsRegular() {
-				return nil // links are skipped: sd-server refuses ones that leave the folder
-			}
-			rel, err := filepath.Rel(abs, path)
-			if err != nil {
-				return nil
-			}
-			out = append(out, LoRAFile{Path: path, Rel: filepath.ToSlash(rel), Size: info.Size()})
-			return nil
-		})
-		sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Rel) < strings.ToLower(out[j].Rel) })
-		return abs, out
+		return abs, listLoRAs(abs)
 	}
 	return "", nil
+}
+
+// listLoRAs lists the LoRA files in dir and its subfolders, sorted by Rel.
+func listLoRAs(abs string) []LoRAFile {
+	// WalkDir does not follow a symlinked root, such as a loras folder
+	// linked to a shared one; sd-server does, so resolve it first.
+	root := abs
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		root = real
+	}
+	var out []LoRAFile
+	filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !dl.LoRAExts[strings.ToLower(filepath.Ext(path))] {
+			return nil
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil // links are skipped: sd-server refuses ones that leave the folder
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil
+		}
+		out = append(out, LoRAFile{Path: path, Rel: filepath.ToSlash(rel), Size: info.Size()})
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Rel) < strings.ToLower(out[j].Rel) })
+	return out
 }
 
 // FindUpscalers lists the upscaler files in the "upscalers" folder of each

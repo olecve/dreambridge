@@ -192,3 +192,18 @@ func TestLoRACatalogFilesAreLoRATypes(t *testing.T) {
 		}
 	}
 }
+
+func TestLoRAsInASymlinkedFolderAreFound(t *testing.T) {
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "shared-loras")
+	os.MkdirAll(shared, 0o755)
+	os.WriteFile(filepath.Join(shared, "zx.safetensors"), []byte("x"), 0o644)
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(models, 0o755)
+	if err := os.Symlink(shared, filepath.Join(models, "loras")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, loras := FindLoRAs([]string{models}); len(loras) != 1 || loras[0].Rel != "zx.safetensors" {
+		t.Fatalf("loras %+v", loras)
+	}
+}
