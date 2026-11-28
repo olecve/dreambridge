@@ -14,19 +14,27 @@ func TestRedact(t *testing.T) {
 	t.Setenv("HF_TOKEN", "hf_abcdefSECRET")
 	in := strings.Join([]string{
 		"GET https://civitai.com/api/download/models/1?token=abc123&type=Model",
-		`{"api_key": "sk-live-999"}`,
+		"GET https://cdn.example/f?X-Amz-Credential=AKIA555&X-Amz-Signature=deadbeef&X-Amz-Expires=300",
+		"oauth access_token=at-777 client_secret: cs-888",
+		`{"api_key": "sk-live-999", "password": "correct horse battery"}`,
 		"Authorization: Bearer xyz789",
 		"used hf_abcdefSECRET from the environment",
 		"model " + filepath.Join(home, "models", "m.gguf"),
+		`time=12:00 msg=x path="` + strings.ReplaceAll(filepath.Join(home, "m.gguf"), `\`, `\\`) + `"`,
+		"[D] prompt: a photo of my neighbour's house",
+		`time=12:00 msg=generate negative_prompt="blurry hands"`,
 	}, "\n")
 	out := Redact(in)
-	for _, secret := range []string{"abc123", "sk-live-999", "xyz789", "hf_abcdefSECRET", home + string(filepath.Separator)} {
+	for _, secret := range []string{"abc123", "AKIA555", "deadbeef", "at-777", "cs-888", "sk-live-999", "horse battery",
+		"xyz789", "hf_abcdefSECRET", home + string(filepath.Separator), "neighbour", "blurry hands"} {
 		if strings.Contains(out, secret) {
 			t.Errorf("%q not masked in:\n%s", secret, out)
 		}
 	}
-	if !strings.Contains(out, "type=Model") || !strings.Contains(out, filepath.Join("~", "models", "m.gguf")) {
-		t.Errorf("redacted too much:\n%s", out)
+	for _, keep := range []string{"type=Model", "X-Amz-Expires=300", filepath.Join("~", "models", "m.gguf"), "prompt: [removed]"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("%q missing; redacted too much:\n%s", keep, out)
+		}
 	}
 }
 

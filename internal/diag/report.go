@@ -168,18 +168,33 @@ func tailFile(path string, n int) []string {
 	return lines
 }
 
-var secretRe = regexp.MustCompile(`(?i)\b((?:hf|civitai)_token|token|api[_-]?key|secret|password|authorization)(["']?\s*[=:]\s*["']?)(bearer\s+)?[^\s&"',]+`)
+// secretRe matches a key that names a secret, anywhere in a word
+// (access_token, X-Amz-Signature, client_secret), and its value: a quoted
+// string, or everything up to a separator.
+var secretRe = regexp.MustCompile(`(?i)\b([a-z0-9_-]*(?:token|api[_-]?key|secret|password|passwd|signature|credential|authorization))(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|(?:bearer\s+)?[^\s&"',;]+)`)
 
-// Redact masks tokens and replaces the home folder with ~.
+// promptRe matches prompt values, which sd-server prints in its debug output
+// and older dreambridge versions logged.
+var promptRe = regexp.MustCompile(`(?i)\b((?:negative_)?prompt)(["']?\s*[=:]\s*).*$`)
+
+// Redact masks secrets and prompts, and replaces the home folder with ~
+// (also in the escaped form log lines use on Windows).
 func Redact(s string) string {
-	s = secretRe.ReplaceAllString(s, "${1}${2}${3}***")
+	s = secretRe.ReplaceAllString(s, "${1}${2}***")
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = promptRe.ReplaceAllString(l, "${1}${2}[removed]")
+	}
+	s = strings.Join(lines, "\n")
 	for _, env := range []string{"HF_TOKEN", "CIVITAI_TOKEN"} {
 		if v := os.Getenv(env); len(v) >= 6 {
 			s = strings.ReplaceAll(s, v, "***")
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil && len(home) > 1 {
-		s = strings.ReplaceAll(s, home, "~")
+		for _, form := range []string{home, strings.ReplaceAll(home, `\`, `\\`), strings.ReplaceAll(home, `\`, "/")} {
+			s = strings.ReplaceAll(s, form, "~")
+		}
 	}
 	return s
 }
