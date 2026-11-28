@@ -677,7 +677,8 @@ func TestGPUModeMenuSkipsUnavailableIGPU(t *testing.T) {
 func TestDashboardGPULine(t *testing.T) {
 	opt := testOptions(t, &fakeBackend{})
 	opt.Start = &Choice{ModelPath: "m.gguf"}
-	m := send(newModel(opt), size, startedMsg{}, tickMsg{}, statsMsg{
+	// 80 columns: each GPU has its own line, so neither is cut off.
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 80, Height: 30}, startedMsg{}, tickMsg{}, statsMsg{
 		sample: sysstat.Sample{MemTotal: 16 << 30},
 		gpus: []sysstat.GPU{
 			{Name: "AMD Radeon RX 6800S", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92},
@@ -685,10 +686,13 @@ func TestDashboardGPULine(t *testing.T) {
 		},
 	})
 	text := screenText(m)
-	for _, want := range []string{"GPU AMD Radeon RX 6800S", "97% · 6.0 GB/8.0 GB · 81 °C · 92 W", "AMD Radeon(TM) Graphics 3%"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("missing %q:\n%s", want, text)
-		}
+	var dgpu, igpu bool
+	for _, l := range strings.Split(text, "\n") {
+		dgpu = dgpu || strings.HasPrefix(l, "GPU AMD Radeon RX 6800S") && strings.HasSuffix(l, "97% · 6.0 GB/8.0 GB · 81 °C · 92 W")
+		igpu = igpu || strings.HasPrefix(l, "AMD Radeon(TM) Graphics") && strings.HasSuffix(l, " 3%")
+	}
+	if !dgpu || !igpu {
+		t.Errorf("dedicated %v, integrated %v:\n%s", dgpu, igpu, text)
 	}
 }
 

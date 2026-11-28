@@ -206,9 +206,7 @@ func (m model) viewRun() string {
 	if l := m.statsLine(st); l != "" {
 		lines = append(lines, l)
 	}
-	if g := m.gpuLine(); g != "" {
-		lines = append(lines, g)
-	}
+	lines = append(lines, m.gpuLines()...)
 	if w := m.batteryWarning(st); w != "" {
 		lines = append(lines, w)
 	}
@@ -369,18 +367,17 @@ func (m model) statsLine(st Status) string {
 
 // gpuLine shows each GPU's load, memory, temperature and power, as far as
 // the system reports them. The first GPU gets the full detail.
-func (m model) gpuLine() string {
-	var parts []string
-	for i, g := range m.gpus {
+// gpuLines shows each GPU on its own line, so a narrow terminal cuts off
+// neither: the integrated GPU's load shows whether its mode works.
+func (m model) gpuLines() []string {
+	var lines []string
+	for _, g := range m.gpus {
 		if !g.Known() {
 			continue
 		}
 		p := g.Name
 		if g.Busy >= 0 {
-			if i == 0 {
-				p += " " + gauge(g.Busy, 10)
-			}
-			p += fmt.Sprintf(" %.0f%%", g.Busy)
+			p += " " + gauge(g.Busy, 10) + fmt.Sprintf(" %.0f%%", g.Busy)
 		}
 		if g.MemUsed > 0 && g.MemTotal > 0 {
 			mem := fmt.Sprintf(" · %s/%s", gb(g.MemUsed), gb(g.MemTotal))
@@ -404,12 +401,13 @@ func (m model) gpuLine() string {
 		if g.PowerW >= 0 {
 			p += fmt.Sprintf(" · %.0f W", g.PowerW)
 		}
-		parts = append(parts, p)
+		label := "     "
+		if len(lines) == 0 {
+			label = "GPU  "
+		}
+		lines = append(lines, boldStyle.Render(label)+p)
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return boldStyle.Render("GPU  ") + strings.Join(parts, dimStyle.Render("    "))
+	return lines
 }
 
 // batteryWarning is shown while a real model runs on battery power.
