@@ -1,9 +1,11 @@
 package diag
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -88,5 +90,55 @@ func TestSystemEventQuery(t *testing.T) {
 		if !strings.Contains(q, want) {
 			t.Errorf("query lacks %q: %s", want, q)
 		}
+	}
+}
+
+func TestEventsMatchRuns(t *testing.T) {
+	dir := t.TempDir()
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 28, h, m, 0, 0, time.Local) }
+	ev := func(provider string, id, level int, tm time.Time, data map[string]string) SystemEvent {
+		if data == nil {
+			data = map[string]string{}
+		}
+		return SystemEvent{Time: tm, Provider: provider, ID: id, Level: level, Data: data}
+	}
+	// 10:00 a clean run with a driver reset during it. 14:00 a run that
+	// crashed at 14:20 during a generation; the laptop came back at 14:23.
+	// 18:00 another restart, without dreambridge: it belongs to no run.
+	clean := writeLog(t, dir, "dreambridge-20261128-100000.log", started, `time=10:30:00 level=INFO msg="dreambridge stopped"`)
+	os.Chtimes(clean, at(10, 30), at(10, 30))
+	crashed := writeLog(t, dir, "dreambridge-20261128-140000.log", started,
+		`time=14:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=default`,
+		`time=14:19:00 level=INFO msg="generation started" id=r1`)
+	os.Chtimes(crashed, at(14, 20), at(14, 20))
+	reset := ev(providerDisplay, 4101, 3, at(10, 15), nil)
+	reset.Values = []string{"amdkmdag"}
+	events := []SystemEvent{
+		ev(providerKernelPower, 41, 1, at(18, 5), map[string]string{"BugcheckCode": "0"}),
+		ev(providerKernelPower, 41, 1, at(14, 23), map[string]string{"BugcheckCode": "0"}),
+		ev(providerWHEA, 18, 2, at(14, 23), map[string]string{"ErrorType": "Bus/Interconnect Error"}),
+		ev(providerEventLog, 6008, 2, at(14, 23), nil),
+		reset,
+	}
+	a := AnalyzeLogsWith(dir, "", events, at(19, 0))
+	if len(a.Events) != 5 {
+		t.Fatalf("all events: %d", len(a.Events))
+	}
+	crash, ok := a.Runs[0], a.Runs[1]
+	if len(crash.Events) != 3 {
+		t.Fatalf("crashed run's events: %+v", crash.Events)
+	}
+	for _, e := range crash.Events {
+		if e.Time.Equal(at(18, 5)) {
+			t.Fatal("the later restart was matched to the crash")
+		}
+	}
+	if len(ok.Events) != 1 || ok.Events[0].Kind() != EventDriverReset {
+		t.Fatalf("clean run's events: %+v", ok.Events)
+	}
+	f := a.Findings[0]
+	if !strings.Contains(f.Text, "at the start of a generation") || !strings.Contains(f.Text, "Windows logged: WHEA-Logger 18: a fatal hardware error") ||
+		!strings.Contains(f.Hint, "undervolt") {
+		t.Fatalf("finding %+v", f)
 	}
 }

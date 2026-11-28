@@ -2,6 +2,7 @@ package diag
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +55,12 @@ type RunSummary struct {
 	// maybe with progress, without its end.
 	InGeneration bool
 	LastMonitor  string // attributes of the last monitor line
+	// End is when the log was last written: when the run ended, or for an
+	// abrupt end, shortly before.
+	End time.Time
+	// Events are the Windows crash records from this run and, after an
+	// abrupt end, from the restart that followed.
+	Events []SystemEvent
 }
 
 // LoggedError is an error from a log, with the hint logged with it. The
@@ -66,11 +73,30 @@ type LoggedError struct {
 type Analysis struct {
 	Runs     []RunSummary // newest first
 	Findings []Finding    // most serious first
+	// Events are the Windows crash records of the last days, newest first,
+	// also those outside dreambridge's runs. EventsErr says why they could
+	// not be read, or is "".
+	Events    []SystemEvent
+	EventsErr string
 }
 
-// AnalyzeLogs reads the newest run logs in dir (up to 10). current is this
-// run's log file, which is still being written.
+// eventDays is how far back Windows crash records are read.
+const eventDays = 14
+
+// AnalyzeLogs reads the newest run logs in dir (up to 10), and on Windows
+// the crash records of the System event log. current is this run's log
+// file, which is still being written.
 func AnalyzeLogs(dir, current string) Analysis {
+	evs, err := ReadSystemEvents(context.Background(), eventDays)
+	a := AnalyzeLogsWith(dir, current, evs, time.Now())
+	if err != nil {
+		a.EventsErr = err.Error()
+	}
+	return a
+}
+
+// AnalyzeLogsWith is AnalyzeLogs with the system events given, at time now.
+func AnalyzeLogsWith(dir, current string, events []SystemEvent, now time.Time) Analysis {
 	files := RunLogs(dir)
 	slices.Reverse(files)
 	if len(files) > 10 {
@@ -80,8 +106,94 @@ func AnalyzeLogs(dir, current string) Analysis {
 	for _, f := range files {
 		a.Runs = append(a.Runs, summarizeRun(f, f == current))
 	}
+	a.Events = events
+	attachEvents(a.Runs, events, now)
 	a.Findings = findings(a.Runs)
 	return a
+}
+
+// bootEvent reports whether Windows logs the event at the start after a
+// crash, not when it happens: those mark the restart that followed.
+func bootEvent(e SystemEvent) bool {
+	switch e.Kind() {
+	case EventPowerLoss, EventBlueScreen, EventUnexpected:
+		return true
+	case EventHardware:
+		return e.Fatal()
+	}
+	return false
+}
+
+// attachEvents gives each run (newest first) the crash records of its time.
+// A run that did not end cleanly also gets the records of the restart that
+// followed: up to the next run, at most three days, and only the first
+// restart (records logged within minutes of the first boot record).
+func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
+	for i := range runs {
+		r := &runs[i]
+		from := r.Started.Add(-time.Minute)
+		until := r.End.Add(time.Minute)
+		if r.Current {
+			until = now
+		}
+		if !r.Current && !r.Clean {
+			until = now
+			if i > 0 {
+				until = runs[i-1].Started
+			}
+			until = minTime(until, r.End.Add(72*time.Hour))
+			// The first restart after the end closes the window.
+			var boot time.Time
+			for _, e := range events {
+				if bootEvent(e) && !e.Time.Before(r.End.Add(-time.Minute)) && !e.Time.After(until) &&
+					(boot.IsZero() || e.Time.Before(boot)) {
+					boot = e.Time
+				}
+			}
+			if !boot.IsZero() {
+				until = minTime(until, boot.Add(10*time.Minute))
+			}
+		}
+		for _, e := range events {
+			if !e.Time.Before(from) && !e.Time.After(until) {
+				r.Events = append(r.Events, e)
+			}
+		}
+	}
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+// strongestEvent is the record that says most about a crash: a blue
+// screen, then a fatal hardware error, a power cut, a driver reset.
+func strongestEvent(evs []SystemEvent) (SystemEvent, bool) {
+	rank := func(e SystemEvent) int {
+		switch {
+		case e.Kind() == EventBlueScreen:
+			return 5
+		case e.Kind() == EventHardware && e.Fatal():
+			return 4
+		case e.Kind() == EventPowerLoss:
+			return 3
+		case e.Kind() == EventDriverReset:
+			return 2
+		case e.Kind() == EventHardware:
+			return 1
+		}
+		return 0
+	}
+	best, ok := SystemEvent{}, false
+	for _, e := range evs {
+		if rank(e) > 0 && (!ok || rank(e) > rank(best)) {
+			best, ok = e, true
+		}
+	}
+	return best, ok
 }
 
 var (
@@ -137,6 +249,9 @@ func summarizeRun(path string, current bool) RunSummary {
 		return r
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err == nil {
+		r.End = fi.ModTime()
+	}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	// Generations that started and did not end, by request ID, with how far
@@ -265,6 +380,10 @@ func findings(runs []RunSummary) []Finding {
 		hint := "If the whole computer restarted, the GPU's load may have hit a power, heat or driver problem. Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."
 		if gentle, dedicated := r.gpuUse(); !gentle && !dedicated && r.GPU != "custom" {
 			hint = "No model ran on sd-server, so the GPU was not in use: dreambridge was killed, or the computer restarted for another reason."
+		}
+		if e, ok := strongestEvent(r.Events); ok {
+			text += " Windows logged: " + e.Describe()
+			hint = e.Hint()
 		}
 		out = append(out, Finding{SevProblem, text, hint})
 		out = append(out, monitorFindings(r.LastMonitor, "before that crash")...)
