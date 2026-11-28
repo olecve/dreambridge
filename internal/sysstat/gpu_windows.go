@@ -30,6 +30,7 @@ const (
 )
 
 type gpuState struct {
+	lhm      lhmReader // temperature and power, if LibreHardwareMonitor runs
 	query    uintptr
 	engines  uintptr
 	memory   uintptr
@@ -124,7 +125,7 @@ func (s *gpuState) read() []GPU {
 			addGPU(luid, "GPU "+luid, 0)
 		}
 	}
-	return out
+	return mergeLHM(out, s.lhm.read())
 }
 
 var engineRe = regexp.MustCompile(`luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+).*engtype_(.+)$`)

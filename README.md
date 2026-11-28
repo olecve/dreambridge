@@ -273,6 +273,10 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
   `GPU AMD Radeon RX 6800S 97% · 6.1/8.0 GB · 81 °C · 92 W`. Windows reports load and memory (the same counters as
   Task Manager); temperature and power come from LibreHardwareMonitor when it runs (see below); Linux reports all
   four for AMD GPUs; macOS reports load.
+- **GPU temperature and power on Windows:** Windows does not report them itself. Install the free
+  [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), start it, and turn on
+  **Options → Remote Web Server → Run** (port 8085). dreambridge then reads its sensors and shows each GPU's
+  temperature and power; without it, nothing changes.
 - **Power:** `AC` or `battery 85%` on laptops. On battery, while a model runs, a warning asks to plug in the charger:
   a GPU at full load can draw more power than the battery gives, which can crash the computer.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
