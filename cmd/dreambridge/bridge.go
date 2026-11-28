@@ -141,7 +141,11 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Lock()
 	base := r.base
 	base.mode = r.mode
+	closed := r.closed
 	r.mu.Unlock()
+	if closed { // before the integrated GPU probe, which runs sd-server
+		return errShuttingDown
+	}
 	c := withModel(base, choice)
 	if c.engine == "sdserver" && c.model != "" && c.sdServerBin == "" {
 		if c.sdServerBin = findSDServer(); c.sdServerBin == "" {
@@ -166,7 +170,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 	// A client's switch can wait here while dreambridge shuts down; it must
 	// not start an sd-server that nothing would stop.
 	r.mu.Lock()
-	closed := r.closed
+	closed = r.closed
 	r.mu.Unlock()
 	if closed {
 		return errShuttingDown

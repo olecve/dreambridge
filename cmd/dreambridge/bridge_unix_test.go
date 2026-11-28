@@ -260,3 +260,20 @@ func TestCrashAfterAClientSwitchKeepsRunning(t *testing.T) {
 	default:
 	}
 }
+
+func TestNoGPUProbeAfterClose(t *testing.T) {
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	stub := filepath.Join(dir, "sd-server-probe")
+	os.WriteFile(stub, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755)
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.SetMode(tui.ModeIGPU)
+	b.Close()
+	if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); !errors.Is(err, errShuttingDown) {
+		t.Fatalf("Use after Close: %v", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("sd-server --list-devices ran after Close")
+	}
+}
