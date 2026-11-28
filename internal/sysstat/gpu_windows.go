@@ -106,9 +106,7 @@ func (s *gpuState) read() []GPU {
 			g.MemUsed = uint64(v)
 		}
 		g.MemTotal = total
-		if g.Known() {
-			out = append(out, g)
-		}
+		out = append(out, g)
 		seen[luid] = true
 	}
 	for _, a := range s.adapters {
@@ -119,7 +117,9 @@ func (s *gpuState) read() []GPU {
 			addGPU(luid, "GPU "+luid, 0)
 		}
 	}
-	return mergeLHM(out, s.lhm.read())
+	// Sensors first: an idle adapter without counter readings can still
+	// have a temperature and power draw.
+	return knownGPUs(mergeLHM(out, s.lhm.read()))
 }
 
 type pdhFmtCounterValueItemDouble struct {

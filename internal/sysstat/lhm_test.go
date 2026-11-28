@@ -41,3 +41,15 @@ func TestLHMMissingServerBacksOff(t *testing.T) {
 		t.Fatal("a missing server must return nothing and back off")
 	}
 }
+
+// An idle adapter without counter readings keeps its sensor readings: the
+// merge comes before adapters without readings are dropped.
+func TestMergeLHMBeforeDroppingIdleAdapters(t *testing.T) {
+	idle := newGPU("AMD Radeon(TM) Graphics")
+	got := knownGPUs(mergeLHM([]GPU{idle, newGPU("Unknown")}, map[string]GPU{
+		"AMD Radeon(TM) Graphics": {TempC: 48, PowerW: 4},
+	}))
+	if len(got) != 1 || got[0].TempC != 48 || got[0].PowerW != 4 {
+		t.Fatalf("gpus %+v", got)
+	}
+}

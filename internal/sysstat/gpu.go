@@ -16,6 +16,17 @@ func (g GPU) Known() bool {
 	return g.Busy >= 0 || g.MemUsed > 0 || g.TempC >= 0 || g.PowerW >= 0
 }
 
+// knownGPUs drops adapters without any reading.
+func knownGPUs(gs []GPU) []GPU {
+	var out []GPU
+	for _, g := range gs {
+		if g.Known() {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // GPUSampler reads GPU load and memory. It keeps state between calls (on
 // Windows, an open performance counter query), so create one and reuse it.
 // It must not be used from several goroutines at once.
