@@ -225,9 +225,10 @@ func (r *bridge) Use(choice tui.Choice) error {
 			}
 			if len(c.upscalers) > 0 {
 				offered := map[string]bool{}
-				for _, p := range c.upscalers {
+				ids := uniqueNames(c.upscalers)
+				for i, p := range c.upscalers {
 					offered[p] = true
-					upscalers = append(upscalers, server.Upscaler{ID: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)), Path: p})
+					upscalers = append(upscalers, server.Upscaler{ID: ids[i], Path: p})
 				}
 				sd.UpscalerAllowed = func(p string) bool { return offered[p] }
 				sd.UpscalerBackend = upscalerBackend(c)
@@ -870,4 +871,22 @@ func upscalerBackend(c config) string {
 		return c.igpuBackend
 	}
 	return ""
+}
+
+// uniqueNames names files by their name without extension, adding -2, -3
+// and so on to repeats: Local Dream keys its upscaler list by id, so equal
+// ids, like 4x.pth and 4x.safetensors, would hide all but one.
+func uniqueNames(files []string) []string {
+	used := map[string]bool{}
+	out := make([]string, len(files))
+	for i, f := range files {
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		name := stem
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s-%d", stem, n)
+		}
+		used[name] = true
+		out[i] = name
+	}
+	return out
 }

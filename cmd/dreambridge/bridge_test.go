@@ -353,3 +353,13 @@ func TestUpscalerBackendFollowsTheMode(t *testing.T) {
 		}
 	}
 }
+
+func TestUpscalerIDsAreUnique(t *testing.T) {
+	got := uniqueNames([]string{"/a/upscalers/4x.pth", "/a/upscalers/4x.safetensors", "/b/upscalers/4x.pth", "/a/upscalers/4x-2.pth"})
+	want := []string{"4x", "4x-2", "4x-3", "4x-2-2"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ids %v, want %v", got, want)
+		}
+	}
+}
