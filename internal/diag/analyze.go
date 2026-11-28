@@ -144,6 +144,7 @@ func summarizeRun(path string, current bool) RunSummary {
 	// so events are matched by ID.
 	active := map[string]string{}
 	shutdown := false
+	genHints := map[string]string{} // error → hint of a generation failure
 	var order []string
 	for sc.Scan() {
 		line := sc.Text()
@@ -185,18 +186,15 @@ func summarizeRun(path string, current bool) RunSummary {
 		case "generation failed":
 			r.Failed++
 			delete(active, kv["id"])
-			r.Errors = append(r.Errors, LoggedError{Text: kv["err"]})
+			r.Errors = append(r.Errors, LoggedError{Text: kv["err"], Hint: genHints[kv["err"]]})
+			delete(genHints, kv["err"])
 		case "monitor":
 			r.LastMonitor = strings.TrimSpace(line[strings.Index(line, "msg=monitor")+len("msg=monitor"):])
 		case "failure":
 			if kv["kind"] == string(KindGenerate) {
-				// Already logged as "generation failed": add the hint.
-				for i := len(r.Errors) - 1; i >= 0; i-- {
-					if r.Errors[i].Text == kv["err"] {
-						r.Errors[i].Hint = kv["hint"]
-						break
-					}
-				}
+				// Logged just before its "generation failed" line, which
+				// counts the error: keep the hint for it.
+				genHints[kv["err"]] = kv["hint"]
 				continue
 			}
 			r.Errors = append(r.Errors, LoggedError{kv["kind"] + ": " + kv["err"], kv["hint"]})

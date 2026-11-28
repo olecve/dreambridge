@@ -91,8 +91,8 @@ func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
 		started,
 		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
 		`time=14:00:10 level=INFO msg="generation started" id=r1 queue_ms=0`,
-		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
 		`time=14:00:12 level=ERROR msg=failure kind=generate err="sd-server: out of memory" hint=x`,
+		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
 		`time=14:00:13 level=ERROR msg=failure kind=start err="exit status 1" hint=x`,
 		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
 	a := AnalyzeLogs(dir, "")
@@ -246,8 +246,9 @@ func TestLoggedHintsAreKept(t *testing.T) {
 	dir := t.TempDir()
 	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
 		`time=10:00:01 level=INFO msg="generation started" id=r1`,
-		`time=10:00:02 level=WARN msg="generation failed" id=r1 err="sd-server: HTTP 500"`,
+		// The order the bridge logs them in: the failure, then the end.
 		`time=10:00:02 level=ERROR msg=failure kind=generate err="sd-server: HTTP 500" hint="The GPU driver reset (device lost)."`,
+		`time=10:00:02 level=WARN msg="generation failed" id=r1 err="sd-server: HTTP 500"`,
 		`time=10:00:03 level=ERROR msg=failure kind=crash err="exit status 1" hint="Out of GPU memory."`,
 		`time=10:00:09 level=INFO msg="dreambridge stopped"`)
 	got := map[string]string{}
