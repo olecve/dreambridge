@@ -50,6 +50,41 @@ var Catalog = []CatalogModel{
 		Note:    "better quality, needs ~8 GB of GPU memory; 1024x1024, 25 steps, CFG 6",
 		GPUNeed: 15 * gib / 2, // 6617 MiB of weights, 1024x1024
 	},
+	// The entries below have no tensor table read yet (no download was
+	// allowed to check them); their GPUNeed follows their architecture
+	// and file size, like the SD 1.5 and SDXL entries above.
+	{
+		Name:    "Pixel art: sprites and scenes (SD 1.5)",
+		File:    "Public-Prompts-Pixel-Model.ckpt",
+		URL:     "https://huggingface.co/PublicPrompts/All-In-One-Pixel-Model/resolve/main/Public-Prompts-Pixel-Model.ckpt",
+		Size:    2132856622,
+		Note:    `pixel art; put "pixelsprite" (sprites) or "16bitscene" (scenes) in the prompt; 512x512`,
+		GPUNeed: 5 * gib / 2, // an SD 1.5 fp16 file
+	},
+	{
+		Name:    "Pixel art sprite sheets (SD 1.5)",
+		File:    "PixelartSpritesheet_V.1.ckpt",
+		URL:     "https://huggingface.co/Onodofthenorth/SD_PixelArt_SpriteSheet_Generator/resolve/main/PixelartSpritesheet_V.1.ckpt",
+		Size:    4265327726,
+		Note:    `game character views: "PixelartFSS" front, "PixelartBSS" back, "PixelartLSS" left, "PixelartRSS" right`,
+		GPUNeed: 9 * gib / 2, // an SD 1.5 file in fp32: twice the weights
+	},
+	{
+		Name:    "Openjourney v4 (SD 1.5)",
+		File:    "mdjrny-v4.safetensors",
+		URL:     "https://huggingface.co/prompthero/openjourney/resolve/main/mdjrny-v4.safetensors",
+		Size:    2132625462,
+		Note:    `Midjourney-like art; put "mdjrny-v4 style" in the prompt; 512x512`,
+		GPUNeed: 5 * gib / 2, // an SD 1.5 fp16 file
+	},
+	{
+		Name:    "DreamShaper XL Lightning (SDXL)",
+		File:    "DreamShaperXL_Lightning-SFW.safetensors",
+		URL:     "https://huggingface.co/Lykon/dreamshaper-xl-lightning/resolve/main/DreamShaperXL_Lightning-SFW.safetensors",
+		Size:    6939220250,
+		Note:    "fast all-round SDXL: 4-8 steps, CFG 2; 1024x1024",
+		GPUNeed: 15 * gib / 2, // an SDXL fp16 file, like SDXL base
+	},
 }
 
 // UpscalerCatalog are upscalers the picker offers to download into the
