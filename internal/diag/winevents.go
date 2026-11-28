@@ -433,6 +433,16 @@ type restart struct {
 	Events []SystemEvent
 }
 
+// has tells whether the restart already has a record like e.
+func (rs restart) has(e SystemEvent) bool {
+	for _, o := range rs.Events {
+		if o.Provider == e.Provider && o.ID == e.ID {
+			return true
+		}
+	}
+	return false
+}
+
 func (rs restart) matched(m map[time.Time]bool) bool {
 	for _, e := range rs.Events {
 		if m[e.Time] {
@@ -491,7 +501,9 @@ func shutdownTimes(e SystemEvent) []time.Time {
 }
 
 // restarts groups boot records (Kernel-Power 41, blue screens, 6008, fatal
-// hardware errors) into restarts, oldest first.
+// hardware errors) into restarts, oldest first. Each boot writes each kind
+// of record once, so a second record of a kind starts a new restart, even
+// minutes later: the computer crashed again soon after starting.
 func restarts(events []SystemEvent) []restart {
 	var boots []SystemEvent
 	for _, e := range events {
@@ -502,7 +514,7 @@ func restarts(events []SystemEvent) []restart {
 	sort.Slice(boots, func(i, j int) bool { return boots[i].Time.Before(boots[j].Time) })
 	var out []restart
 	for _, e := range boots {
-		if n := len(out); n > 0 && e.Time.Sub(out[n-1].Time) <= 10*time.Minute {
+		if n := len(out); n > 0 && e.Time.Sub(out[n-1].Time) <= 10*time.Minute && !out[n-1].has(e) {
 			out[n-1].Events = append(out[n-1].Events, e)
 			continue
 		}

@@ -328,3 +328,16 @@ func TestToolError(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestQuickSecondCrashIsASeparateRestart(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 11, 28, 14, m, 0, 0, time.Local) }
+	k41 := func(tm time.Time, code string) SystemEvent {
+		return SystemEvent{Time: tm, Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": code}}
+	}
+	six := SystemEvent{Time: at(0), Provider: providerEventLog, ID: 6008, Level: 2, Data: map[string]string{}}
+	// Boot at 14:00 after a crash, crashed again, boot at 14:04.
+	rs := restarts([]SystemEvent{k41(at(4), "278"), k41(at(0), "0"), six})
+	if len(rs) != 2 || len(rs[0].Events) != 2 || len(rs[1].Events) != 1 || rs[1].Events[0].Data["BugcheckCode"] != "278" {
+		t.Fatalf("restarts %+v", rs)
+	}
+}
