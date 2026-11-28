@@ -446,8 +446,14 @@ Point the web UI at the machine running `dreambridge`, the same way you point it
 - **The Local Dream app always sends generation requests to port 8081**, whatever control port you enter. Keep
   `-port` at 8081 when you use the app; only other clients can use a different generation port.
 - **Host mode:** a client that calls `/select` sees `running` in `/status` as soon as `sd-server` has a model.
-  The catalog in `/models` lists one model. Set what it shows with `-model-id`, `-model-name`, `-model-size`, `-sdxl`
-  and the `-default-*` flags.
+- **Switching models from the client:** like Local Dream, `/models` lists the model in use first, then every other
+  model file in the models folders (named by file name, without the extension). Selecting another one in the Local
+  Dream app starts it the way the picker would, in the current GPU mode; `/status` says `starting` until it has
+  loaded, or `error` with the reason. The dashboard follows. Switching is off without `sd-server`, with an
+  `sd-server` you started yourself (`-sd-url`), and with `-model-id`. Anyone who can reach the control port can
+  switch models, the same as in Local Dream.
+- Set what the catalog shows for the model in use with `-model-id`, `-model-name`, `-model-size`, `-sdxl` and the
+  `-default-*` flags.
 
 `dreambridge` listens on all network interfaces, like Local Dream's host mode. There is no authentication, the same
 as Local Dream, so run it only on a network you trust. Use `-local-only` to accept connections from this computer only.
@@ -588,9 +594,9 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 | Route | Notes |
 |---|---|
 | `GET /health` | 200 when ready. 503 with a reason, for example when `sd-server` has no model |
-| `POST /tokenize` | `{"prompt":"..."}` → `{"count":N,"max_length":0,"overflow_offset":-1}`. The count is an estimate; the real CLIP tokenizer splits rare words into more tokens |
+| `POST /tokenize` | `{"prompt":"..."}` → `{"count":N,"max_length":0,"overflow_offset":-1}`. The count is an estimate; the real CLIP tokenizer splits rare words into more tokens. `max_length` 0 means no limit (the Local Dream app shows `N/∞`): `sd-server` splits a long prompt into 75-token chunks instead of cutting it at 77, like Local Dream's CPU models |
 | `POST /upscale` | Raw RGB body plus `X-Image-Width`, `X-Image-Height`, `X-Upscaler-Path` headers → 4× JPEG. The `fake` engine only; `sdserver` returns 501 |
-| `GET /info`, `GET /models`, `POST /select`, `GET /status`, `POST /stop` | Host-mode control port, as in Local Dream's `RemoteProtocol.kt` |
+| `GET /info`, `GET /models`, `POST /select`, `GET /status`, `POST /stop` | Host-mode control port, as in Local Dream's `RemoteProtocol.kt`. `/select` of another listed model switches to it |
 
 All routes answer CORS preflights, so a browser page on another origin can call them.
 
