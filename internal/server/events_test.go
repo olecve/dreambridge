@@ -188,15 +188,17 @@ func TestKeepGetsEveryFinishedImage(t *testing.T) {
 	srv := newGenWith(t, g)
 	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64,"seed":7,"output_format":"png"}`).Body)
 	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64,"seed":8}`).Body)
-	for _, want := range []kept{{"", 64, 64, true, 7}, {"", 64, 64, false, 8}} {
+	// Each Keep runs in its own goroutine, so match them by seed.
+	want := map[uint32]kept{7: {"", 64, 64, true, 7}, 8: {"", 64, 64, false, 8}}
+	for range want {
 		select {
 		case k := <-got:
 			if !strings.HasPrefix(k.id, "r") {
 				t.Errorf("no request id: %+v", k)
 			}
 			k.id = "" // ids count up across the package's tests
-			if k != want {
-				t.Errorf("kept %+v, want %+v", k, want)
+			if k != want[k.seed] {
+				t.Errorf("kept %+v, want %+v", k, want[k.seed])
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("Keep was not called")
