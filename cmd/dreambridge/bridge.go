@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -106,6 +108,19 @@ func (r *bridge) Use(choice tui.Choice) error {
 		r.sw.Set(&engine.Fake{StepDelay: c.fakeStepDelay}, nil)
 		upscalers = []server.Upscaler{{ID: "fake-4x", Path: "fake-4x"}}
 	case "sdserver":
+		if c.sdServerBin != "" && c.model != "" {
+			// Our health checks must only ever reach our own sd-server.
+			sdURL, busy, err := freeSDURL(c.sdURL)
+			if err != nil {
+				r.sw.Set(nil, err)
+				return err
+			}
+			if busy {
+				r.log.Warn("the sd-server port is in use, maybe by an old sd-server that did not exit; it may still hold GPU memory",
+					"busy", c.sdURL, "using", sdURL)
+			}
+			c.sdURL = sdURL
+		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.sdServerBin != "" && c.model != "" {
 			proc, err := startSDServer(c, r.logOut, r.log)
@@ -231,4 +246,26 @@ func (r *bridge) addrs() []string {
 // the models folder (in a release package, next to dreambridge).
 func outputsDir() string {
 	return filepath.Join(filepath.Dir(downloadDir(modelDirs())), "outputs")
+}
+
+// freeSDURL returns sdURL when its port is free, or the same URL with a free
+// port when another program listens there. busy tells which case it was.
+func freeSDURL(sdURL string) (string, bool, error) {
+	u, err := url.Parse(sdURL)
+	if err != nil || u.Port() == "" {
+		return "", false, fmt.Errorf("-sd-url must include a port to start sd-server, got %q", sdURL)
+	}
+	ln, err := net.Listen("tcp", u.Host)
+	if err == nil {
+		ln.Close()
+		return sdURL, false, nil
+	}
+	ln, err = net.Listen("tcp", net.JoinHostPort(u.Hostname(), "0"))
+	if err != nil {
+		return "", true, fmt.Errorf("no free port for sd-server on %s: %w", u.Hostname(), err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
+	return u.String(), true, nil
 }

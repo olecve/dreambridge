@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,5 +99,28 @@ func TestWithModelResetsDefaultsBetweenModels(t *testing.T) {
 	ext := withModel(c, tui.Choice{External: true})
 	if ext.engine != "sdserver" || ext.model != "" {
 		t.Fatalf("external %+v", ext)
+	}
+}
+
+func TestFreeSDURL(t *testing.T) {
+	port := freePort(t)
+	free := "http://127.0.0.1:" + strconv.Itoa(port)
+	got, busy, err := freeSDURL(free)
+	if err != nil || busy || got != free {
+		t.Fatalf("free port: %q %v %v", got, busy, err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got, busy, err = freeSDURL(free)
+	if err != nil || !busy || got == free || !strings.HasPrefix(got, "http://127.0.0.1:") {
+		t.Fatalf("busy port: %q %v %v", got, busy, err)
+	}
+
+	if _, _, err := freeSDURL("http://127.0.0.1"); err == nil {
+		t.Fatal("a URL without a port should fail")
 	}
 }
