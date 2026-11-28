@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 )
 
@@ -53,6 +54,32 @@ type Result struct {
 
 // ErrNotSupported is returned by engines for features they do not have.
 var ErrNotSupported = errors.New("not supported by this engine")
+
+// ErrNotReady marks a Health error that is expected to clear by itself, for
+// example while sd-server starts or loads its model. Other Health errors are
+// failures that need the user.
+var ErrNotReady = errors.New("not ready")
+
+// NotReady returns an error that wraps ErrNotReady with a reason.
+func NotReady(format string, a ...any) error {
+	return &notReady{msg: fmt.Sprintf(format, a...)}
+}
+
+type notReady struct{ msg string }
+
+func (e *notReady) Error() string        { return e.msg }
+func (e *notReady) Is(target error) bool { return target == ErrNotReady }
+
+// Upscaler is implemented by engines that can say whether Upscale works.
+type Upscaler interface {
+	CanUpscale() bool
+}
+
+// CanUpscale reports whether e supports Upscale.
+func CanUpscale(e Engine) bool {
+	u, ok := e.(Upscaler)
+	return ok && u.CanUpscale()
+}
 
 // Engine generates images. Implementations need not be safe for concurrent
 // Generate calls: the server serializes them, as Local Dream does.

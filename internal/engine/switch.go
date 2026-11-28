@@ -2,14 +2,13 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"image"
 	"sync"
 )
 
 // ErrNoEngine is returned while no engine is set, for example while the user
 // picks a model or while a model loads.
-var ErrNoEngine = errors.New("no model selected yet")
+var ErrNoEngine = NotReady("no model selected yet")
 
 // Switch is an Engine that forwards to another engine, which can be replaced
 // while the server keeps running. The TUI uses it to change models without
@@ -52,6 +51,12 @@ func (s *Switch) Name() string {
 		return e.Name()
 	}
 	return "none"
+}
+
+// CanUpscale reports whether the current engine supports Upscale.
+func (s *Switch) CanUpscale() bool {
+	e := s.Current()
+	return e != nil && CanUpscale(e)
 }
 
 func (s *Switch) Health(ctx context.Context) error {

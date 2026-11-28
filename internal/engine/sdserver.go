@@ -48,10 +48,10 @@ func (s *SDServer) url(path string) string {
 func (s *SDServer) Health(ctx context.Context) error {
 	var models []json.RawMessage
 	if err := s.getJSON(ctx, "/sdapi/v1/sd-models", &models); err != nil {
-		return fmt.Errorf("sd-server not reachable at %s: %w", s.BaseURL, err)
+		return NotReady("sd-server not reachable at %s (still starting?): %v", s.BaseURL, err)
 	}
 	if len(models) == 0 {
-		return fmt.Errorf("sd-server at %s has no models loaded", s.BaseURL)
+		return NotReady("sd-server at %s has no models loaded", s.BaseURL)
 	}
 	return nil
 }

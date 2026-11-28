@@ -22,6 +22,8 @@ func (f *Fake) Name() string { return "fake" }
 
 func (f *Fake) Health(context.Context) error { return nil }
 
+func (f *Fake) CanUpscale() bool { return true }
+
 func (f *Fake) Generate(ctx context.Context, req Request, progress ProgressFunc) (Result, error) {
 	start := time.Now()
 	var firstStep time.Duration

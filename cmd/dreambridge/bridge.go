@@ -95,7 +95,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.proc != nil {
-		r.sw.Set(nil, errors.New("switching models"))
+		r.sw.Set(nil, engine.NotReady("switching models"))
 		r.proc.stop(r.log)
 		r.proc = nil
 	}

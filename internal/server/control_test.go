@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/olecve/dreambridge/internal/engine"
@@ -106,3 +110,71 @@ func TestControlSetModelResetsStatus(t *testing.T) {
 		t.Fatalf("old model still selectable: %d", resp.StatusCode)
 	}
 }
+
+// switchableHealth is an engine whose health the test sets.
+type switchableHealth struct {
+	engine.Fake
+	mu  sync.Mutex
+	err error
+}
+
+func (e *switchableHealth) Health(context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.err
+}
+
+func (e *switchableHealth) set(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.err = err
+}
+
+func TestControlStatusFollowsEngineAfterSelect(t *testing.T) {
+	eng := &switchableHealth{err: engine.NotReady("sd-server has no models loaded")}
+	srv := newControl(t, eng)
+
+	// Selected while the model loads: starting, not error. The Local Dream app
+	// gives up at once on error.
+	post(t, srv.URL+"/select", `{"model_id":"fake","width":512,"height":512}`)
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "starting" || st["error_model_id"] != nil {
+		t.Fatalf("while loading: %+v", st)
+	}
+
+	eng.set(nil)
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "running" || st["message"] != nil {
+		t.Fatalf("after loading: %+v", st)
+	}
+
+	eng.set(errors.New("sd-server exited: signal: killed"))
+	st := getJSON(t, srv.URL+"/status")
+	if st["state"] != "error" || st["error_model_id"] != "fake" || st["message"] != "sd-server exited: signal: killed" {
+		t.Fatalf("after a crash: %+v", st)
+	}
+}
+
+func TestControlUpscalerNeedsAnUpscalingEngine(t *testing.T) {
+	srv := newControl(t, &engine.SDServer{BaseURL: "http://127.0.0.1:1"})
+	post(t, srv.URL+"/select", `{"model_id":"__upscaler__"}`)
+	// sd-server is unreachable here, so the engine is not ready yet: starting.
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "starting" {
+		t.Fatalf("status = %+v", st)
+	}
+
+	srv = newControl(t, &noUpscale{})
+	post(t, srv.URL+"/select", `{"model_id":"__upscaler__"}`)
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "error" || !strings.Contains(st["message"].(string), "upscaling is not supported") {
+		t.Fatalf("status = %+v", st)
+	}
+
+	srv = newControl(t, &engine.Fake{})
+	post(t, srv.URL+"/select", `{"model_id":"__upscaler__"}`)
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "running" {
+		t.Fatalf("fake engine upscales: %+v", st)
+	}
+}
+
+// noUpscale is healthy but cannot upscale, like sd-server.
+type noUpscale struct{ engine.SDServer }
+
+func (noUpscale) Health(context.Context) error { return nil }

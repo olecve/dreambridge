@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/olecve/dreambridge/internal/engine"
 )
@@ -15,9 +18,10 @@ const (
 	protocolVersion = 1
 	upscalerModelID = "__upscaler__"
 
-	stateIdle    = "idle"
-	stateRunning = "running"
-	stateError   = "error"
+	stateIdle     = "idle"
+	stateStarting = "starting"
+	stateRunning  = "running"
+	stateError    = "error"
 )
 
 // Model describes the single model the adapter serves in the /models catalog.
@@ -55,10 +59,7 @@ type Control struct {
 	Events Events
 
 	mu      sync.Mutex
-	serving string // model id, empty when idle
-	state   string
-	message string
-	errorID string
+	serving string // selected model id, empty when idle
 	width   int
 	height  int
 }
@@ -85,7 +86,7 @@ func (c *Control) SetModel(m Model) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Model = m
-	c.serving, c.state, c.message, c.errorID, c.width, c.height = "", stateIdle, "", "", 0, 0
+	c.serving, c.width, c.height = "", 0, 0
 }
 
 func (c *Control) model() Model {
@@ -147,39 +148,59 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 		body.Height = 512
 	}
 
-	// The engine is already running, so "starting" is skipped: the backend is
-	// ready as soon as its health check passes.
-	err := c.Engine.Health(r.Context())
-
-	eventsOrNoop(c.Events).ModelSelected(body.ModelID, body.Width, body.Height, err)
-
+	// Only the selection is stored. /status asks the engine on every call, so
+	// it moves from starting to running when the model has loaded, and to
+	// error if sd-server crashes later.
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
-	if err != nil {
-		c.state, c.message, c.errorID = stateError, err.Error(), body.ModelID
-		c.Log.Warn("select failed", "model", body.ModelID, "err", err)
-	} else {
-		c.state, c.message, c.errorID = stateRunning, "", ""
-		c.Log.Info("model selected", "model", body.ModelID, "width", body.Width, "height", body.Height)
+	c.mu.Unlock()
+
+	state, message := c.engineState(r.Context(), body.ModelID)
+	var err error
+	if state != stateRunning {
+		err = errors.New(message)
 	}
+	eventsOrNoop(c.Events).ModelSelected(body.ModelID, body.Width, body.Height, err)
+	c.Log.Info("model selected", "model", body.ModelID, "width", body.Width, "height", body.Height, "state", state)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (c *Control) status(w http.ResponseWriter, _ *http.Request) {
+// engineState maps the engine's health to Local Dream's backend states.
+func (c *Control) engineState(ctx context.Context, modelID string) (state, message string) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	err := c.Engine.Health(ctx)
+	switch {
+	case modelID == upscalerModelID && err == nil && !engine.CanUpscale(c.Engine):
+		return stateError, "upscaling is not supported by this engine"
+	case err == nil:
+		return stateRunning, ""
+	case errors.Is(err, engine.ErrNotReady):
+		return stateStarting, err.Error()
+	default:
+		return stateError, err.Error()
+	}
+}
+
+func (c *Control) status(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	state := c.state
-	if state == "" {
-		state = stateIdle
+	serving, width, height := c.serving, c.width, c.height
+	c.mu.Unlock()
+
+	state, message, errorID := stateIdle, "", ""
+	if serving != "" {
+		state, message = c.engineState(r.Context(), serving)
+		if state == stateError {
+			errorID = serving
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"serving_model_id": nullIfEmpty(c.serving),
+		"serving_model_id": nullIfEmpty(serving),
 		"state":            state,
-		"message":          nullIfEmpty(c.message),
-		"error_model_id":   nullIfEmpty(c.errorID),
-		"width":            nullIfZero(c.width),
-		"height":           nullIfZero(c.height),
+		"message":          nullIfEmpty(message),
+		"error_model_id":   nullIfEmpty(errorID),
+		"width":            nullIfZero(width),
+		"height":           nullIfZero(height),
 	})
 }
 
@@ -196,7 +217,7 @@ func (c *Control) stop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ignored": true})
 		return
 	}
-	c.serving, c.state, c.message, c.errorID, c.width, c.height = "", stateIdle, "", "", 0, 0
+	c.serving, c.width, c.height = "", 0, 0
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
