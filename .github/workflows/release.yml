@@ -1,0 +1,104 @@
+name: Release
+
+# Builds the ready-to-run packages (scripts/package.sh) on macOS:
+#   - macOS arm64: dreambridge + sd-server built here with Metal
+#   - macOS Intel: dreambridge + sd-server cross-compiled for x86_64
+#                  (Metal build, plus a CPU-only fallback)
+#   - Windows x64: dreambridge + the official stable-diffusion.cpp Vulkan build
+#
+# Pushing a tag like v0.2.0 publishes the packages as a GitHub pre-release.
+# Running it by hand (Actions → Release → Run workflow) only uploads them as
+# workflow artifacts, without a release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version used in the package names (no release is created)
+        required: true
+        default: manual
+
+permissions:
+  contents: write # to create the release
+
+env:
+  # stable-diffusion.cpp release used for both packages. The macOS build is
+  # built from this tag, the Windows build is downloaded from it.
+  SDCPP_RELEASE: master-1141-e637c7b
+
+jobs:
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Pick the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="$INPUT_VERSION"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "invalid version: $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: go test ./...
+
+      - name: Install build tools
+        run: brew install cmake ninja
+
+      - name: Cache stable-diffusion.cpp
+        uses: actions/cache@v6
+        with:
+          path: third_party/stable-diffusion.cpp
+          key: sdcpp-${{ runner.os }}-${{ runner.arch }}-${{ env.SDCPP_RELEASE }}-${{ hashFiles('scripts/build-sdcpp-macos.sh') }}
+
+      - name: Build sd-server for Apple Silicon
+        run: SDCPP_REF="$SDCPP_RELEASE" ./scripts/build-sdcpp-macos.sh
+
+      - name: Build sd-server for Intel Macs
+        run: SDCPP_REF="$SDCPP_RELEASE" SDCPP_ARCH=x86_64 ./scripts/build-sdcpp-macos.sh
+
+      - name: Check the Intel binaries
+        run: |
+          for b in third_party/stable-diffusion.cpp/build-x86_64-{metal,cpu}/bin/sd-server; do
+            file "$b" | grep -q 'x86_64' || { echo "$b is not x86_64"; exit 1; }
+          done
+
+      - name: Build packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/package.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ steps.version.outputs.version }}
+          path: |
+            dist/packages/*.zip
+            dist/packages/SHA256SUMS
+          retention-days: 30
+
+      - name: Publish pre-release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$VERSION" \
+            --prerelease \
+            --title "dreambridge $VERSION" \
+            --generate-notes \
+            dist/packages/*.zip dist/packages/SHA256SUMS
