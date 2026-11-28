@@ -39,13 +39,19 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	args = append(args, cfg.sdArgs...)
 	cmd := exec.Command(cfg.sdServerBin, args...)
 	cmd.Stdout, cmd.Stderr = out, out
+	prepareChild(cmd)
 	log.Info("starting sd-server", "bin", cfg.sdServerBin, "args", strings.Join(args, " "))
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start sd-server: %w", err)
 	}
+	release, err := ownChild(cmd)
+	if err != nil {
+		log.Warn("sd-server may keep running if dreambridge is killed", "err", err)
+	}
 	c := &child{cmd: cmd, exited: make(chan struct{})}
 	go func() {
 		c.err = cmd.Wait()
+		release()
 		close(c.exited)
 	}()
 	return c, nil
