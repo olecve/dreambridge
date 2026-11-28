@@ -140,21 +140,20 @@ func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
 			until = now
 		}
 		if !r.Current && !r.Clean {
-			until = now
+			next := now
 			if i > 0 {
-				until = runs[i-1].Started
+				next = runs[i-1].Started
 			}
-			until = minTime(until, r.End.Add(72*time.Hour))
-			// The first restart after the end closes the window.
-			var boot time.Time
-			for _, e := range events {
-				if bootEvent(e) && !e.Time.Before(r.End.Add(-time.Minute)) && !e.Time.After(until) &&
-					(boot.IsZero() || e.Time.Before(boot)) {
-					boot = e.Time
+			// Only the first restart after the end can be this crash's, and
+			// only if the evidence ties it to the end.
+			for _, rs := range restarts(events) {
+				if rs.Time.Before(r.End.Add(-time.Minute)) {
+					continue
 				}
-			}
-			if !boot.IsZero() {
-				until = minTime(until, boot.Add(10*time.Minute))
+				if !rs.Time.After(next) && rs.follows(r.End) {
+					until = rs.Time.Add(10 * time.Minute)
+				}
+				break
 			}
 		}
 		for _, e := range events {
@@ -163,13 +162,6 @@ func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
 			}
 		}
 	}
-}
-
-func minTime(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
 }
 
 // strongestEvent is the record that says most about a crash: a blue

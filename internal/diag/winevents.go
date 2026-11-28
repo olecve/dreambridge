@@ -407,6 +407,54 @@ func (rs restart) matched(m map[time.Time]bool) bool {
 	return false
 }
 
+// follows tells whether the restart came from a crash at end, the time a
+// run's log was last written. EventLog 6008 records when the computer went
+// down: it must be within minutes of end. Without it only the boot time is
+// known, so the computer must have come back within two hours.
+func (rs restart) follows(end time.Time) bool {
+	var known bool
+	for _, e := range rs.Events {
+		if e.Kind() != EventUnexpected {
+			continue
+		}
+		for _, t := range shutdownTimes(e) {
+			known = true
+			if d := t.Sub(end); d > -10*time.Minute && d < 10*time.Minute {
+				return true
+			}
+		}
+	}
+	return !known && rs.Time.Sub(end) <= 2*time.Hour
+}
+
+// shutdownTimes reads the time of an unexpected shutdown from a 6008
+// record: its first two values are the local time and date, in the
+// system's format. Every reading of the common formats is returned, since
+// day and month order cannot be told apart.
+func shutdownTimes(e SystemEvent) []time.Time {
+	if len(e.Values) < 2 {
+		return nil
+	}
+	clean := func(s string) string {
+		return strings.TrimSpace(strings.Map(func(r rune) rune {
+			if r == '\u200e' || r == '\u200f' {
+				return -1
+			}
+			return r
+		}, s))
+	}
+	tm, date := clean(e.Values[0]), clean(e.Values[1])
+	var out []time.Time
+	for _, dl := range []string{"1/2/2006", "2/1/2006", "2.1.2006", "2006-01-02", "2006/1/2", "2-1-2006", "1-2-2006"} {
+		for _, tl := range []string{"3:04:05 PM", "15:04:05", "15.04.05"} {
+			if t, err := time.ParseInLocation(dl+" "+tl, date+" "+tm, time.Local); err == nil {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
 // restarts groups boot records (Kernel-Power 41, blue screens, 6008, fatal
 // hardware errors) into restarts, oldest first.
 func restarts(events []SystemEvent) []restart {

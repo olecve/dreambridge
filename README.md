@@ -391,7 +391,9 @@ records why in its System event log, and dreambridge reads those records of the 
 | Display 4101 | The GPU driver stopped responding and Windows reset it |
 | EventLog 6008 | The previous shutdown was unexpected |
 
-Each run lists the records of its time, and a run that ended abruptly also those of the restart that followed. The
+Each run lists the records of its time, and a run that ended abruptly also those of the restart that followed: when
+the shutdown time in record 6008 matches the end of its log, or, without that record, when the computer came back
+within two hours. The
 finding about the crash says what Windows logged and what to try. A list of all crash records of the last 14 days,
 also those without dreambridge (for example during a game), follows the runs.
 

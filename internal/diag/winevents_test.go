@@ -253,3 +253,52 @@ func TestOutsideRestartsCountedOnce(t *testing.T) {
 		t.Fatalf("findings %s", fs)
 	}
 }
+
+func TestRestartFollowsTheCrash(t *testing.T) {
+	end := time.Date(2026, 11, 24, 14, 20, 0, 0, time.Local) // the log's last write
+	unexpected := func(boot time.Time, values ...string) restart {
+		e := SystemEvent{Time: boot, Provider: providerEventLog, ID: 6008, Level: 2, Values: values, Data: map[string]string{}}
+		return restart{Time: boot, Events: []SystemEvent{e}}
+	}
+	power := func(boot time.Time) restart {
+		e := SystemEvent{Time: boot, Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": "0"}}
+		return restart{Time: boot, Events: []SystemEvent{e}}
+	}
+	for _, tc := range []struct {
+		name string
+		rs   restart
+		want bool
+	}{
+		{"6008 time at the end (US format, with direction marks)", unexpected(end.Add(3*time.Hour), "‎2:21:10 PM", "‎11/24/2026"), true},
+		{"6008 time at the end (European format)", unexpected(end.Add(time.Hour), "14:21:10", "24.11.2026"), true},
+		{"6008 time a day later: a crash during a game", unexpected(end.Add(25*time.Hour), "3:40:00 PM", "11/25/2026"), false},
+		{"no 6008, back within minutes", power(end.Add(3 * time.Minute)), true},
+		{"no 6008, back a day later", power(end.Add(24 * time.Hour)), false},
+	} {
+		if got := tc.rs.follows(end); got != tc.want {
+			t.Errorf("%s: %v, want %v (times %v)", tc.name, got, tc.want, shutdownTimes(tc.rs.Events[0]))
+		}
+	}
+}
+
+func TestKilledRunDoesNotTakeALaterCrash(t *testing.T) {
+	dir := t.TempDir()
+	// Killed on Monday; Windows crashed on Tuesday, during a game, before
+	// dreambridge ran again.
+	killed := writeLog(t, dir, "dreambridge-20261123-100000.log", started,
+		`time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=default`)
+	end := time.Date(2026, 11, 23, 11, 0, 0, 0, time.Local)
+	os.Chtimes(killed, end, end)
+	boot := time.Date(2026, 11, 24, 18, 5, 0, 0, time.Local)
+	events := []SystemEvent{
+		{Time: boot, Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": "0"}},
+		{Time: boot, Provider: providerEventLog, ID: 6008, Level: 2, Values: []string{"6:01:00 PM", "11/24/2026"}, Data: map[string]string{}},
+	}
+	a := AnalyzeLogsWith(dir, "", events, boot.Add(time.Hour))
+	if len(a.Runs[0].Events) != 0 {
+		t.Fatalf("Tuesday's crash was matched to Monday's run: %+v", a.Runs[0].Events)
+	}
+	if strings.Contains(a.Findings[0].Text, "Windows logged") {
+		t.Fatalf("finding %+v", a.Findings[0])
+	}
+}
