@@ -26,6 +26,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,6 +86,26 @@ func main() {
 	os.Exit(run(parseFlags()))
 }
 
+// addModeFlags adds -safe, -igpu and -cpu-only. They are boolean flags, so
+// "-igpu" works alone and does not take the next argument as its value.
+func addModeFlags(fs *flag.FlagSet, mode *tui.GPUMode) {
+	add := func(name string, m tui.GPUMode, usage string) {
+		fs.BoolFunc(name, usage, func(v string) error {
+			on, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("-%s takes no value", name)
+			}
+			if on {
+				*mode = m
+			}
+			return nil
+		})
+	}
+	add("safe", tui.ModeSafe, "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spike (s cycles modes in the terminal UI)")
+	add("igpu", tui.ModeIGPU, "integrated GPU: run on the built-in GPU instead of the dedicated one (far less power, faster than the CPU)")
+	add("cpu-only", tui.ModeCPU, "CPU only: do not use the GPU at all; slow, but works when the GPU crashes the computer")
+}
+
 func parseFlags() config {
 	c := config{set: map[string]bool{}}
 	flag.StringVar(&c.engine, "engine", "fake", "engine: fake or sdserver (default sdserver when -model is given)")
@@ -92,30 +113,7 @@ func parseFlags() config {
 	flag.BoolVar(&c.selfTest, "test", false, "generate one test image into the outputs folder, print the result and exit")
 	flag.BoolVar(&c.checkLogs, "check-logs", false, "read the logs of the last runs, print what looks suspicious (crashes, how far they got, the last readings, errors) and exit")
 	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
-	flag.Func("safe", "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spike (s cycles modes in the terminal UI)", func(v string) error {
-		if v == "" || v == "true" {
-			c.mode = tui.ModeSafe
-		} else if v != "false" {
-			return fmt.Errorf("-safe takes no value")
-		}
-		return nil
-	})
-	flag.Func("igpu", "integrated GPU: run on the built-in GPU instead of the dedicated one (far less power, faster than the CPU)", func(v string) error {
-		if v == "" || v == "true" {
-			c.mode = tui.ModeIGPU
-		} else if v != "false" {
-			return fmt.Errorf("-igpu takes no value")
-		}
-		return nil
-	})
-	flag.Func("cpu-only", "CPU only: do not use the GPU at all; slow, but works when the GPU crashes the computer", func(v string) error {
-		if v == "" || v == "true" {
-			c.mode = tui.ModeCPU
-		} else if v != "false" {
-			return fmt.Errorf("-cpu-only takes no value")
-		}
-		return nil
-	})
+	addModeFlags(flag.CommandLine, &c.mode)
 	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
 	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
 	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")

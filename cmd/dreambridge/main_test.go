@@ -1,11 +1,14 @@
 package main
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/olecve/dreambridge/internal/tui"
 )
 
 func baseConfig() config {
@@ -152,6 +155,32 @@ func TestChooseLogDir(t *testing.T) {
 		defer os.Chmod(ro, 0o755)
 		if got := chooseLogDir(ro, "/fallback"); got != "/fallback" {
 			t.Fatalf("read-only app folder: %s", got)
+		}
+	}
+}
+
+func TestModeFlagsTakeNoValue(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want tui.GPUMode
+	}{
+		{[]string{"-igpu"}, tui.ModeIGPU},
+		{[]string{"-safe", "-model", "m.gguf"}, tui.ModeSafe},
+		{[]string{"-cpu-only", "-model", "m.gguf"}, tui.ModeCPU},
+		{[]string{"-igpu=false"}, tui.ModeNormal},
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		mode := tui.ModeNormal
+		addModeFlags(fs, &mode)
+		model := fs.String("model", "", "")
+		if err := fs.Parse(tc.args); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if mode != tc.want {
+			t.Errorf("%v: mode %q, want %q", tc.args, mode, tc.want)
+		}
+		if len(tc.args) == 3 && *model != "m.gguf" {
+			t.Errorf("%v: model %q", tc.args, *model)
 		}
 	}
 }
