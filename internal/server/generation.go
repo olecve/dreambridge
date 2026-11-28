@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,11 @@ type Generation struct {
 	// Profile, if set, describes the current model, to warn about settings
 	// that do not suit it.
 	Profile func() ModelProfile
+	// Keep, if set, gets every finished image before it is sent, for
+	// example to save a copy; a client that never shows the result does not
+	// lose it. pngData is the encoded result when the client asked for PNG,
+	// else nil. Keep runs in its own goroutine.
+	Keep func(id string, img image.Image, pngData []byte, seed uint32)
 
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
@@ -247,7 +253,8 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 
 	b := res.Image.Bounds()
 	encStart := time.Now()
-	enc, err := imageutil.EncodeBase64(res.Image, req.OutputFormat)
+	encoded, err := imageutil.Encode(res.Image, req.OutputFormat)
+	enc := base64.StdEncoding.EncodeToString(encoded)
 	timing.Encode = time.Since(encStart)
 	if err != nil {
 		err = fmt.Errorf("encode result: %w", err)
@@ -256,6 +263,13 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
+	}
+	if g.Keep != nil {
+		var pngData []byte
+		if req.OutputFormat == imageutil.FormatPNG {
+			pngData = encoded
+		}
+		go g.Keep(id, res.Image, pngData, res.Seed)
 	}
 	g.Log.Info("sending result", "id", id, "engine_ms", timing.Engine.Milliseconds())
 	sendStart := time.Now()
