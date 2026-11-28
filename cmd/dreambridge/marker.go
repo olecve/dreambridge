@@ -17,6 +17,7 @@ type runMarker struct {
 	Started time.Time `json:"started"`
 	Model   string    `json:"model,omitempty"`
 	Mode    string    `json:"mode"`
+	LogPath string    `json:"log,omitempty"` // this run's log file
 }
 
 func markerPath() string { return filepath.Join(logDir(), "running.json") }
@@ -58,6 +59,16 @@ func previousUncleanExit() (runMarker, bool) {
 		return runMarker{}, false
 	}
 	return m, true
+}
+
+// liveLog is the log file of a dreambridge that runs now, or "". The log
+// check treats it as running, not as a crash.
+func liveLog() string {
+	m, ok := readMarker()
+	if !ok || m.PID == os.Getpid() || !processAlive(m.PID) {
+		return ""
+	}
+	return m.LogPath
 }
 
 // describe explains an unclean exit in one sentence.

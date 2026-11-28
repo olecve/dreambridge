@@ -151,7 +151,7 @@ func run(cfg config) int {
 		return writeOfflineReport()
 	}
 	if cfg.checkLogs {
-		fmt.Print(diag.AnalyzeLogs(logDir(), "").Text())
+		fmt.Print(diag.AnalyzeLogs(logDir(), liveLog()).Text())
 		return 0
 	}
 	if err := finishConfig(&cfg); err != nil {
@@ -205,7 +205,7 @@ func run(cfg config) int {
 	}
 	rt.SetMode(cfg.mode)
 	go rt.detectIGPU() // the integrated GPU mode is offered once it is known
-	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode)})
+	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode), LogPath: logPath})
 	defer removeMarker()
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
@@ -307,7 +307,7 @@ func writeOfflineReport() int {
 		Version: version, SDServer: findSDServer(), LogPath: last,
 		Sections: []diag.Section{{Title: "Folders", Lines: []string{
 			"models: " + strings.Join(modelDirs(), ", "), "logs: " + logDir(), "outputs: " + outputsDir(),
-		}}, diag.AnalyzeLogs(logDir(), "").Section()},
+		}}, diag.AnalyzeLogs(logDir(), liveLog()).Section()},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge: cannot write the report:", err)

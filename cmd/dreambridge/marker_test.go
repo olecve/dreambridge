@@ -54,3 +54,27 @@ func TestUncleanExitDetection(t *testing.T) {
 		t.Fatal("own marker not removed")
 	}
 }
+
+func TestLiveLog(t *testing.T) {
+	testLogDir = t.TempDir()
+	defer func() { testLogDir = "" }()
+	if liveLog() != "" {
+		t.Fatal("no marker, no live log")
+	}
+	writeMarker(runMarker{PID: deadPID(t), LogPath: "/logs/dead.log"})
+	if l := liveLog(); l != "" {
+		t.Fatalf("a dead run's log is live: %q", l)
+	}
+	other := exec.Command("sleep", "5")
+	if runtime.GOOS == "windows" {
+		other = exec.Command("ping", "-n", "6", "127.0.0.1")
+	}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Process.Kill()
+	writeMarker(runMarker{PID: other.Process.Pid, LogPath: "/logs/live.log"})
+	if l := liveLog(); l != "/logs/live.log" {
+		t.Fatalf("live log %q", l)
+	}
+}
