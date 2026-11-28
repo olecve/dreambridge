@@ -44,3 +44,27 @@ func (s *GPUSampler) Close() { s.state.close() }
 
 // newGPU returns a GPU with every value unknown.
 func newGPU(name string) GPU { return GPU{Name: name, Busy: -1, TempC: -1, PowerW: -1} }
+
+// minDedicated is the smallest dedicated memory counted as a GPU's own.
+// Integrated GPUs on Windows and Linux report a small reserve (often 512
+// MB) as dedicated, but really use shared system memory, so their limit
+// is not known.
+const minDedicated = 1 << 30
+
+// ModelMemory returns the memory a model can use on the GPU sd-server
+// picks by default, and that GPU's name. bytes is 0 when it is not known.
+// It may run a system tool, so call it off the UI goroutine.
+func ModelMemory() (name string, bytes uint64) { return modelMemory() }
+
+// biggestGPU returns the GPU with the most dedicated memory, at least
+// minDedicated: sd-server's default device is the dedicated GPU.
+func biggestGPU(gs []GPU) (string, uint64) {
+	var name string
+	var best uint64
+	for _, g := range gs {
+		if g.MemTotal >= minDedicated && g.MemTotal > best {
+			name, best = g.Name, g.MemTotal
+		}
+	}
+	return name, best
+}

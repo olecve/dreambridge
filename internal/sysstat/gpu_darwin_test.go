@@ -16,3 +16,46 @@ func TestParseIoreg(t *testing.T) {
 		t.Fatal("no statistics should give no GPUs")
 	}
 }
+
+func TestParseDisplays(t *testing.T) {
+	intel := `Graphics/Displays:
+
+    Intel Iris Plus Graphics:
+
+      Chipset Model: Intel Iris Plus Graphics
+      Type: GPU
+      Bus: Built-In
+      VRAM (Dynamic, Max): 1536 MB
+      Vendor: Intel
+`
+	dual := `Graphics/Displays:
+    Intel UHD Graphics 630:
+      Chipset Model: Intel UHD Graphics 630
+      VRAM (Dynamic, Max): 1536 MB
+    AMD Radeon Pro 5500M:
+      Chipset Model: AMD Radeon Pro 5500M
+      VRAM (Total): 4 GB
+`
+	apple := `Graphics/Displays:
+    Apple M2:
+      Chipset Model: Apple M2
+      Type: GPU
+      Total Number of Cores: 10
+`
+	cases := []struct {
+		out  string
+		name string
+		want uint64
+	}{
+		{intel, "Intel Iris Plus Graphics", 1536 << 20},
+		{dual, "AMD Radeon Pro 5500M", 4 << 30},
+		{apple, "Apple M2", 16 << 30 / 3 * 2},
+		{"nothing", "", 0},
+	}
+	for _, c := range cases {
+		name, got := parseDisplays(c.out, 16<<30)
+		if name != c.name || got != c.want {
+			t.Errorf("parseDisplays = %q, %d; want %q, %d", name, got, c.name, c.want)
+		}
+	}
+}

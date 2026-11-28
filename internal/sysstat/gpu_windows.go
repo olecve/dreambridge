@@ -228,3 +228,12 @@ func comCall(obj uintptr, n int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(fn, append([]uintptr{obj}, args...)...)
 	return r
 }
+
+// modelMemory asks DXGI for the adapters' dedicated memory.
+func modelMemory() (string, uint64) {
+	var gs []GPU
+	for _, a := range listAdapters() {
+		gs = append(gs, GPU{Name: a.name, MemTotal: a.dedicated})
+	}
+	return biggestGPU(gs)
+}

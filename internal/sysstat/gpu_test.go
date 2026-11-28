@@ -19,3 +19,22 @@ func TestGPURead(t *testing.T) {
 		t.Logf("gpu %+v", g)
 	}
 }
+
+func TestBiggestGPU(t *testing.T) {
+	gs := []GPU{
+		{Name: "integrated", MemTotal: 512 << 20}, // a reserve, not its limit
+		{Name: "dedicated", MemTotal: 8 << 30},
+		{Name: "small", MemTotal: 2 << 30},
+	}
+	if name, mem := biggestGPU(gs); name != "dedicated" || mem != 8<<30 {
+		t.Fatalf("biggestGPU = %q, %d", name, mem)
+	}
+	if name, mem := biggestGPU(gs[:1]); name != "" || mem != 0 {
+		t.Fatalf("only a reserve should be unknown, got %q, %d", name, mem)
+	}
+}
+
+func TestModelMemoryRuns(t *testing.T) {
+	name, mem := ModelMemory()
+	t.Logf("model memory: %q, %d", name, mem)
+}
