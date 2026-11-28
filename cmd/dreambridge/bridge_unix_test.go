@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,5 +163,69 @@ echo 'ggml_vulkan: 1 = AMD Radeon(TM) Graphics (AMD proprietary driver) | uma: 1
 	os.WriteFile(none, []byte("#!/bin/sh\necho 'MTL0\tApple M3'\n"), 0o755)
 	if _, err := integratedGPU(none); !errors.Is(err, errNoIntegratedGPU) {
 		t.Fatalf("no integrated GPU: %v", err)
+	}
+}
+
+// TestClientSwitchesModels lists the models folder on the control port and
+// switches models with /select, like Local Dream's controller does.
+func TestClientSwitchesModels(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.Mkdir(models, 0o755)
+	for _, f := range []string{"a.gguf", "b.safetensors"} {
+		os.WriteFile(filepath.Join(models, f), []byte("x"), 0o644)
+	}
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" >> '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	if err := b.Use(tui.Choice{ModelPath: filepath.Join(models, "a.gguf")}); err != nil {
+		t.Fatal(err)
+	}
+	ctl := "http://127.0.0.1:" + strconv.Itoa(b.base.controlPort)
+
+	resp, err := http.Get(ctl + "/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cat struct {
+		Models []struct{ ID string } `json:"models"`
+	}
+	json.NewDecoder(resp.Body).Decode(&cat)
+	resp.Body.Close()
+	if len(cat.Models) != 2 || cat.Models[0].ID != "a" || cat.Models[1].ID != "b" {
+		t.Fatalf("catalog %+v", cat.Models)
+	}
+
+	resp, err = http.Post(ctl+"/select", "application/json", strings.NewReader(`{"model_id":"b","width":512,"height":512}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("select: %d", resp.StatusCode)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		data, _ := os.ReadFile(argsFile)
+		if strings.Contains(string(data), "b.safetensors") && b.Status().Model == "b.safetensors" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sd-server was not started with b: %q, status %+v", data, b.Status())
+		}
+	}
+	resp, err = http.Get(ctl + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	json.NewDecoder(resp.Body).Decode(&st)
+	resp.Body.Close()
+	if st["serving_model_id"] != "b" || st["state"] != "starting" { // the stub never answers health checks
+		t.Fatalf("status %+v", st)
 	}
 }

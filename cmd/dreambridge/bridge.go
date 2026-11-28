@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,8 @@ type bridge struct {
 	igpuOnce  sync.Once
 	igpuBusy  bool     // DetectIGPU is looking
 	listening []string // bound addresses, set by Listen
+	// dirs are the models folders, for the control port's model list.
+	dirs func() []string
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -72,6 +75,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		childErr:   make(chan error, 1),
 		failures:   &diag.Recorder{},
 		tail:       diag.NewTail(30),
+		dirs:       modelDirs,
 	}
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
@@ -80,6 +84,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		device, _ := os.Hostname()
 		r.ctl = &server.Control{
 			Engine: r.sw, Device: device, Version: "dreambridge " + version, Log: log, Events: events,
+			Others: r.otherModels, SwitchTo: r.switchTo,
 		}
 		r.servers = append(r.servers, &http.Server{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.controlPort)), Handler: r.ctl.Handler()})
 	}
@@ -208,10 +213,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 	}
 	if r.ctl != nil {
-		r.ctl.SetModel(server.Model{
-			ID: c.modelID, Name: c.modelName, Description: "served by dreambridge (" + c.engine + ")",
-			IsSDXL: c.isSDXL, GenerationSize: c.modelSize, Steps: c.steps, CFG: c.cfg, Scheduler: c.scheduler,
-		}, upscalers)
+		r.ctl.SetModel(controlModel(c), upscalers)
 	}
 	r.mu.Lock()
 	r.cur = c
@@ -294,6 +296,13 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
 		fmt.Sprintf("generation port %d, control port %d, local only %v", st.GenPort, st.ControlPort, st.LocalOnly),
+	}
+	if r.ctl != nil {
+		var ids []string
+		for _, m := range r.otherModels() {
+			ids = append(ids, m.ID)
+		}
+		network = append(network, fmt.Sprintf("models clients can switch to: %d %v", len(ids), ids))
 	}
 	bin := c.sdServerBin
 	if bin == "" {
@@ -633,4 +642,55 @@ func customBackend(sdArgs []string) bool {
 		}
 	}
 	return false
+}
+
+// controlModel describes a model for the control port's catalog.
+func controlModel(c config) server.Model {
+	return server.Model{
+		ID: c.modelID, Name: c.modelName, Description: "served by dreambridge (" + c.engine + ")",
+		IsSDXL: c.isSDXL, GenerationSize: c.modelSize, Steps: c.steps, CFG: c.cfg, Scheduler: c.scheduler,
+	}
+}
+
+// switchable lists the model files a control port client can switch to,
+// by catalog id: the files in the models folders, like the installed models
+// Local Dream lists. There are none without sd-server, with an sd-server
+// started by someone else (-sd-url), or when -model-id names the model,
+// since every file would get that id.
+func (r *bridge) switchable() map[string]config {
+	r.mu.Lock()
+	base, choice := r.base, r.choice
+	r.mu.Unlock()
+	if base.set["model-id"] || (choice != nil && choice.External) || (base.sdServerBin == "" && findSDServer() == "") {
+		return nil
+	}
+	out := map[string]config{}
+	for _, f := range tui.FindModels(r.dirs()) {
+		c := withModel(base, tui.Choice{ModelPath: f.Path})
+		if _, dup := out[c.modelID]; !dup { // the first of equal names wins
+			out[c.modelID] = c
+		}
+	}
+	return out
+}
+
+// otherModels is the control port's list of models to switch to.
+func (r *bridge) otherModels() []server.Model {
+	files := r.switchable()
+	out := make([]server.Model, 0, len(files))
+	for _, c := range files {
+		out = append(out, controlModel(c))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// switchTo starts the model a control port client selected.
+func (r *bridge) switchTo(id string) error {
+	c, ok := r.switchable()[id]
+	if !ok {
+		return fmt.Errorf("model %q is no longer in the models folder", id)
+	}
+	r.log.Info("a client switched models", "model", c.model)
+	return r.Use(tui.Choice{ModelPath: c.model})
 }
