@@ -197,3 +197,21 @@ func TestDownloadFailureDoesNotBorrowSDServerOutput(t *testing.T) {
 		t.Fatalf("download failure took sd-server's output or hint: %+v", f)
 	}
 }
+
+func TestBridgeRestartAppliesSafeMode(t *testing.T) {
+	b := testBridge(t)
+	if err := b.Restart(); err == nil {
+		t.Fatal("restart without a model should fail")
+	}
+	b.Use(tui.Choice{Fake: true})
+	b.SetSafeMode(true)
+	if st := b.Status(); st.SafeMode || !st.SafeNext {
+		t.Fatalf("before restart: %+v", st)
+	}
+	if err := b.Restart(); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.Status(); !st.SafeMode || st.Engine != "fake" {
+		t.Fatalf("after restart: %+v", st)
+	}
+}

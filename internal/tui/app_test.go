@@ -32,6 +32,11 @@ type fakeBackend struct {
 	fails   []diag.Failure
 
 	reportSections []diag.Section
+
+	safe     bool
+	restarts int
+	engine   string // "" means sd-server
+	pid      int
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -63,8 +68,25 @@ func (b *fakeBackend) Report(_ context.Context, extra []diag.Section) (string, e
 	b.reportSections = extra
 	return "/out/dreambridge-report.txt", nil
 }
+func (b *fakeBackend) SetSafeMode(on bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.safe = on
+}
+func (b *fakeBackend) Restart() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.restarts++
+	return nil
+}
 func (b *fakeBackend) Status() Status {
-	return Status{Engine: "sd-server", Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	b.mu.Lock()
+	safe, engine, pid := b.safe, b.engine, b.pid
+	b.mu.Unlock()
+	if engine == "" {
+		engine = "sd-server"
+	}
+	return Status{Engine: engine, PID: pid, SafeMode: safe, SafeNext: safe, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -562,5 +584,38 @@ func TestFailuresViewScrolls(t *testing.T) {
 	}
 	if lines := strings.Split(m.View().Content, "\n"); len(lines) != 24 {
 		t.Fatalf("%d lines, want 24", len(lines))
+	}
+}
+
+func TestSafeModeToggles(t *testing.T) {
+	// In the picker: s sets it for the next start.
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size)
+	if !strings.Contains(screenText(m), "Safe mode: off") {
+		t.Fatalf("picker:\n%s", screenText(m))
+	}
+	m = send(m, key("s"))
+	if !b.safe || !strings.Contains(screenText(m), "Safe mode: on") || b.restarts != 0 {
+		t.Fatalf("picker toggle: safe %v restarts %d\n%s", b.safe, b.restarts, screenText(m))
+	}
+
+	// On the dashboard with a running sd-server: s restarts it.
+	b = &fakeBackend{pid: 4242}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{ModelPath: "m.gguf"}
+	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
+	next, cmd := m.Update(key("s"))
+	m = run(t, next.(model), cmd)
+	if !b.safe || b.restarts != 1 || !strings.Contains(screenText(m), "safe mode") {
+		t.Fatalf("dashboard toggle: safe %v restarts %d\n%s", b.safe, b.restarts, screenText(m))
+	}
+
+	// With the fake engine there is nothing to restart.
+	b = &fakeBackend{engine: "fake"}
+	opt = testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
+	if _, cmd := m.Update(key("s")); cmd != nil || b.restarts != 0 || !b.safe {
+		t.Fatalf("fake engine: restarts %d safe %v", b.restarts, b.safe)
 	}
 }

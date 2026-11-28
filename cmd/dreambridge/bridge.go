@@ -50,8 +50,10 @@ type bridge struct {
 	useMu     sync.Mutex
 	mu        sync.Mutex
 	proc      *child
-	cur       config   // settings of the model in use
-	listening []string // bound addresses, set by Listen
+	cur       config      // settings of the model in use
+	choice    *tui.Choice // the model in use, for restarts
+	safe      bool        // safe mode for the next start
+	listening []string    // bound addresses, set by Listen
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -103,7 +105,11 @@ func (r *bridge) Listen() error {
 // Use switches to a model: the fake engine, a model file for sd-server, or
 // an already running sd-server (External).
 func (r *bridge) Use(choice tui.Choice) error {
-	c := withModel(r.base, choice)
+	r.mu.Lock()
+	base := r.base
+	base.safe = r.safe
+	r.mu.Unlock()
+	c := withModel(base, choice)
 	if c.engine == "sdserver" && c.model != "" && c.sdServerBin == "" {
 		if c.sdServerBin = findSDServer(); c.sdServerBin == "" {
 			return errSDServerNotFound
@@ -177,8 +183,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 	}
 	r.mu.Lock()
 	r.cur = c
+	r.choice = &choice
 	r.mu.Unlock()
-	r.log.Info("model in use", "engine", c.engine, "model", c.model)
+	r.log.Info("model in use", "engine", c.engine, "model", c.model, "safe_mode", c.safe)
 	return nil
 }
 
@@ -237,7 +244,8 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	}
 	model = append(model,
 		fmt.Sprintf("catalog: id %s, size %d, sdxl %v, default steps %d, cfg %g, scheduler %s", c.modelID, c.modelSize, c.isSDXL, c.steps, c.cfg, c.scheduler),
-		"sd-server url: "+c.sdURL)
+		"sd-server url: "+c.sdURL,
+		fmt.Sprintf("safe mode: %v (next start: %v)", c.safe, r.SafeMode()))
 	if len(c.sdArgs) > 0 {
 		model = append(model, "sd-server extra arguments: "+strings.Join(c.sdArgs, " "))
 	}
@@ -261,6 +269,32 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	return diag.WriteReport(ctx, r.outputsDir, diag.ReportInput{
 		Version: version, SDServer: bin, Sections: sections, Failures: r.Failures(), LogPath: r.logPath,
 	})
+}
+
+// SetSafeMode turns safe mode on or off for the next model start.
+func (r *bridge) SetSafeMode(on bool) {
+	r.mu.Lock()
+	r.safe = on
+	r.mu.Unlock()
+	r.log.Info("safe mode", "on", on)
+}
+
+// SafeMode reports whether safe mode is on for the next start.
+func (r *bridge) SafeMode() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.safe
+}
+
+// Restart starts the model in use again, for example to apply safe mode.
+func (r *bridge) Restart() error {
+	r.mu.Lock()
+	choice := r.choice
+	r.mu.Unlock()
+	if choice == nil {
+		return errors.New("no model is running")
+	}
+	return r.Use(*choice)
 }
 
 // Failures returns recent failures, oldest first.
@@ -368,6 +402,7 @@ func (r *bridge) Status() tui.Status {
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
+		SafeMode: c.safe, SafeNext: r.SafeMode(),
 	}
 }
 

@@ -52,6 +52,11 @@ func (m model) viewPicker() string {
 		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render("Choose a model"),
 		"",
 	}
+	if st := m.opt.Backend.Status(); st.SafeNext {
+		lines = append(lines, okStyle.Render("Safe mode: on")+dimStyle.Render("  (images decoded on the CPU, in tiles; gentler on the GPU; s: turn off)"), "")
+	} else {
+		lines = append(lines, dimStyle.Render("Safe mode: off  (s: turn on if the computer or the graphics driver crashes under load)"), "")
+	}
 	if m.opt.SDServer == "" {
 		lines = append(lines, warnStyle.Render("sd-server not found: only the fake engine can run. Put the stable-diffusion.cpp"),
 			warnStyle.Render("files in a \"sdcpp\" folder next to dreambridge, or pass -sd-server-bin."), "")
@@ -105,7 +110,7 @@ func (m model) viewPicker() string {
 	case m.input != inputNone:
 		footer = keyBar(w, "enter", "ok", "esc", "cancel", "ctrl+u", "clear")
 	default:
-		pairs := []string{"↑↓", "move", "enter", "choose", "r", "rescan"}
+		pairs := []string{"↑↓", "move", "enter", "choose", "s", "safe mode", "r", "rescan"}
 		if m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}
@@ -176,6 +181,9 @@ func (m model) viewRun() string {
 
 	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
 		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
+	if st.SafeMode {
+		header += "  " + okStyle.Render("safe mode")
+	}
 	var lines []string
 	lines = append(lines, header)
 	if l := m.statsLine(st); l != "" {
@@ -424,7 +432,11 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	pairs := []string{"t", "test image", "d", "report", "o", "outputs", "m", "change model", "l", full}
+	safe := "safe mode on"
+	if m.status.SafeNext {
+		safe = "safe mode off"
+	}
+	pairs := []string{"t", "test image", "s", safe, "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}

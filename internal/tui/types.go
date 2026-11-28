@@ -32,6 +32,9 @@ type Status struct {
 	Hosts []string
 	// Listening are the addresses the ports are bound to, like "*:8081".
 	Listening []string
+	// SafeMode is whether the model in use started in safe mode; SafeNext
+	// is the setting for the next start.
+	SafeMode, SafeNext bool
 }
 
 // Backend is what the terminal UI controls.
@@ -50,6 +53,10 @@ type Backend interface {
 	// Report writes a diagnostics report with extra sections and returns
 	// its path.
 	Report(context.Context, []diag.Section) (string, error)
+	// SetSafeMode turns safe mode on or off for the next model start;
+	// Restart starts the model in use again, to apply it now.
+	SetSafeMode(bool)
+	Restart() error
 }
 
 // DownloadFunc downloads rawURL into the models folder and returns the

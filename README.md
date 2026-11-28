@@ -254,6 +254,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 
 | Key | Action |
 |---|---|
+| `s` | **Safe mode** on or off; restarts the model to apply it (see [Safe mode](#safe-mode)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
 | `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
 | `o` | Open the `outputs` folder |
@@ -275,6 +276,22 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
   `-test` mode write the same file.
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
+
+### Safe mode
+
+Some computers crash, restart, or reset the graphics driver under the GPU's heaviest load, often a laptop on battery,
+an outdated driver, or too much heat. The biggest single burst of GPU work is the last step of each image: decoding
+it from the model's internal form (the VAE). Safe mode moves that step to the CPU and does it in tiles
+(`sd-server --vae-tiling --backend vae=cpu`). Images take somewhat longer to finish; the main generation still runs
+on the GPU.
+
+- Turn it on or off with `s` in the model picker (for the next model) or in the dashboard (restarts the model).
+- Start with it on: `dreambridge -safe`. Your own sd-server arguments after `--` come after the safe mode ones, so
+  they can override them.
+- The dashboard header shows `safe mode` while it is on.
+
+dreambridge cannot limit the GPU's power itself; if the computer still crashes, plug in the charger, update the GPU
+driver, and check Event Viewer (Windows Logs → System) for "Kernel-Power 41" or a "BugCheck" naming a driver.
 
 ### When something fails
 
@@ -502,6 +519,7 @@ Run `dreambridge -h` for the full list.
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
 | `-plain` | off | Plain log lines instead of the terminal UI |
+| `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode](#safe-mode)) |
 | `-sd-url` | `http://127.0.0.1:1234` | Where `sd-server` listens |
 | `-sd-server-bin` | found automatically | The `sd-server` to start. Arguments after `--` go to it |
 | `-fake-step-delay` | 100ms | Time per step for the `fake` engine |

@@ -56,6 +56,7 @@ type config struct {
 	controlPort int
 	plain       bool
 	selfTest    bool
+	safe        bool // safe mode: gentler on the GPU
 	report      bool
 
 	fakeStepDelay time.Duration
@@ -87,6 +88,7 @@ func parseFlags() config {
 	flag.StringVar(&c.model, "model", "", "model file for sd-server; starts sd-server automatically")
 	flag.BoolVar(&c.selfTest, "test", false, "generate one test image into the outputs folder, print the result and exit")
 	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
+	flag.BoolVar(&c.safe, "safe", false, "safe mode: decode images on the CPU, in tiles, to avoid the GPU's biggest load spikes (can be toggled with s in the terminal UI)")
 	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
 	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
 	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")
@@ -150,6 +152,7 @@ func run(cfg config) int {
 		events = state
 	}
 	rt := newBridge(cfg, log, logOut, logPath, events)
+	rt.SetSafeMode(cfg.safe)
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 1

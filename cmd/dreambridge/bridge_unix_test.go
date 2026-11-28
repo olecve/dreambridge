@@ -104,3 +104,36 @@ func failuresOf(b *bridge) []diagFailure {
 	}
 	return out
 }
+
+// TestSafeModeArguments checks the arguments sd-server gets in safe mode:
+// the gentler options, before the user's own so those can override them.
+func TestSafeModeArguments(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.base.sdArgs = []string{"--vae-tile-size", "128x128"}
+	b.SetSafeMode(true)
+	if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); err != nil {
+		t.Fatal(err)
+	}
+	var args string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if data, err := os.ReadFile(argsFile); err == nil && len(data) > 0 {
+			args = strings.TrimSpace(string(data))
+			break
+		}
+	}
+	safe := strings.Index(args, "--vae-tiling --backend vae=cpu")
+	user := strings.Index(args, "--vae-tile-size 128x128")
+	if safe < 0 || user < safe {
+		t.Fatalf("args %q: want the safe mode options, then the user's", args)
+	}
+	if st := b.Status(); !st.SafeMode || !st.SafeNext {
+		t.Fatalf("status %+v", st)
+	}
+}

@@ -18,6 +18,11 @@ import (
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
+// safeModeArgs make sd-server gentler on the GPU: the final image decoding
+// (the VAE), the biggest single burst of GPU work, runs on the CPU and in
+// tiles. Some laptops crash or reset the graphics driver under that burst.
+var safeModeArgs = []string{"--vae-tiling", "--backend", "vae=cpu"}
+
 // child is a started sd-server process. exited is closed once it has exited.
 type child struct {
 	cmd    *exec.Cmd
@@ -36,6 +41,10 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	if cfg.model != "" {
 		args = append(args, "-m", cfg.model)
 	}
+	if cfg.safe {
+		args = append(args, safeModeArgs...)
+	}
+	// The user's own arguments come last, so they can override safe mode.
 	args = append(args, cfg.sdArgs...)
 	cmd := exec.Command(cfg.sdServerBin, args...)
 	cmd.Stdout, cmd.Stderr = out, out
