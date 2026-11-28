@@ -77,6 +77,9 @@ type Control struct {
 	// switch to serving failed.
 	switching string
 	switchErr string
+	// switchSeq counts selections, so a switch knows whether it is still
+	// the newest, even when the same model was selected again.
+	switchSeq uint64
 	// switchMu runs switches one at a time, so an older one cannot start
 	// its model after a newer one.
 	switchMu sync.Mutex
@@ -217,6 +220,7 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
 		c.switching, c.switchErr = "", ""
+		c.switchSeq++
 	}
 	c.mu.Unlock()
 	if !ok {
@@ -253,6 +257,8 @@ func (c *Control) switchModel(rid, id string, width, height int) {
 	c.mu.Lock()
 	c.serving, c.width, c.height = id, width, height
 	c.switching, c.switchErr = id, ""
+	c.switchSeq++
+	seq := c.switchSeq
 	c.rev++
 	c.mu.Unlock()
 	c.Log.Info("switching models", "id", rid, "model", id, "width", width, "height", height)
@@ -261,7 +267,7 @@ func (c *Control) switchModel(rid, id string, width, height int) {
 		c.switchMu.Lock()
 		defer c.switchMu.Unlock()
 		c.mu.Lock()
-		stale := c.switching != id
+		stale := c.switchSeq != seq
 		c.mu.Unlock()
 		if stale {
 			return // a newer selection replaced it before it started
@@ -269,8 +275,8 @@ func (c *Control) switchModel(rid, id string, width, height int) {
 		err := c.SwitchTo(id)
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.switching != id {
-			return // SetModel ran, or a newer selection replaced it
+		if c.switchSeq != seq {
+			return // a newer selection replaced it while it ran
 		}
 		c.switching = ""
 		if err != nil {

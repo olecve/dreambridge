@@ -369,3 +369,34 @@ func TestControlSwitchesBackToAModelOutsideOthers(t *testing.T) {
 		t.Fatalf("started %v", started)
 	}
 }
+
+func TestControlOlderSwitchToTheSameModelDoesNotDecideTheNewest(t *testing.T) {
+	first := make(chan struct{})
+	var calls int
+	var mu sync.Mutex
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "a"}, Log: quiet,
+		Others: func() []Model { return []Model{{ID: "b"}, {ID: "c"}} },
+	}
+	c.SwitchTo = func(id string) error {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 { // the first B fails after the newer selections came in
+			<-first
+			return errors.New("transient failure")
+		}
+		c.SetModel(Model{ID: id}, nil)
+		return nil
+	}
+	srv := newServer(t, c.Handler())
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	time.Sleep(20 * time.Millisecond) // the first B is running
+	post(t, srv.URL+"/select", `{"model_id":"c"}`)
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	close(first)
+	st := waitStatus(t, srv.URL, "running")
+	if st["serving_model_id"] != "b" {
+		t.Fatalf("the newest B should run, not report the first B's error: %+v", st)
+	}
+}
