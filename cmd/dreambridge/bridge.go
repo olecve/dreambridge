@@ -40,9 +40,12 @@ type bridge struct {
 	// childErr gets an error when the sd-server we started exits by itself.
 	childErr chan error
 
-	mu   sync.Mutex
-	proc *child
-	cur  config // settings of the model in use
+	// useMu serializes Use and Close. mu guards proc and cur and is only held
+	// briefly, so Status never waits for a process to stop.
+	useMu sync.Mutex
+	mu    sync.Mutex
+	proc  *child
+	cur   config // settings of the model in use
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -95,16 +98,21 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 	}
 
+	r.useMu.Lock()
+	defer r.useMu.Unlock()
+
 	// Stop the running generation and hold new ones while the model changes.
 	resume := r.gen.Pause()
 	defer resume()
 
+	// Stop the old sd-server without holding mu: it can take seconds.
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.proc != nil {
+	old := r.proc
+	r.proc = nil
+	r.mu.Unlock()
+	if old != nil {
 		r.sw.Set(nil, engine.NotReady("switching models"))
-		r.proc.stop(r.log)
-		r.proc = nil
+		old.stop(r.log)
 	}
 
 	var upscalers []server.Upscaler
@@ -133,7 +141,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 				r.sw.Set(nil, err)
 				return err
 			}
+			r.mu.Lock()
 			r.proc = proc
+			r.mu.Unlock()
 			go r.watch(proc)
 			go waitHealthy(context.Background(), sd, proc, r.log)
 		}
@@ -145,7 +155,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 			IsSDXL: c.isSDXL, GenerationSize: c.modelSize, Steps: c.steps, CFG: c.cfg, Scheduler: c.scheduler,
 		}, upscalers)
 	}
+	r.mu.Lock()
 	r.cur = c
+	r.mu.Unlock()
 	r.log.Info("model in use", "engine", c.engine, "model", c.model)
 	return nil
 }
@@ -226,12 +238,15 @@ func (r *bridge) WaitReady(ctx context.Context, timeout time.Duration) error {
 
 // Close stops sd-server and the HTTP servers.
 func (r *bridge) Close() {
+	r.useMu.Lock()
+	defer r.useMu.Unlock()
 	r.mu.Lock()
-	if r.proc != nil {
-		r.proc.stop(r.log)
-		r.proc = nil
-	}
+	old := r.proc
+	r.proc = nil
 	r.mu.Unlock()
+	if old != nil {
+		old.stop(r.log)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, s := range r.servers {

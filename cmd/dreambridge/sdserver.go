@@ -79,7 +79,11 @@ func waitHealthy(ctx context.Context, sd *engine.SDServer, c *child, log *slog.L
 	}
 }
 
-// stop asks sd-server to exit and kills it if it has not exited in time.
+// stopGrace is how long sd-server gets to exit before it is killed.
+var stopGrace = 10 * time.Second
+
+// stop asks sd-server to exit, kills it if it has not exited in time, and
+// gives up waiting after that, so a stuck process cannot hang dreambridge.
 func (c *child) stop(log *slog.Logger) {
 	select {
 	case <-c.exited:
@@ -87,12 +91,22 @@ func (c *child) stop(log *slog.Logger) {
 	default:
 	}
 	log.Info("stopping sd-server")
-	_ = interruptProcess(c.cmd.Process)
+	if err := interruptProcess(c.cmd.Process); err != nil {
+		log.Warn("cannot ask sd-server to stop", "err", err)
+	}
 	select {
 	case <-c.exited:
-	case <-time.After(10 * time.Second):
-		_ = c.cmd.Process.Kill()
-		<-c.exited
+		return
+	case <-time.After(stopGrace):
+	}
+	log.Warn("sd-server did not stop in time, killing it", "grace", stopGrace)
+	if err := c.cmd.Process.Kill(); err != nil {
+		log.Warn("cannot kill sd-server", "err", err)
+	}
+	select {
+	case <-c.exited:
+	case <-time.After(5 * time.Second):
+		log.Error("sd-server did not exit after being killed", "pid", c.cmd.Process.Pid)
 	}
 }
 
