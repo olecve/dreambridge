@@ -1,5 +1,10 @@
 # dreambridge
 
+> [!WARNING]
+> **This is a personal experiment.** It is not a product, it is not supported, and it may change, break or disappear
+> at any time. Nobody should expect anything from it: no fixes, no answers to issues, no releases on any schedule.
+> Use it at your own risk.
+
 Run Local Dream's image generation API on your Mac or Windows PC.
 
 [Local Dream](https://github.com/xororz/local-dream) is an Android app that runs Stable Diffusion on the phone.
@@ -48,7 +53,8 @@ You get four `progress` events, then a `complete` event with a base64 PNG.
 
 ## macOS setup
 
-These steps are for Apple Silicon Macs. For an Intel Mac, see [docs/intel-mac.md](docs/intel-mac.md).
+These steps are for Apple Silicon Macs. For an Intel Mac, see [docs/intel-mac.md](docs/intel-mac.md);
+the [release page](https://github.com/olecve/dreambridge/releases) has a separate Intel package.
 To build everything from source with Homebrew, see [docs/build-macos.md](docs/build-macos.md).
 
 ### 1. Install tools
@@ -388,6 +394,25 @@ The code uses only the Go standard library.
 
 To add an engine (for example ComfyUI), implement `engine.Engine` and add it to the `-engine` switch in `cmd/dreambridge/main.go`.
 
+### CI/CD
+
+GitHub Actions, in `.github/workflows/`:
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push to `main`, every pull request | Tests on Linux (with the race detector) and Windows, a `gofmt` check, then `dreambridge` binaries for Windows, macOS (arm64, Intel) and Linux (amd64, arm64) as workflow artifacts, kept 14 days |
+| `release.yml` | a pushed `v*` tag, or by hand | On a macOS runner: builds `sd-server` for Apple Silicon and Intel, then the three packages with `scripts/package.sh`. A tag publishes them as a GitHub pre-release; a manual run only keeps them as artifacts |
+
+To publish a release:
+
+```sh
+git tag -a v0.2.0 -m "dreambridge v0.2.0"
+git push origin v0.2.0
+```
+
+The stable-diffusion.cpp version is set once, in `SDCPP_RELEASE` in `release.yml`. The macOS builds are compiled from
+that tag and the Windows build is downloaded from it, so all packages use the same engine.
+
 ---
 
 ## Troubleshooting
@@ -413,6 +438,7 @@ Tested:
 - Unit and HTTP tests for every package, with the race detector.
 - The `fake` engine end to end with `curl`, including the control port.
 - The setup menu and dashboard in a terminal on macOS, with the `fake` and `sdserver` engines.
+- The Intel macOS package under Rosetta on Apple Silicon (both `sd-server` builds start).
 - The `sdserver` engine with the macOS Metal build of `sd-server` and no model: the health and error paths work.
 - The Windows `.exe` cross-compiles.
 
@@ -421,6 +447,7 @@ Not tested yet:
 - Generating a real image through `sd-server`.
 - Running on Windows, including the dashboard in the Windows console.
 - A phone or another computer connecting over the LAN.
+- The Intel package on a real Intel Mac, and whether Metal works there.
 - `sd-server` preview images in `progress` events (only tested against a mock).
 
 Not implemented: `ultrafix`, `reference_images` (FLUX.2 Klein / Qwen Image editing), `/upscale` with `sdserver`.

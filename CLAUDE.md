@@ -25,7 +25,8 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 | `internal/tui` | Setup menu and live dashboard, ANSI escape codes only; `render` is a pure function and is unit-tested |
 | `internal/engine` | `Engine` interface, `Fake`, `SDServer` |
 | `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
-| `scripts/` | Build helpers for stable-diffusion.cpp |
+| `scripts/` | `build-sdcpp-macos.sh` (arm64, or x86_64 with `SDCPP_ARCH`), `package.sh` (release zips) |
+| `.github/workflows/` | `ci.yml` (tests, cross-compiled binaries), `release.yml` (packages, pre-release on `v*` tags) |
 
 ## Rules
 
@@ -54,4 +55,4 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 - Commit in small logical groups with clear messages: an imperative subject, and a body that explains why.
 - **No AI attribution anywhere:** no `Co-Authored-By` trailers, no "Generated with Claude Code" lines in commits,
   PRs, docs or code.
-- The repo is private: `github.com/olecve/dreambridge`, branch `main`.
+- Repository: `github.com/olecve/dreambridge`, branch `main`. Releases come from `v*` tags through `release.yml`.

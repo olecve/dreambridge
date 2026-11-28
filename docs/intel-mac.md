@@ -1,29 +1,58 @@
 # Intel Mac
 
-The prebuilt macOS package is for Apple Silicon (arm64) only. An Intel Mac cannot run it,
-because Rosetta translates Intel apps for Apple Silicon, not the other way around.
-On an Intel Mac, build everything from source.
+There is a ready-made Intel package on the [release page](https://github.com/olecve/dreambridge/releases):
+`dreambridge-<version>-macos-x64-intel.zip`. The Apple Silicon package does not run on an Intel Mac.
 
 ## What to expect
 
-- **dreambridge** builds and runs normally.
-- **sd-server** builds, but GPU support is uncertain. ggml's Metal backend is built for Apple Silicon GPUs.
-  On Intel Macs it may turn itself off, run slowly, or produce broken images. Then `sd-server` runs on the CPU.
-- **CPU speed** is low: very roughly 1–3 minutes per SD 1.5 image (512×512, 20 steps) on an Intel i7/i9.
-  Start with the small SDXS model (1 step).
-- Intel Macs with an AMD Radeon GPU (some MacBook Pro 16" and iMac models) may do better with Metal. This is not tested.
+- **dreambridge** runs normally.
+- **sd-server** comes in two builds, because GPU support on Intel Macs is uncertain:
+  - `sdcpp/sd-server` uses Metal. ggml's Metal backend is built for Apple Silicon GPUs; on Intel or AMD GPUs it
+    may fail, run slowly or produce broken images.
+  - `sdcpp/sd-server-cpu` uses only the CPU. It works on every supported Intel Mac, but it is slow:
+    very roughly 1–3 minutes per SD 1.5 image (512×512, 20 steps) on an Intel i7/i9. Start with the small SDXS model (1 step).
+- **Requirements:** macOS 12 (Monterey) or newer, and a CPU with AVX2 (Intel Macs from 2013 on).
+- The Intel builds are cross-compiled on Apple Silicon and tested there under Rosetta only, not on a real Intel Mac yet.
 
-## 1. Install tools
+## Use the package
+
+```sh
+cd ~/Downloads && unzip dreambridge-*-macos-x64-intel.zip
+cd dreambridge-*-macos-x64-intel
+xattr -dr com.apple.quarantine .   # the binaries are not signed
+./dreambridge                      # setup menu, uses the Metal sd-server
+```
+
+Put model files in the `models` folder first, or choose `p` in the menu and enter a path.
+
+If the Metal build fails or gives broken images, use the CPU-only build:
+
+```sh
+./start-cpu.sh ~/models/sdxs.gguf
+```
+
+## Is the GPU used?
+
+Look at the `ggml_metal_device_init` lines at the start of the log (the dashboard's log panel, or the full log file):
+
+- `GPU name: ...` followed by normal generation means Metal is in use.
+- Errors in those lines mean Metal does not work on this Mac; use `start-cpu.sh`.
+
+Compare the `generation_time_ms` value in the `complete` event between the two builds, and keep the faster one.
+
+## Build from source
+
+### 1. Install tools
 
 ```sh
 xcode-select --install          # Command Line Tools; skip if already installed
 brew install go cmake ninja gh
-gh auth login                   # the repository is private
+gh auth login                   # needed while the repository is private
 ```
 
 Go 1.25 needs macOS 12 (Monterey) or newer.
 
-## 2. Build dreambridge
+### 2. Build dreambridge
 
 ```sh
 gh repo clone olecve/dreambridge
@@ -31,54 +60,27 @@ cd dreambridge
 make test build                 # dist/dreambridge, built for Intel (amd64) automatically
 ```
 
-Do not use `make package` here. It builds the Apple Silicon and Windows zips.
-
-## 3. Build sd-server
-
-Try the Metal build first:
+### 3. Build sd-server
 
 ```sh
-make sdcpp-macos
+SDCPP_ARCH=x86_64 ./scripts/build-sdcpp-macos.sh
 ```
 
-The binary is `third_party/stable-diffusion.cpp/build/bin/sd-server`. On an older Intel CPU the build takes
-about 5–10 minutes.
+This makes both builds, in about 5–10 minutes each on an older Intel CPU:
 
-If Metal does not work (errors at startup, or garbage images), build a CPU-only `sd-server` from the same checkout:
+- `third_party/stable-diffusion.cpp/build-x86_64-metal/bin/sd-server` (Metal)
+- `third_party/stable-diffusion.cpp/build-x86_64-cpu/bin/sd-server` (CPU only)
+
+The same command also works on an Apple Silicon Mac, which cross-compiles the Intel builds.
+
+### 4. Run
 
 ```sh
-cmake -S third_party/stable-diffusion.cpp -B third_party/stable-diffusion.cpp/build-cpu \
-  -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build third_party/stable-diffusion.cpp/build-cpu
+./dist/dreambridge -model ~/models/sdxs.gguf \
+  -sd-server-bin ./third_party/stable-diffusion.cpp/build-x86_64-metal/bin/sd-server
 ```
 
-The binary is then `third_party/stable-diffusion.cpp/build-cpu/bin/sd-server`.
+Use `build-x86_64-cpu` in place of `build-x86_64-metal` for the CPU-only build. For SDXS, set the web UI to 1 step and CFG 1.
 
-## 4. Run
-
-Test without a model first:
-
-```sh
-./dist/dreambridge -engine fake
-```
-
-Then with a model (the [Models](../README.md#models) section of the README has download links):
-
-```sh
-./dist/dreambridge -engine sdserver \
-  -sd-server-bin ./third_party/stable-diffusion.cpp/build/bin/sd-server \
-  -- -m ~/models/sdxs.gguf
-```
-
-Use `build-cpu/bin/sd-server` in place of `build/bin/sd-server` if you built the CPU version.
-For SDXS, set the web UI to 1 step and CFG 1.
-
-## Is the GPU used?
-
-Look at the `ggml_metal_device_init` lines at the start of the log:
-
-- `GPU name: ...` followed by normal generation means Metal is in use.
-- Errors in those lines, or no Metal lines at all, mean `sd-server` runs on the CPU.
-
-Compare the `generation_time_ms` value in the `complete` event between the Metal and the CPU build,
-and keep the faster one.
+To build the release zips, including the Intel one, run `make package` after building both architectures
+(see [build-macos.md](build-macos.md)).

@@ -61,7 +61,10 @@ For SDXS, set the web UI to 1 step and CFG 1.
 ## 5. Optional: build the release zips
 
 ```sh
-VERSION=v0.1.1 make package     # dist/packages/*.zip for macOS arm64 and Windows x64
+SDCPP_ARCH=x86_64 ./scripts/build-sdcpp-macos.sh   # optional: the Intel builds, for the Intel zip
+VERSION=v0.2.1 make package     # dist/packages/*.zip
 ```
 
-This downloads the official Windows Vulkan `sd-server` (about 30 MB) and uses your local Metal build for macOS.
+This makes the macOS arm64 and Windows x64 zips, plus the macOS Intel zip when the Intel builds exist.
+It downloads the official Windows Vulkan `sd-server` (about 30 MB) and uses your local builds for macOS.
+The [release workflow](../README.md#cicd) does the same on GitHub when a `v*` tag is pushed.
