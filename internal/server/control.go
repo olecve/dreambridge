@@ -220,7 +220,7 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	c.mu.Unlock()
 	if !ok {
 		if _, found := c.other(body.ModelID); found {
-			c.switchModel(body.ModelID, body.Width, body.Height)
+			c.switchModel(requestID(r), body.ModelID, body.Width, body.Height)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return
 		}
@@ -242,13 +242,13 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 // switchModel starts another model for a client, the way Local Dream starts
 // the selected model: /select answers at once and /status reports starting
 // until the model is ready, or the error.
-func (c *Control) switchModel(id string, width, height int) {
+func (c *Control) switchModel(rid, id string, width, height int) {
 	c.mu.Lock()
 	c.serving, c.width, c.height = id, width, height
 	c.switching, c.switchErr = id, ""
 	c.rev++
 	c.mu.Unlock()
-	c.Log.Info("switching models", "model", id, "width", width, "height", height)
+	c.Log.Info("switching models", "id", rid, "model", id, "width", width, "height", height)
 	eventsOrNoop(c.Events).ModelSelected(id, width, height, nil)
 	go func() {
 		c.switchMu.Lock()
@@ -268,7 +268,7 @@ func (c *Control) switchModel(id string, width, height int) {
 		c.switching = ""
 		if err != nil {
 			c.switchErr = err.Error()
-			c.Log.Warn("model switch failed", "model", id, "err", err)
+			c.Log.Warn("model switch failed", "id", rid, "model", id, "err", err)
 		}
 		c.rev++
 	}()

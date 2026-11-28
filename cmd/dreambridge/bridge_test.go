@@ -257,3 +257,15 @@ func TestUseAfterCloseStartsNothing(t *testing.T) {
 		t.Fatal("an engine was set after Close")
 	}
 }
+
+func TestSwitchToAMissingModelIsRecorded(t *testing.T) {
+	b := testBridge(t)
+	b.base.sdServerBin = "/bin/true"
+	b.dirs = func() []string { return []string{t.TempDir()} }
+	if err := b.switchTo("gone"); err == nil {
+		t.Fatal("switching to a missing model should fail")
+	}
+	if f := b.Failures(); len(f) != 1 || f[0].Kind != diag.KindStart || f[0].Model != "gone" {
+		t.Fatalf("failures %+v", f)
+	}
+}

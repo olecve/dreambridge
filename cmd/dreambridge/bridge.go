@@ -712,7 +712,9 @@ func (r *bridge) otherModels() []server.Model {
 func (r *bridge) switchTo(id string) error {
 	c, ok := r.switchable()[id]
 	if !ok {
-		return fmt.Errorf("model %q is no longer in the models folder", id)
+		err := fmt.Errorf("model %q is no longer in the models folder", id)
+		r.record(diag.KindStart, err, id)
+		return err
 	}
 	r.log.Info("a client switched models", "model", c.model)
 	r.mu.Lock()
