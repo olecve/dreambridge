@@ -52,6 +52,9 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
   `State` and a log file; `-plain`, `-test`, or output that is not a terminal gives plain logs. Test the UI by calling
   `Update` with messages and checking `View().Content` (see `app_test.go`). To see the real screen, run it under
   `script` and replay the capture through `github.com/charmbracelet/x/vt`.
+- **Diagnostics:** every failure must say why. Log with the request ID (`id=r42`), never log prompts or image data,
+  record failures in `diag.Recorder` (with sd-server's output tail), and add an `Explain` rule when a new error text
+  is understood. New user-visible state belongs in the diagnostics report (`bridge.Report` / `reportSections`).
 - **Unsupported features return a clear 400**, never silently ignored (for example `ultrafix`, `reference_images`).
 - **Engines:** `Generate` calls `progress` only from its own goroutine. The server serializes generation with a mutex.
   A new engine implements `engine.Engine` and is added to the `-engine` switch in `cmd/dreambridge/main.go`.
