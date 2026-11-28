@@ -79,8 +79,23 @@ func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// SetModel replaces the catalog's model, for example after the user picks
+// another one. Clients must select it again, so the status goes back to idle.
+func (c *Control) SetModel(m Model) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Model = m
+	c.serving, c.state, c.message, c.errorID, c.width, c.height = "", stateIdle, "", "", 0, 0
+}
+
+func (c *Control) model() Model {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Model
+}
+
 func (c *Control) models(w http.ResponseWriter, _ *http.Request) {
-	m := c.Model
+	m := c.model()
 	upscalers := c.Upscalers
 	if upscalers == nil {
 		upscalers = []Upscaler{}
@@ -121,7 +136,7 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
 		return
 	}
-	if body.ModelID != c.Model.ID && body.ModelID != upscalerModelID {
+	if body.ModelID != c.model().ID && body.ModelID != upscalerModelID {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
 		return
 	}

@@ -89,3 +89,20 @@ func TestControlSelectReportsEngineError(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 }
+
+func TestControlSetModelResetsStatus(t *testing.T) {
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "old"}, Log: quiet}
+	srv := newServer(t, c.Handler())
+	post(t, srv.URL+"/select", `{"model_id":"old"}`)
+	c.SetModel(Model{ID: "new", Name: "New"})
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "idle" {
+		t.Fatalf("status after SetModel = %+v", st)
+	}
+	cat := getJSON(t, srv.URL+"/models")
+	if id := cat["models"].([]any)[0].(map[string]any)["id"]; id != "new" {
+		t.Fatalf("catalog id = %v", id)
+	}
+	if resp := post(t, srv.URL+"/select", `{"model_id":"old"}`); resp.StatusCode != 404 {
+		t.Fatalf("old model still selectable: %d", resp.StatusCode)
+	}
+}
