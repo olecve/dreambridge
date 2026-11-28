@@ -22,6 +22,54 @@ var modelExts = map[string]bool{".gguf": true, ".safetensors": true, ".ckpt": tr
 // (ESRGAN) models. They are not diffusion models, so the picker skips it.
 const UpscalersDir = "upscalers"
 
+// LoRAsDir is the folder inside a models folder that holds LoRAs, small
+// add-ons that change a model's style. The picker does not list them as
+// models.
+const LoRAsDir = "loras"
+
+// LoRAFile is a LoRA found on disk. Rel is its path inside the LoRA folder,
+// with forward slashes, as sd-server names it.
+type LoRAFile struct {
+	Path string
+	Rel  string
+	Size int64
+}
+
+// FindLoRAs returns the LoRA folder, the "loras" folder of the first of
+// dirs that has one (sd-server takes one --lora-model-dir), and the LoRA
+// files in it and its subfolders, sorted by Rel.
+func FindLoRAs(dirs []string) (string, []LoRAFile) {
+	for _, d := range dirs {
+		dir := filepath.Join(d, LoRAsDir)
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			continue
+		}
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		var out []LoRAFile
+		filepath.WalkDir(abs, func(path string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() || !dl.LoRAExts[strings.ToLower(filepath.Ext(path))] {
+				return nil
+			}
+			info, err := e.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				return nil // links are skipped: sd-server refuses ones that leave the folder
+			}
+			rel, err := filepath.Rel(abs, path)
+			if err != nil {
+				return nil
+			}
+			out = append(out, LoRAFile{Path: path, Rel: filepath.ToSlash(rel), Size: info.Size()})
+			return nil
+		})
+		sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Rel) < strings.ToLower(out[j].Rel) })
+		return abs, out
+	}
+	return "", nil
+}
+
 // FindUpscalers lists the upscaler files in the "upscalers" folder of each
 // of dirs, sorted by name.
 func FindUpscalers(dirs []string) []ModelFile {
@@ -85,8 +133,8 @@ func FindModels(dirs []string) []ModelFile {
 		}
 		for _, e := range entries {
 			path := filepath.Join(dir, e.Name())
-			if e.IsDir() && strings.EqualFold(e.Name(), UpscalersDir) {
-				continue // upscalers, see FindUpscalers
+			if e.IsDir() && (strings.EqualFold(e.Name(), UpscalersDir) || strings.EqualFold(e.Name(), LoRAsDir)) {
+				continue // upscalers and LoRAs, see FindUpscalers and FindLoRAs
 			}
 			if e.IsDir() {
 				sub, err := os.ReadDir(path)

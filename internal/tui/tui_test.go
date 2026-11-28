@@ -169,3 +169,18 @@ func TestUpscalerCatalogFilesAreUpscalerTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestLoRAsAreListedApartFromModels(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "loras", "pixel"), 0o755)
+	for _, f := range []string{"model.gguf", "loras/zx.safetensors", "loras/pixel/pixel-art-xl.safetensors", "loras/readme.txt"} {
+		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644)
+	}
+	if models := FindModels([]string{dir}); len(models) != 1 || filepath.Base(models[0].Path) != "model.gguf" {
+		t.Fatalf("models %+v: LoRAs must not be offered as models", models)
+	}
+	folder, loras := FindLoRAs([]string{t.TempDir(), dir})
+	if folder != filepath.Join(dir, "loras") || len(loras) != 2 || loras[0].Rel != "pixel/pixel-art-xl.safetensors" || loras[1].Rel != "zx.safetensors" {
+		t.Fatalf("folder %q, loras %+v", folder, loras)
+	}
+}

@@ -25,6 +25,9 @@ import (
 // ModelExts are the file types sd-server loads.
 var ModelExts = map[string]bool{".gguf": true, ".safetensors": true, ".ckpt": true}
 
+// LoRAExts are the LoRA file types sd-server loads.
+var LoRAExts = map[string]bool{".safetensors": true, ".gguf": true, ".ckpt": true, ".sft": true}
+
 // UpscalerExts are the upscaler (ESRGAN) file types sd-server loads.
 var UpscalerExts = map[string]bool{".pth": true, ".safetensors": true, ".gguf": true}
 
