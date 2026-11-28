@@ -139,19 +139,22 @@ func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
 		if r.Current {
 			until = now
 		}
+		var boot []SystemEvent // the restart that followed a crash
 		if !r.Current && !r.Clean {
 			next := now
 			if i > 0 {
 				next = runs[i-1].Started
 			}
 			// Only the first restart after the end can be this crash's, and
-			// only if the evidence ties it to the end.
+			// only if the evidence ties it to the end. Its boot records are
+			// added, not everything up to them: a driver reset in the next
+			// run belongs to that run.
 			for _, rs := range restarts(events) {
 				if rs.Time.Before(r.End.Add(-time.Minute)) {
 					continue
 				}
 				if !rs.Time.After(next) && rs.follows(r.End) {
-					until = rs.Time.Add(10 * time.Minute)
+					boot = rs.Events
 				}
 				break
 			}
@@ -161,6 +164,12 @@ func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
 				r.Events = append(r.Events, e)
 			}
 		}
+		for _, e := range boot {
+			if e.Time.After(until) { // not already in the run's own time
+				r.Events = append(r.Events, e)
+			}
+		}
+		sort.SliceStable(r.Events, func(a, b int) bool { return r.Events[a].Time.After(r.Events[b].Time) })
 	}
 }
 

@@ -341,3 +341,24 @@ func TestQuickSecondCrashIsASeparateRestart(t *testing.T) {
 		t.Fatalf("restarts %+v", rs)
 	}
 }
+
+func TestNextRunsResetStaysWithIt(t *testing.T) {
+	dir := t.TempDir()
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 28, h, m, 0, 0, time.Local) }
+	crashed := writeLog(t, dir, "dreambridge-20261128-140000.log", started,
+		`time=14:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=default`)
+	os.Chtimes(crashed, at(14, 20), at(14, 20))
+	// The laptop came back at 14:23; dreambridge ran again from 14:25, and
+	// the driver reset at 14:27 during that run.
+	writeLog(t, dir, "dreambridge-20261128-142500.log", started)
+	reset := SystemEvent{Time: at(14, 27), Provider: providerDisplay, ID: 4101, Level: 3, Values: []string{"amdkmdag"}, Data: map[string]string{}}
+	power := SystemEvent{Time: at(14, 23), Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": "0"}}
+	a := AnalyzeLogsWith(dir, "", []SystemEvent{reset, power}, at(14, 30))
+	crash, next := a.Runs[1], a.Runs[0]
+	if len(crash.Events) != 1 || crash.Events[0].Kind() != EventUncleanRestart {
+		t.Fatalf("crashed run: %+v", crash.Events)
+	}
+	if len(next.Events) != 1 || next.Events[0].Kind() != EventDriverReset {
+		t.Fatalf("next run: %+v", next.Events)
+	}
+}
