@@ -342,8 +342,8 @@ func (m model) generationLines(s snapshot) []string {
 	default:
 		l := boldStyle.Render("Last  ") + fmt.Sprintf("%s, %d steps, %s", s.lastSize, s.lastSteps, roundDur(s.lastTook))
 		t := s.lastTiming
-		detail := fmt.Sprintf("queue %s, engine %s, encode %s, send %s",
-			roundDur(t.Queue), roundDur(t.Engine), roundDur(t.Encode), roundDur(t.Send))
+		detail := fmt.Sprintf("queue %s, engine %s, progress %s, encode %s, send %s",
+			roundDur(t.Queue), roundDur(t.Engine), roundDur(t.Progress), roundDur(t.Encode), roundDur(t.Send))
 		if s.lastFirstMs > 0 {
 			detail = fmt.Sprintf("first step %dms; ", s.lastFirstMs) + detail
 		}

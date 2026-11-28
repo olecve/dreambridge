@@ -513,8 +513,8 @@ func (m model) reportSections() []diag.Section {
 	dash := []string{fmt.Sprintf("generations: %d done, %d failed", s.done, s.failed)}
 	if !s.lastDone.IsZero() {
 		t := s.lastTiming
-		last := fmt.Sprintf("last: %s, %d steps, %s (queue %s, engine %s, encode %s, send %s)",
-			s.lastSize, s.lastSteps, roundDur(s.lastTook), roundDur(t.Queue), roundDur(t.Engine), roundDur(t.Encode), roundDur(t.Send))
+		last := fmt.Sprintf("last: %s, %d steps, %s (queue %s, engine %s, progress %s, encode %s, send %s)",
+			s.lastSize, s.lastSteps, roundDur(s.lastTook), roundDur(t.Queue), roundDur(t.Engine), roundDur(t.Progress), roundDur(t.Encode), roundDur(t.Send))
 		if s.lastErr != "" {
 			last += ", failed: " + s.lastErr
 		}

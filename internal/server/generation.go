@@ -192,7 +192,10 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	ev := eventsOrNoop(g.Events)
 	ev.GenerateStart(req.Prompt, req.Width, req.Height, req.Steps)
 	start := time.Now()
-	res, err := g.Engine.Generate(ctx, req.Request, func(step, total int, preview image.Image) error {
+	var progressTime time.Duration // delivering progress, not the engine's work
+	res, err := g.Engine.Generate(ctx, req.Request, func(step, total int, preview image.Image) (err error) {
+		began := time.Now()
+		defer func() { progressTime += time.Since(began) }()
 		ev.GenerateProgress(step, total)
 		ev := map[string]any{"type": "progress", "step": step, "total_steps": total}
 		if preview != nil {
@@ -215,14 +218,14 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 			err = errModelChanged
 		}
 		g.curMu.Unlock()
-		timing.Engine = time.Since(start)
+		timing.Engine, timing.Progress = time.Since(start)-progressTime, progressTime
 		ev.GenerateDone(timing, err)
 		g.Log.Warn("generation failed", "id", id, "err", err, "queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds())
 		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
-	timing.Engine, timing.FirstStepMs = time.Since(start), res.FirstStepMs
+	timing.Engine, timing.Progress, timing.FirstStepMs = time.Since(start)-progressTime, progressTime, res.FirstStepMs
 
 	b := res.Image.Bounds()
 	encStart := time.Now()
@@ -254,7 +257,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	ev.GenerateDone(timing, sendErr)
 	g.Log.Info("generation done", "id", id, "total_ms", timing.Total().Milliseconds(),
-		"queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds(),
+		"queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds(), "progress_ms", timing.Progress.Milliseconds(),
 		"first_step_ms", res.FirstStepMs, "encode_ms", timing.Encode.Milliseconds(), "send_ms", timing.Send.Milliseconds())
 }
 

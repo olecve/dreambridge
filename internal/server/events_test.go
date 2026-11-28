@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/olecve/dreambridge/internal/engine"
 )
@@ -141,5 +142,30 @@ func TestRequestsCarryTheirListener(t *testing.T) {
 	}
 	if r := rec.reqs[2]; r.Listener != "generation" || r.Method != "OPTIONS" {
 		t.Errorf("preflight %+v", r)
+	}
+}
+
+// slowProgress delays every progress event, like a client that reads slowly.
+type slowProgress struct {
+	NoEvents
+	mu     sync.Mutex
+	timing Timing
+}
+
+func (s *slowProgress) GenerateProgress(int, int) { time.Sleep(100 * time.Millisecond) }
+func (s *slowProgress) GenerateDone(t Timing, _ error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.timing = t
+}
+
+func TestSlowProgressDeliveryIsNotEngineTime(t *testing.T) {
+	ev := &slowProgress{}
+	srv := newGenWith(t, &Generation{Engine: &engine.Fake{StepDelay: time.Millisecond}, Log: quiet, Events: ev})
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"x","steps":3,"width":64,"height":64}`).Body)
+	ev.mu.Lock()
+	defer ev.mu.Unlock()
+	if ev.timing.Progress < 300*time.Millisecond || ev.timing.Engine > 200*time.Millisecond {
+		t.Fatalf("timing %+v: slow progress delivery counted as engine time", ev.timing)
 	}
 }
