@@ -274,3 +274,16 @@ func TestGPUPatternIgnoresCustomBackends(t *testing.T) {
 		t.Fatalf("findings %s", f)
 	}
 }
+
+func TestRepeatedErrorKeepsLoggedHint(t *testing.T) {
+	dir := t.TempDir()
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:02 level=WARN msg="generation failed" id=r1 err="sd-server: HTTP 500"`,
+		`time=10:00:05 level=ERROR msg=failure kind=generate err="sd-server: HTTP 500" hint="The GPU driver reset (device lost)."`,
+		`time=10:00:05 level=WARN msg="generation failed" id=r2 err="sd-server: HTTP 500"`,
+		`time=10:00:09 level=INFO msg="dreambridge stopped"`)
+	fs := AnalyzeLogs(dir, "").Findings
+	if len(fs) != 1 || fs[0].Hint != "The GPU driver reset (device lost)." {
+		t.Fatalf("findings %+v", fs)
+	}
+}

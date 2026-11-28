@@ -282,19 +282,31 @@ func findings(runs []RunSummary) []Finding {
 		}
 		out = append(out, f)
 	}
-	seen := map[string]bool{}
+	// One finding per error text. A hint logged with any of its copies wins
+	// over Explain's, which sees only the text.
+	var errs []LoggedError
+	index := map[string]int{}
 	for _, r := range runs {
 		for _, e := range r.Errors {
-			if e.Text == "" || seen[e.Text] {
+			if e.Text == "" {
 				continue
 			}
-			seen[e.Text] = true
-			hint := e.Hint
-			if hint == "" {
-				hint = Explain(e.Text, nil)
+			if i, ok := index[e.Text]; ok {
+				if errs[i].Hint == "" {
+					errs[i].Hint = e.Hint
+				}
+				continue
 			}
-			out = append(out, Finding{SevWarn, "Error: " + e.Text, hint})
+			index[e.Text] = len(errs)
+			errs = append(errs, e)
 		}
+	}
+	for _, e := range errs {
+		hint := e.Hint
+		if hint == "" {
+			hint = Explain(e.Text, nil)
+		}
+		out = append(out, Finding{SevWarn, "Error: " + e.Text, hint})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
 	return out
