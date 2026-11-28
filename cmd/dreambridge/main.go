@@ -430,6 +430,18 @@ func openLogFile(now time.Time) (*os.File, string, error) {
 	return f, path, nil
 }
 
+// previousLog returns the newest run log other than current, or "".
+func previousLog(current string) string {
+	logs, _ := filepath.Glob(filepath.Join(logDir(), "dreambridge-*.log"))
+	sort.Strings(logs)
+	for i := len(logs) - 1; i >= 0; i-- {
+		if logs[i] != current {
+			return logs[i]
+		}
+	}
+	return ""
+}
+
 // pruneLogs deletes all but the newest keep run logs in dir. The names sort
 // by time, so the oldest come first.
 func pruneLogs(dir string, keep int) {

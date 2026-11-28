@@ -28,6 +28,9 @@ type ReportInput struct {
 	Sections []Section
 	Failures []Failure
 	LogPath  string // log file whose last lines are included
+	// PrevLogPath is the previous run's log; after a crash, that is the run
+	// that crashed, and its last lines show how far it got.
+	PrevLogPath string
 }
 
 // WriteReport writes a diagnostics report into dir and returns its path.
@@ -40,6 +43,9 @@ func WriteReport(ctx context.Context, dir string, in ReportInput) (string, error
 	sections := []Section{SystemSection(ctx), SDServerSection(ctx, in.SDServer)}
 	sections = append(sections, in.Sections...)
 	sections = append(sections, failureSection(in.Failures))
+	if in.PrevLogPath != "" {
+		sections = append(sections, Section{Title: "Previous run's last log lines (" + in.PrevLogPath + ")", Lines: tailFile(in.PrevLogPath, 200)})
+	}
 	if in.LogPath != "" {
 		sections = append(sections, Section{Title: "Last log lines (" + in.LogPath + ")", Lines: tailFile(in.LogPath, 200)})
 	}

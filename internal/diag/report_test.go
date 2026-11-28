@@ -48,12 +48,15 @@ func TestWriteReport(t *testing.T) {
 	}
 	log.WriteString("last line token=hunter2\n")
 	os.WriteFile(logPath, []byte(log.String()), 0o644)
+	prevPath := filepath.Join(dir, "crashed.log")
+	os.WriteFile(prevPath, []byte("generation progress id=r3 step=5 total=20\n"), 0o644)
 
 	path, err := WriteReport(context.Background(), dir, ReportInput{
-		Version:  "v-test",
-		Sections: []Section{{Title: "Model", Lines: []string{"file: m.gguf"}}},
-		Failures: []Failure{{Time: time.Now(), Kind: KindCrash, Error: "sd-server exited: signal: killed", Hint: "killed", Output: []string{"loading"}}},
-		LogPath:  logPath,
+		Version:     "v-test",
+		Sections:    []Section{{Title: "Model", Lines: []string{"file: m.gguf"}}},
+		Failures:    []Failure{{Time: time.Now(), Kind: KindCrash, Error: "sd-server exited: signal: killed", Hint: "killed", Output: []string{"loading"}}},
+		LogPath:     logPath,
+		PrevLogPath: prevPath,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +65,7 @@ func TestWriteReport(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{"version v-test", "== System ==", "os: ", "== sd-server ==", "not found",
 		"== Model ==", "file: m.gguf", "crash: sd-server exited: signal: killed", "likely cause: killed", "| loading",
-		"== Last log lines", "last line token=***"} {
+		"== Last log lines", "last line token=***", "== Previous run's last log lines", "step=5 total=20"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("report missing %q", want)
 		}

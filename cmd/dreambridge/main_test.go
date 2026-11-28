@@ -124,3 +124,15 @@ func TestPruneLogsKeepsNewest(t *testing.T) {
 		t.Fatalf("left %v, want %s", names, want)
 	}
 }
+
+func TestPreviousLog(t *testing.T) {
+	testLogDir = t.TempDir()
+	defer func() { testLogDir = "" }()
+	for _, n := range []string{"dreambridge-20261128-152450.log", "dreambridge-20261128-153039.log"} {
+		os.WriteFile(filepath.Join(testLogDir, n), []byte("x"), 0o644)
+	}
+	current := filepath.Join(testLogDir, "dreambridge-20261128-153039.log")
+	if got := filepath.Base(previousLog(current)); got != "dreambridge-20261128-152450.log" {
+		t.Fatalf("previous log = %s", got)
+	}
+}

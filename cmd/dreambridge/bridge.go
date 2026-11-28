@@ -277,6 +277,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	}, extra...)
 	return diag.WriteReport(ctx, r.outputsDir, diag.ReportInput{
 		Version: version, SDServer: bin, Sections: sections, Failures: r.Failures(), LogPath: r.logPath,
+		PrevLogPath: previousLog(r.logPath),
 	})
 }
 
