@@ -218,7 +218,9 @@ func summarizeRun(path string, current bool) RunSummary {
 // findings turns run summaries into suspicious things, most serious first.
 func findings(runs []RunSummary) []Finding {
 	var out []Finding
-	var abrupt, abruptGPU, cleanGentle int
+	// The GPU comparison counts only runs whose backend is known: a model on
+	// the dedicated GPU, or on the integrated GPU or CPU.
+	var abrupt, abruptGPU, abruptGentle, cleanGentle int
 	finished := 0
 	for _, r := range runs {
 		if r.Current || !r.EndKnown {
@@ -233,8 +235,11 @@ func findings(runs []RunSummary) []Finding {
 			continue
 		}
 		abrupt++
-		if dedicated {
+		switch {
+		case dedicated:
 			abruptGPU++
+		case gentle:
+			abruptGentle++
 		}
 	}
 	// The newest run that ended abruptly: how far it got, and the readings.
@@ -267,8 +272,12 @@ func findings(runs []RunSummary) []Finding {
 	}
 	if abrupt >= 2 {
 		f := Finding{Severity: SevProblem, Text: fmt.Sprintf("%d of the last %d runs ended abruptly.", abrupt, finished)}
-		if abruptGPU == abrupt && cleanGentle > 0 {
-			f.Text += " All of them ran a model on the dedicated GPU (normal or safe mode), while runs on the integrated GPU or CPU only ended cleanly."
+		if abruptGPU >= 2 && abruptGentle == 0 && cleanGentle > 0 {
+			if abruptGPU == abrupt {
+				f.Text += " All of them ran a model on the dedicated GPU (normal or safe mode), while runs on the integrated GPU or CPU only ended cleanly."
+			} else {
+				f.Text += fmt.Sprintf(" The %d of them with a known backend all ran a model on the dedicated GPU (normal or safe mode), while runs on the integrated GPU or CPU only ended cleanly.", abruptGPU)
+			}
 			f.Hint = "This suggests the dedicated GPU under load is involved: check the BIOS, the GPU driver and power settings (for example a Silent mode), or have the computer checked. Meanwhile the integrated GPU or CPU only may work."
 		}
 		out = append(out, f)

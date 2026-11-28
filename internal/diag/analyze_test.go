@@ -259,3 +259,18 @@ func TestLoggedHintsAreKept(t *testing.T) {
 		t.Fatalf("findings %+v", got)
 	}
 }
+
+func TestGPUPatternIgnoresCustomBackends(t *testing.T) {
+	dir := t.TempDir()
+	model := func(gpu string) string {
+		return `time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=` + gpu
+	}
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started, model("default"))
+	writeLog(t, dir, "dreambridge-20261128-110000.log", started, model("default"))
+	writeLog(t, dir, "dreambridge-20261128-120000.log", started, model("custom"))
+	writeLog(t, dir, "dreambridge-20261128-130000.log", started, model("cpu"), `time=13:00:09 level=INFO msg="dreambridge stopped"`)
+	f := fmt.Sprint(AnalyzeLogs(dir, "").Findings)
+	if !strings.Contains(f, "3 of the last 4 runs ended abruptly. The 2 of them with a known backend all ran a model on the dedicated GPU") {
+		t.Fatalf("findings %s", f)
+	}
+}
