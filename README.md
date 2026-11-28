@@ -24,7 +24,7 @@ web UI ──HTTP──▶ dreambridge ──HTTP──▶ sd-server ──▶ G
 ```
 
 **Contents:** [Quick test](#quick-test-no-model) · [macOS setup](#macos-setup) · [Windows setup](#windows-setup) ·
-[Dashboard](#dashboard) · [Connect your web UI](#connect-your-web-ui) · [Firewall](#firewall) · [Models](#models) ·
+[Terminal UI](#terminal-ui) · [Connect your web UI](#connect-your-web-ui) · [Firewall](#firewall) · [Models](#models) ·
 [API](#api) · [Flags](#flags) ·
 [Development](#development) · [Troubleshooting](#troubleshooting) · [Status](#status)
 
@@ -32,12 +32,12 @@ web UI ──HTTP──▶ dreambridge ──HTTP──▶ sd-server ──▶ G
 
 ## Quick test (no model)
 
-Needs Go 1.25 or newer.
+Needs Go 1.26 or newer.
 
 ```sh
 git clone https://github.com/olecve/dreambridge && cd dreambridge
 make build
-./dist/dreambridge            # setup menu: choose "f" for the fake engine
+./dist/dreambridge            # model picker: choose "Fake engine"
 ./dist/dreambridge -engine fake   # or skip the menu
 ```
 
@@ -99,7 +99,7 @@ make build
 ./dist/dreambridge
 ```
 
-The setup menu finds `sd-server` in `third_party/` and the models in `models/`. Pick the model by its number.
+The model picker finds `sd-server` in `third_party/` and the models in `models/`. Pick the model with the arrow keys and Enter.
 To skip the menu, name the model:
 
 ```sh
@@ -170,8 +170,8 @@ C:\dreambridge\
   models\sdxs-512-q8.gguf
 ```
 
-**Double-click `dreambridge.exe`.** The setup menu finds `sd-server.exe` and the models; type the model's number
-and press Enter. Windows Firewall may ask about network access: allow it on private networks (see [Firewall](#firewall)).
+**Double-click `dreambridge.exe`.** The model picker finds `sd-server.exe` and the models; choose one with the arrow
+keys and press Enter. Windows Firewall may ask about network access: allow it on private networks (see [Firewall](#firewall)).
 
 Or start it from PowerShell with the model named, which skips the menu:
 
@@ -189,41 +189,101 @@ curl.exe -N -X POST http://localhost:8081/generate -d '{\"prompt\":\"a red fox i
 
 ---
 
-## Dashboard
+## Terminal UI
 
-When `dreambridge` runs in a terminal, it shows a live dashboard:
+`dreambridge` has a terminal UI, built with [Bubble Tea](https://github.com/charmbracelet/bubbletea). It works in the
+macOS Terminal, iTerm2, Windows Terminal, PowerShell and the classic Windows console. (Git Bash/mintty is not a real
+console; use one of the others there.)
+
+### Choose a model
+
+Started with no flags (or by double-click), it opens the model picker:
 
 ```
-dreambridge v0.2.0                                       engine: sd-server ● ready
-──────────────────────────────────────────────────────────────────────────────
+dreambridge v0.0.3  Choose a model
+
+Models on this computer
+› sdxs-512-tinySDdistilled_Q8_0.gguf                651 MB  C:\dreambridge\models
+
+Download
+  ⬇ Stable Diffusion 1.5                          2.0 GB  the classic base model; 512x512, 20 steps, CFG 7
+  ⬇ CyberRealistic (SD 1.5, final)                2.0 GB  photorealistic; 512x768, 25-30 steps, CFG 5
+  ⬇ SDXL base 1.0                                 6.5 GB  better quality, needs ~8 GB of GPU memory; 1024x1024
+  ⬇ Paste a link…                                         Hugging Face, Civitai or a direct link
+
+Other
+  Enter a path to a model file…
+  Fake engine                                             test images, no model needed
+
+ ↑↓  move   enter  choose   r  rescan   q  quit
+```
+
+- **Models on this computer:** model files found in `models` folders next to `dreambridge`, in the current folder and
+  in your home folder. `sd-server` is looked for in a `sdcpp` folder next to `dreambridge` (or in `third_party/` of a
+  source checkout).
+- **Download:** see [Download models](#download-models). The download runs inside the picker with a progress bar;
+  `esc` stops it and choosing it again resumes.
+- **Enter a path:** type or paste a path, or drag a file into the window.
+- **Fake engine:** test images with no model, to check that a client can connect.
+
+With `-model` or `-engine` on the command line, the picker is skipped.
+
+### Dashboard
+
+```
+dreambridge v0.0.3  ● ready  engine: sd-server  model: sdxs-512-tinySDdistilled_Q8_0.gguf
+───────────────────────────────────────────────────────────────────────────────
 Connect your web UI or the Local Dream app to:
   192.168.1.20    control :8808   generation :8081
   localhost       control :8808   generation :8081
-Model: sdxs-512-q8.gguf
-Client selected: sdxs-512-q8 512x512  at 10:31:36
-──────────────────────────────────────────────────────────────────────────────
-Now   512x512  ██████████░░░░░░░░░░ 10/20  2.1s
-      "a red fox in the snow"
-Last  512x512, 20 steps, 4.3s  (first step 310ms)
-Total 12 done, 0 failed
-──────────────────────────────────────────────────────────────────────────────
+Client selected: sdxs-512-tinySDdistilled_Q8_0 512x512  at 12:23:52
+───────────────────────────────────────────────────────────────────────────────
+Now   idle, waiting for requests
+Last  512x512, 1 steps, 0.4s  (first step 310ms)
+Total 3 done, 0 failed
+Test  test image saved (512x512, 0.4s): C:\dreambridge\outputs\test-20261128-122354-seed42.png
+───────────────────────────────────────────────────────────────────────────────
 Requests
-  10:31:40  192.168.1.31    POST /generate   200  4.3s
-Log
+  12:23:54  192.168.1.31    POST /generate  200  0.4s
+───────────────────────────────────────────────────────────────────────────────
+Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge.log
   ...
-Ctrl+C to quit   full log: ~/Library/Caches/dreambridge/dreambridge.log
+ t  test image   o  outputs   m  change model   l  full log   ↑↓  scroll log   q  quit
 ```
 
-- **Engine status:** `● checking`, `● not ready` (for example, the model is still loading), `● ready` or `● generating`.
+| Key | Action |
+|---|---|
+| `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
+| `o` | Open the `outputs` folder |
+| `m` | Back to the model picker, to switch models. The ports stay open, so clients do not need to reconnect |
+| `l` | Show the log full screen, or the dashboard again |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the log. `End` follows new lines again |
+| `q` | Quit, after a confirmation. `Ctrl+C` quits at once |
+
+- **Engine status:** `● starting`, `● checking`, `● not ready` (with the reason, for example while the model loads),
+  `● ready`, `● generating`, or `● failed` when `sd-server` cannot start.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
 - **The full log**, including `sd-server`'s output, is written to a file: `~/Library/Caches/dreambridge/` on macOS,
   `%LocalAppData%\dreambridge\` on Windows, `~/.cache/dreambridge/` on Linux.
-- **The setup menu** appears when you start `dreambridge` with no flags. It looks for `sd-server` in a `sdcpp` folder
-  next to `dreambridge` (or in `third_party/` of a source checkout), and for models in `models` folders next to
-  `dreambridge`, in the current folder and in your home folder. `f` picks the fake engine, `p` takes any model path,
-  `d` [downloads a model](#download-models-from-the-menu).
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
+
+### Test that it works
+
+The test sends a real `/generate` request to dreambridge itself, the same way a client does, so it checks the HTTP
+API, the engine and the model together. It uses a fixed prompt and seed 42, with the model's own settings (for example
+1 step and CFG 1 for SDXS, 1024×1024 for SDXL), and saves the result as `outputs/test-<time>-seed42.png`.
+
+- In the dashboard, press `t`. The result line shows the file and the generation time.
+- Without the UI, add `-test`: dreambridge starts the model, waits until it is ready, generates one image, prints the
+  file and the timing, and exits with code 0 (or 1 on failure):
+
+  ```sh
+  ./dreambridge -model models/sdxs-512-tinySDdistilled_Q8_0.gguf -test
+  ```
+
+The test also warns when the image is a single color, which usually means a broken model, a wrong VAE, or wrong
+settings.
 
 ---
 
@@ -265,30 +325,19 @@ To check from the other device, open `http://<computer IP>:8808/info` in its bro
 
 `sd-server` loads standard model files: `.safetensors`, `.ckpt` and `.gguf`.
 
-### Download models from the menu
+### Download models
 
-In the setup menu, choose `d`:
+The model picker lists four predefined models under **Download** (SDXS-512, Stable Diffusion 1.5, CyberRealistic,
+SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entry.
 
-```
-Download a model into C:\dreambridge\models
-
-   1) SDXS-512 (test model)              651 MB  tiny and fast, low quality; use 1 step, CFG 1
-   2) Stable Diffusion 1.5               2.0 GB  the classic base model; 512x512, 20 steps, CFG 7
-   3) CyberRealistic (SD 1.5, final)     2.0 GB  photorealistic; 512x768, 25-30 steps, CFG 5
-   4) SDXL base 1.0                      6.5 GB  better quality, needs ~8 GB of GPU memory; 1024x1024, 25 steps, CFG 6
-   u) paste a link (Hugging Face, Civitai, or any direct link to a model file)
-   b) back
-```
-
-- Pick a number for one of the predefined models, or `u` and paste a link (Ctrl+V, or right-click in the
-  Windows console).
+- Choose a predefined model, or **Paste a link…** and paste (Ctrl+V, Cmd+V, or right-click in the Windows console).
 - **Links that work:** a direct file link; a Hugging Face file page (`.../blob/main/file.safetensors` is turned into
   the download link); a Civitai download link, or a Civitai page link that names a version (`?modelVersionId=...`).
 - **Logins:** some files need an account. Set `HF_TOKEN` (Hugging Face) or `CIVITAI_TOKEN` (Civitai) before starting
   `dreambridge`, for example `set CIVITAI_TOKEN=...` in the Windows console or `export CIVITAI_TOKEN=...` on macOS.
 - Files go to the first `models` folder found, or a new `models` folder next to `dreambridge`.
-- The download shows a progress bar. `Ctrl+C` stops it; choosing the same download again resumes it from where it stopped.
-- When it finishes, the menu lists the new model and selects it.
+- The download shows a progress bar. `esc` stops it; choosing the same download again resumes it from where it stopped.
+- When it finishes, the picker lists the new model and selects it; press Enter to start it.
 
 ### Good starting points
 
@@ -379,14 +428,15 @@ Run `dreambridge -h` for the full list.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| (none) | | In a terminal: the setup menu, then the dashboard |
+| (none) | | In a terminal: the model picker, then the dashboard |
 | `-model` | – | Model file. Starts `sd-server` with it; sets `-engine sdserver` |
+| `-test` | off | Generate one test image into `outputs/`, print the result and exit (see [Test that it works](#test-that-it-works)) |
 | `-engine` | `fake` | `fake` or `sdserver` |
 | `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |
 | `-host` | all interfaces | Listen address |
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
-| `-plain` | off | Plain log lines instead of the dashboard |
+| `-plain` | off | Plain log lines instead of the terminal UI |
 | `-sd-url` | `http://127.0.0.1:1234` | Where `sd-server` listens |
 | `-sd-server-bin` | found automatically | The `sd-server` to start. Arguments after `--` go to it |
 | `-fake-step-delay` | 100ms | Time per step for the `fake` engine |
@@ -408,13 +458,15 @@ make macos     # dist/darwin-arm64/dreambridge
 make linux     # dist/linux-amd64/dreambridge
 ```
 
-The code uses only the Go standard library.
+The terminal UI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea) and Lip Gloss; everything else
+uses only the Go standard library. All of it is pure Go, so cross-compiling needs no C compiler.
 
 | Path | What |
 |---|---|
-| `cmd/dreambridge` | Flags, finding and starting `sd-server`, running both ports |
+| `cmd/dreambridge` | Flags, the bridge (both ports, switching models, starting `sd-server`), plain and `-test` modes |
 | `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
-| `internal/tui` | Setup menu (including the download catalog) and dashboard, drawn with ANSI escape codes (no terminal library) |
+| `internal/tui` | The Bubble Tea terminal UI: model picker (with the download catalog) and dashboard |
+| `internal/selftest` | The test generation behind `t` and `-test` |
 | `internal/download` | Model downloads: link normalizing (Hugging Face, Civitai), resume, progress |
 | `internal/engine` | The `Engine` interface, the `fake` engine and the `sdserver` engine |
 | `internal/imageutil` | Raw RGB, PNG and JPEG encoding, resizing |
@@ -448,15 +500,15 @@ that tag and the Windows build is downloaded from it, so all packages use the sa
 
 | Problem | Fix |
 |---|---|
-| `/health` returns 503 "no models loaded" | Start with a model: pick one in the setup menu, or pass `-model path/to/model`. Check the `sd-server` lines in the log for load errors |
+| `/health` returns 503 "no models loaded" | Start with a model: pick one in the model picker, or pass `-model path/to/model`. Check the `sd-server` lines in the log for load errors |
 | `/health` returns 503 "not reachable" | `sd-server` is not running, or `-sd-url` points to the wrong port |
 | `sd-server exited` right after start | Run `sd-server` alone with the same arguments to see its error. On Windows, check that all `.dll` files are next to `sd-server.exe` |
-| Garbage image with SDXS | Use 1 step and CFG 1 |
+| Garbage image with SDXS | Use 1 step and CFG 1. Press `t` in the dashboard to compare with a known-good test image |
 | Web UI or phone on another device cannot connect | Use the IP the dashboard shows, not `localhost`. Allow `dreambridge` in the [firewall](#firewall). Check that `-local-only` is not set. Both devices must be on the same network |
 | "address already in use" at start | Another `dreambridge`, or another program, uses port 8081 or 8808. Close it, or use `-port` / `-control-port` |
-| Download fails with "needs a login" | Set `HF_TOKEN` or `CIVITAI_TOKEN` (see [Download models from the menu](#download-models-from-the-menu)) |
+| Download fails with "needs a login" | Set `HF_TOKEN` or `CIVITAI_TOKEN` (see [Download models](#download-models)) |
 | Download fails with "returned a web page" | The link is a page, not a file. Copy the file's download link instead |
-| Setup menu says "sd-server: not found" | Put the stable-diffusion.cpp files in a `sdcpp` folder next to `dreambridge`, or pass `-sd-server-bin` |
+| The picker says "sd-server not found" | Put the stable-diffusion.cpp files in a `sdcpp` folder next to `dreambridge`, or pass `-sd-server-bin` |
 | Out of memory with SDXL | Use a quantized `.gguf` model, or add `sd-server` options from its docs (for example `--vae-tiling`) after `--` |
 | macOS: "cannot be opened because the developer cannot be verified" | Only for downloaded builds. Run `xattr -d com.apple.quarantine <file>` |
 
@@ -468,7 +520,8 @@ Tested:
 
 - Unit and HTTP tests for every package, with the race detector.
 - The `fake` engine end to end with `curl`, including the control port.
-- The setup menu and dashboard in a terminal on macOS, with the `fake` and `sdserver` engines.
+- The terminal UI on macOS: picker, dashboard, test image (`t`) and quit, replayed through a terminal emulator.
+- `-test` with the fake engine, and with a broken model file (it reports `sd-server`'s error).
 - The Intel macOS package under Rosetta on Apple Silicon (both `sd-server` builds start).
 - The `sdserver` engine with the macOS Metal build of `sd-server` and no model: the health and error paths work.
 - The Windows `.exe` cross-compiles.

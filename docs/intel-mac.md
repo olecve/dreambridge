@@ -20,10 +20,10 @@ There is a ready-made Intel package on the [release page](https://github.com/ole
 cd ~/Downloads && unzip dreambridge-*-macos-x64-intel.zip
 cd dreambridge-*-macos-x64-intel
 xattr -dr com.apple.quarantine .   # the binaries are not signed
-./dreambridge                      # setup menu, uses the Metal sd-server
+./dreambridge                      # model picker, uses the Metal sd-server
 ```
 
-Put model files in the `models` folder first, or choose `p` in the menu and enter a path.
+Put model files in the `models` folder first, or choose "Enter a path to a model file…" in the picker.
 
 If the Metal build fails or gives broken images, use the CPU-only build:
 
@@ -46,16 +46,15 @@ Compare the `generation_time_ms` value in the `complete` event between the two b
 
 ```sh
 xcode-select --install          # Command Line Tools; skip if already installed
-brew install go cmake ninja gh
-gh auth login                   # needed while the repository is private
+brew install go cmake ninja
 ```
 
-Go 1.25 needs macOS 12 (Monterey) or newer.
+Go 1.26 needs macOS 12 (Monterey) or newer.
 
 ### 2. Build dreambridge
 
 ```sh
-gh repo clone olecve/dreambridge
+git clone https://github.com/olecve/dreambridge
 cd dreambridge
 make test build                 # dist/dreambridge, built for Intel (amd64) automatically
 ```

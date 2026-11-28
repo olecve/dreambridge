@@ -20,18 +20,21 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 
 | Path | What |
 |---|---|
-| `cmd/dreambridge` | Flags, finding/starting/stopping the `sd-server` child process, setup menu and dashboard wiring, running both ports |
+| `cmd/dreambridge` | Flags; `bridge` owns both ports and an `engine.Switch`, starts/stops `sd-server`, and implements `tui.Backend`; plain and `-test` modes |
 | `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
-| `internal/tui` | Setup menu (with the download catalog in `catalog.go`) and live dashboard, ANSI escape codes only; `render` is a pure function and is unit-tested |
+| `internal/tui` | Bubble Tea UI: model picker (download catalog in `catalog.go`) and dashboard; `State` collects server events and logs |
+| `internal/selftest` | One `/generate` through the bridge's own port, saved to `outputs/` (dashboard `t`, `-test`) |
 | `internal/download` | Model downloads: Hugging Face / Civitai link normalizing, resume via `.part` files, progress, `HF_TOKEN` / `CIVITAI_TOKEN` |
-| `internal/engine` | `Engine` interface, `Fake`, `SDServer` |
+| `internal/engine` | `Engine` interface, `Fake`, `SDServer`, and `Switch` (swap the engine while serving) |
 | `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
 | `scripts/` | `build-sdcpp-macos.sh` (arm64, or x86_64 with `SDCPP_ARCH`), `package.sh` (release zips) |
 | `.github/workflows/` | `ci.yml` (tests, cross-compiled binaries), `release.yml` (packages, pre-release on `v*` tags) |
 
 ## Rules
 
-- **Go standard library only.** No third-party modules. This keeps cross-compiling to Windows trivial.
+- **Dependencies:** Charm's Bubble Tea v2 and Lip Gloss v2 (and `x/ansi`) for the terminal UI only, the same stack as
+  the sibling `devrun` project. Everything else uses the standard library. All dependencies must be pure Go, so
+  `CGO_ENABLED=0` cross-compiling to Windows and Intel Macs keeps working.
 - **Match Local Dream's API exactly.** Field names, defaults, event names, error bodies and CORS headers
   come from Local Dream's source, not from guesses. The sources of truth in
   [xororz/local-dream](https://github.com/xororz/local-dream):
@@ -42,8 +45,11 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
   Check flags against `sd-server --help`.
 - **Network:** listen on all interfaces by default, like Local Dream's host mode (`-local-only` for 127.0.0.1).
   Clients reach the generation port at the control host's IP, always on 8081 unless configured.
-- **TUI:** no terminal library. The dashboard owns stdout; logs go to the `State` log panel and a log file.
-  `-plain`, or output that is not a terminal, gives plain logs. Keep `render` free of I/O so it stays testable.
+- **TUI:** a Bubble Tea program (`internal/tui`) with two screens: the model picker and the dashboard. It talks to the
+  bridge only through the `tui.Backend` interface, and reads requests, progress and logs from `tui.State`. Logs go to
+  `State` and a log file; `-plain`, `-test`, or output that is not a terminal gives plain logs. Test the UI by calling
+  `Update` with messages and checking `View().Content` (see `app_test.go`). To see the real screen, run it under
+  `script` and replay the capture through `github.com/charmbracelet/x/vt`.
 - **Unsupported features return a clear 400**, never silently ignored (for example `ultrafix`, `reference_images`).
 - **Engines:** `Generate` calls `progress` only from its own goroutine. The server serializes generation with a mutex.
   A new engine implements `engine.Engine` and is added to the `-engine` switch in `cmd/dreambridge/main.go`.

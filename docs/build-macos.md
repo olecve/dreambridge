@@ -10,8 +10,7 @@ With [Homebrew](https://brew.sh):
 
 ```sh
 xcode-select --install          # Command Line Tools; skip if already installed
-brew install go cmake ninja gh
-gh auth login                   # the repository is private
+brew install go cmake ninja
 ```
 
 Xcode itself is not needed. ggml embeds the Metal shader source and compiles it when `sd-server` starts.
@@ -20,7 +19,7 @@ Xcode itself is not needed. ggml embeds the Metal shader source and compiles it 
 ## 2. Build dreambridge
 
 ```sh
-gh repo clone olecve/dreambridge
+git clone https://github.com/olecve/dreambridge
 cd dreambridge
 make test build                 # dist/dreambridge
 ```

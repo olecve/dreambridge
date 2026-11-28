@@ -11,3 +11,6 @@
 /models/
 
 .DS_Store
+
+# Test images (dashboard t, -test)
+/outputs/

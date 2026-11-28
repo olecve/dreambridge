@@ -45,7 +45,7 @@ rm -f "$WIN/sdcpp/start-server.bat" "$WIN/sdcpp/start-server.sh"
 cat > "$WIN/start.bat" <<'EOF'
 @echo off
 rem Usage: start.bat [C:\path\to\model.gguf] [more sd-server arguments]
-rem With no model, dreambridge shows its setup menu. Double-clicking dreambridge.exe does the same.
+rem With no model, dreambridge shows its model picker. Double-clicking dreambridge.exe does the same.
 if "%~1"=="" (
   "%~dp0dreambridge.exe"
   exit /b
@@ -92,7 +92,7 @@ mac_package() {
   cat > "$dir/start.sh" <<'EOF'
 #!/bin/sh
 # Usage: ./start.sh [/path/to/model.gguf] [more sd-server arguments]
-# With no model, dreambridge shows its setup menu (the same as running ./dreambridge).
+# With no model, dreambridge shows its model picker (the same as running ./dreambridge).
 DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "$1" ]; then
   exec "$DIR/dreambridge"
@@ -155,16 +155,17 @@ QUICK START
   1. Start dreambridge:
        Windows: double-click dreambridge.exe
        macOS:   run ./dreambridge in Terminal
-  2. A menu lists the models in the "models" folder. Type a number and press Enter.
-     No models yet? Choose "d" to download one (the small test model needs steps 1
-     and CFG 1 in your UI), or paste a Hugging Face or Civitai link there.
-     "f" = test images, no model needed.
+  2. A list shows the models in the "models" folder. Pick one with the arrow keys
+     and press Enter. No models yet? Choose one under "Download" (the small SDXS
+     test model needs steps 1 and CFG 1 in your UI), or "Paste a link" for a
+     Hugging Face or Civitai link. "Fake engine" = test images, no model needed.
   3. The dashboard shows the addresses to use, for example:
        192.168.1.20   control :8808   generation :8081
      Point your web UI there, or enter the IP in the Local Dream app.
 
+  Press t in the dashboard to generate a test image into the "outputs" folder.
   /health returns 503 until the model is loaded, then 200.
-  Ctrl+C stops dreambridge and sd-server.
+  q (or Ctrl+C) stops dreambridge and sd-server.
 
 OTHER DEVICES (phone, another PC)
   dreambridge listens on the whole network, like Local Dream's host mode.
