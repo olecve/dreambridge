@@ -28,6 +28,8 @@ const maxBodyBytes = 64 << 20
 type Generation struct {
 	Engine engine.Engine
 	Log    *slog.Logger
+	// Events, if set, receives requests and generation progress.
+	Events Events
 
 	// mu serializes engine work, like g_generation_mutex in Local Dream.
 	mu sync.Mutex
@@ -40,12 +42,14 @@ func (g *Generation) Handler() http.Handler {
 	mux.HandleFunc("POST /generate", g.generate)
 	mux.HandleFunc("POST /tokenize", g.tokenize)
 	mux.HandleFunc("POST /upscale", g.upscale)
-	return withCORS(mux)
+	return withCORS(withRequestEvents(eventsOrNoop(g.Events), mux))
 }
 
 func (g *Generation) health(w http.ResponseWriter, r *http.Request) {
 	if err := g.Engine.Health(r.Context()); err != nil {
-		g.Log.Warn("health check failed", "err", err)
+		// Clients poll /health often while a model loads; keep it out of the
+		// normal log.
+		g.Log.Debug("health check failed", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "server_error", err.Error())
 		return
 	}
@@ -82,8 +86,11 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	ev := eventsOrNoop(g.Events)
+	ev.GenerateStart(req.Prompt, req.Width, req.Height, req.Steps)
 	start := time.Now()
 	res, err := g.Engine.Generate(r.Context(), req.Request, func(step, total int, preview image.Image) error {
+		ev.GenerateProgress(step, total)
 		ev := map[string]any{"type": "progress", "step": step, "total_steps": total}
 		if preview != nil {
 			b64, err := imageutil.EncodeBase64(preview, req.PreviewFormat)
@@ -100,6 +107,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
+		ev.GenerateDone(time.Since(start), 0, err)
 		g.Log.Warn("generation failed", "err", err)
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
@@ -112,6 +120,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		_ = sse.send("error", map[string]any{"type": "error", "message": "encode result: " + err.Error()})
 		return
 	}
+	ev.GenerateDone(elapsed, res.FirstStepMs, nil)
 	g.Log.Info("generation done", "ms", elapsed.Milliseconds(), "first_step_ms", res.FirstStepMs)
 	_ = sse.send("complete", map[string]any{
 		"type":               "complete",

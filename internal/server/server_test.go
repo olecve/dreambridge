@@ -23,7 +23,15 @@ import (
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func newGen(t *testing.T, e engine.Engine) *httptest.Server {
-	srv := httptest.NewServer((&Generation{Engine: e, Log: quiet}).Handler())
+	return newGenWith(t, &Generation{Engine: e, Log: quiet})
+}
+
+func newGenWith(t *testing.T, g *Generation) *httptest.Server {
+	return newServer(t, g.Handler())
+}
+
+func newServer(t *testing.T, h http.Handler) *httptest.Server {
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv
 }

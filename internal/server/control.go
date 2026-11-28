@@ -51,6 +51,8 @@ type Control struct {
 	Device    string
 	Version   string
 	Log       *slog.Logger
+	// Events, if set, receives requests and model selections.
+	Events Events
 
 	mu      sync.Mutex
 	serving string // model id, empty when idle
@@ -68,7 +70,7 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("POST /select", c.selectModel)
 	mux.HandleFunc("GET /status", c.status)
 	mux.HandleFunc("POST /stop", c.stop)
-	return withCORS(mux)
+	return withCORS(withRequestEvents(eventsOrNoop(c.Events), mux))
 }
 
 func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
@@ -133,6 +135,8 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	// The engine is already running, so "starting" is skipped: the backend is
 	// ready as soon as its health check passes.
 	err := c.Engine.Health(r.Context())
+
+	eventsOrNoop(c.Events).ModelSelected(body.ModelID, body.Width, body.Height, err)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
