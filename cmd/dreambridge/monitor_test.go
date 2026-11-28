@@ -32,7 +32,12 @@ func TestMonitorLogsReadings(t *testing.T) {
 	b := testBridge(t)
 	b.log = slog.New(slog.NewTextHandler(&buf, nil))
 	b.startMonitor(50*time.Millisecond, 100*time.Millisecond)
-	time.Sleep(350 * time.Millisecond)
+	// Readings can be slow (on Windows, LibreHardwareMonitor is asked over
+	// HTTP), so wait for two lines rather than a fixed time.
+	deadline := time.Now().Add(10 * time.Second)
+	for strings.Count(buf.String(), "msg=monitor") < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	b.Close()
 
 	out := buf.String()
