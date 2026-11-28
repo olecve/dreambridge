@@ -44,6 +44,10 @@ type Generation struct {
 	// else nil. Keep runs in its own goroutine.
 	Keep func(id string, img image.Image, pngData []byte, seed uint32)
 
+	// keepSlots limits the Keep calls that run at once. Each holds an image,
+	// so saves that fall behind (a slow or stalled disk) must not pile up.
+	keepSlots chan struct{}
+
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
 	slot     chan struct{}
@@ -85,7 +89,7 @@ func (g *Generation) Pause() (resume func()) {
 // acquire waits for the engine, or returns ctx's error when the client gives
 // up first, so an abandoned request leaves the queue at once.
 func (g *Generation) acquire(ctx context.Context) error {
-	g.slotOnce.Do(func() { g.slot = make(chan struct{}, 1) })
+	g.slotOnce.Do(g.initSlots)
 	select {
 	case g.slot <- struct{}{}:
 	case <-ctx.Done():
@@ -269,7 +273,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		if req.OutputFormat == imageutil.FormatPNG {
 			pngData = encoded
 		}
-		go g.Keep(id, res.Image, pngData, res.Seed)
+		g.keep(id, res.Image, pngData, res.Seed)
 	}
 	g.Log.Info("sending result", "id", id, "engine_ms", timing.Engine.Milliseconds())
 	sendStart := time.Now()
@@ -408,4 +412,29 @@ func (s *sseWriter) send(event string, data any) error {
 		return err
 	}
 	return s.rc.Flush()
+}
+
+// maxPendingKeeps is how many Keep calls may run at once.
+const maxPendingKeeps = 4
+
+// keep runs Keep in the background, unless maxPendingKeeps calls are still
+// running: then the copy is skipped with a warning, since waiting would
+// delay the client's result and queueing would hold every image in memory.
+func (g *Generation) keep(id string, img image.Image, pngData []byte, seed uint32) {
+	g.slotOnce.Do(g.initSlots)
+	select {
+	case g.keepSlots <- struct{}{}:
+	default:
+		g.Log.Warn("image copy skipped: earlier copies are still being saved", "id", id)
+		return
+	}
+	go func() {
+		defer func() { <-g.keepSlots }()
+		g.Keep(id, img, pngData, seed)
+	}()
+}
+
+func (g *Generation) initSlots() {
+	g.slot = make(chan struct{}, 1)
+	g.keepSlots = make(chan struct{}, maxPendingKeeps)
 }

@@ -201,3 +201,46 @@ func TestKeepGetsEveryFinishedImage(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepSkipsCopiesWhenSavesFallBehind(t *testing.T) {
+	block := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	var logs strings.Builder
+	var logMu sync.Mutex
+	g := &Generation{Engine: &engine.Fake{}, Log: slog.New(slog.NewTextHandler(lockedWriter{&logMu, &logs}, nil)),
+		Keep: func(string, image.Image, []byte, uint32) {
+			mu.Lock()
+			calls++
+			mu.Unlock()
+			<-block // a stalled disk
+		}}
+	srv := newGenWith(t, g)
+	for i := 0; i < maxPendingKeeps+2; i++ {
+		readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64}`).Body)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	n := calls
+	mu.Unlock()
+	close(block)
+	if n != maxPendingKeeps {
+		t.Fatalf("%d saves running, want at most %d", n, maxPendingKeeps)
+	}
+	logMu.Lock()
+	defer logMu.Unlock()
+	if strings.Count(logs.String(), "image copy skipped") != 2 {
+		t.Fatalf("logs:\n%s", logs.String())
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  *strings.Builder
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
