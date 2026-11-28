@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/olecve/dreambridge/internal/engine"
 )
@@ -213,5 +214,85 @@ func TestStatusDoesNotPairOldSelectionWithNewModel(t *testing.T) {
 
 	if st := <-got; st["serving_model_id"] != nil || st["state"] != "idle" {
 		t.Fatalf("status after a switch during the check = %+v, want idle with no selection", st)
+	}
+}
+
+// waitStatus polls /status until it reports state, or fails.
+func waitStatus(t *testing.T, url, state string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st := getJSON(t, url+"/status")
+		if st["state"] == state {
+			return st
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status never became %q: %+v", state, st)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestControlSwitchesToAnotherModel(t *testing.T) {
+	release := make(chan struct{})
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "a"}, Log: quiet,
+		Others: func() []Model { return []Model{{ID: "a"}, {ID: "b", Name: "B", Steps: 30}} },
+	}
+	c.SwitchTo = func(id string) error {
+		<-release // sd-server starting
+		c.SetModel(Model{ID: id, Name: "B"}, nil)
+		return nil
+	}
+	srv := newServer(t, c.Handler())
+
+	models := getJSON(t, srv.URL+"/models")["models"].([]any)
+	if len(models) != 2 || models[0].(map[string]any)["id"] != "a" || models[1].(map[string]any)["id"] != "b" {
+		t.Fatalf("catalog should list the model in use first, then the others once: %+v", models)
+	}
+	if resp := post(t, srv.URL+"/select", `{"model_id":"b","width":512,"height":768}`); resp.StatusCode != 200 {
+		t.Fatalf("select b: %d", resp.StatusCode)
+	}
+	st := getJSON(t, srv.URL+"/status")
+	if st["state"] != "starting" || st["serving_model_id"] != "b" || st["height"] != float64(768) {
+		t.Fatalf("while switching: %+v", st)
+	}
+	close(release)
+	st = waitStatus(t, srv.URL, "running")
+	if st["serving_model_id"] != "b" || st["width"] != float64(512) {
+		t.Fatalf("after the switch: %+v", st)
+	}
+	if resp := post(t, srv.URL+"/select", `{"model_id":"nope"}`); resp.StatusCode != 404 {
+		t.Fatalf("unknown model: %d", resp.StatusCode)
+	}
+}
+
+func TestControlReportsAFailedSwitch(t *testing.T) {
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "a"}, Log: quiet,
+		Others:   func() []Model { return []Model{{ID: "b"}} },
+		SwitchTo: func(string) error { return errors.New("sd-server not found") },
+	}
+	srv := newServer(t, c.Handler())
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	st := waitStatus(t, srv.URL, "error")
+	if st["error_model_id"] != "b" || st["message"] != "sd-server not found" {
+		t.Fatalf("failed switch: %+v", st)
+	}
+	// Selecting the model in use again clears the error.
+	post(t, srv.URL+"/select", `{"model_id":"a"}`)
+	if st := getJSON(t, srv.URL+"/status"); st["state"] != "running" || st["serving_model_id"] != "a" {
+		t.Fatalf("after selecting a: %+v", st)
+	}
+}
+
+func TestControlWithoutSwitchingListsOnlyTheModelInUse(t *testing.T) {
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "a"}, Log: quiet,
+		Others: func() []Model { return []Model{{ID: "b"}} }, // no SwitchTo
+	}
+	srv := newServer(t, c.Handler())
+	if models := getJSON(t, srv.URL+"/models")["models"].([]any); len(models) != 1 {
+		t.Fatalf("models = %+v", models)
+	}
+	if resp := post(t, srv.URL+"/select", `{"model_id":"b"}`); resp.StatusCode != 404 {
+		t.Fatalf("select b without SwitchTo: %d", resp.StatusCode)
 	}
 }

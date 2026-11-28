@@ -57,12 +57,23 @@ type Control struct {
 	Log       *slog.Logger
 	// Events, if set, receives requests and model selections.
 	Events Events
+	// Others lists the models a client can switch to besides Model, like
+	// the other installed models Local Dream lists. Nil turns switching off.
+	Others func() []Model
+	// SwitchTo starts the model with this id from Others. It can take
+	// seconds, so /select runs it in the background; it must end with
+	// SetModel on success.
+	SwitchTo func(id string) error
 
 	mu      sync.Mutex
 	serving string // selected model id, empty when idle
 	width   int
 	height  int
 	rev     uint64 // changes with every SetModel
+	// switching is the id SwitchTo is starting; switchErr is why the last
+	// switch to serving failed.
+	switching string
+	switchErr string
 }
 
 func (c *Control) Handler() http.Handler {
@@ -82,13 +93,30 @@ func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
 }
 
 // SetModel replaces the catalog's model, for example after the user picks
-// another one. Clients must select it again, so the status goes back to idle.
+// another one. Clients must select it again, so the status goes back to idle,
+// unless a client's /select is what started it.
 func (c *Control) SetModel(m Model, upscalers []Upscaler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Model, c.Upscalers = m, upscalers
-	c.serving, c.width, c.height = "", 0, 0
+	if c.switching != m.ID {
+		c.serving, c.width, c.height = "", 0, 0
+	}
+	c.switching, c.switchErr = "", ""
 	c.rev++
+}
+
+// other returns the model with this id from Others.
+func (c *Control) other(id string) (Model, bool) {
+	if c.Others == nil || c.SwitchTo == nil {
+		return Model{}, false
+	}
+	for _, m := range c.Others() {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return Model{}, false
 }
 
 func (c *Control) model() Model {
@@ -107,30 +135,45 @@ func (c *Control) models(w http.ResponseWriter, _ *http.Request) {
 	if upscalers == nil {
 		upscalers = []Upscaler{}
 	}
+	list := []any{catalogEntry(m)}
+	if c.Others != nil && c.SwitchTo != nil {
+		seen := map[string]bool{m.ID: true}
+		for _, o := range c.Others() {
+			if !seen[o.ID] {
+				seen[o.ID] = true
+				list = append(list, catalogEntry(o))
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"use_img2img": true,
-		"models": []any{map[string]any{
-			"id":              m.ID,
-			"name":            m.Name,
-			"description":     m.Description,
-			"run_on_cpu":      false,
-			"is_sdxl":         m.IsSDXL,
-			"is_anima":        false,
-			"dit_kind":        "",
-			"is_custom":       true,
-			"generation_size": m.GenerationSize,
-			"defaults": map[string]any{
-				"prompt":          m.Prompt,
-				"negative_prompt": m.NegativePrompt,
-				"steps":           m.Steps,
-				"cfg":             m.CFG,
-				"scheduler":       m.Scheduler,
-			},
-			// Empty: any size that is a multiple of 8 works.
-			"resolutions": []any{},
-		}},
-		"upscalers": upscalers,
+		"models":      list,
+		"upscalers":   upscalers,
 	})
+}
+
+// catalogEntry is one model in /models, in Local Dream's RemoteModelInfo.
+func catalogEntry(m Model) map[string]any {
+	return map[string]any{
+		"id":              m.ID,
+		"name":            m.Name,
+		"description":     m.Description,
+		"run_on_cpu":      false,
+		"is_sdxl":         m.IsSDXL,
+		"is_anima":        false,
+		"dit_kind":        "",
+		"is_custom":       true,
+		"generation_size": m.GenerationSize,
+		"defaults": map[string]any{
+			"prompt":          m.Prompt,
+			"negative_prompt": m.NegativePrompt,
+			"steps":           m.Steps,
+			"cfg":             m.CFG,
+			"scheduler":       m.Scheduler,
+		},
+		// Empty: any size that is a multiple of 8 works.
+		"resolutions": []any{},
+	}
 }
 
 func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
@@ -161,9 +204,15 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	ok := body.ModelID == want || body.ModelID == upscalerModelID
 	if ok {
 		c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
+		c.switching, c.switchErr = "", ""
 	}
 	c.mu.Unlock()
 	if !ok {
+		if _, found := c.other(body.ModelID); found {
+			c.switchModel(body.ModelID, body.Width, body.Height)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			return
+		}
 		c.Log.Warn("select rejected", "id", requestID(r), "reason", "unknown model", "model", body.ModelID, "serving", want)
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
 		return
@@ -177,6 +226,33 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	eventsOrNoop(c.Events).ModelSelected(body.ModelID, body.Width, body.Height, err)
 	c.Log.Info("model selected", "model", body.ModelID, "width", body.Width, "height", body.Height, "state", state)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// switchModel starts another model for a client, the way Local Dream starts
+// the selected model: /select answers at once and /status reports starting
+// until the model is ready, or the error.
+func (c *Control) switchModel(id string, width, height int) {
+	c.mu.Lock()
+	c.serving, c.width, c.height = id, width, height
+	c.switching, c.switchErr = id, ""
+	c.rev++
+	c.mu.Unlock()
+	c.Log.Info("switching models", "model", id, "width", width, "height", height)
+	eventsOrNoop(c.Events).ModelSelected(id, width, height, nil)
+	go func() {
+		err := c.SwitchTo(id)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.switching != id {
+			return // SetModel ran, or a newer selection replaced it
+		}
+		c.switching = ""
+		if err != nil {
+			c.switchErr = err.Error()
+			c.Log.Warn("model switch failed", "model", id, "err", err)
+		}
+		c.rev++
+	}()
 }
 
 // engineState maps the engine's health to Local Dream's backend states.
@@ -205,10 +281,16 @@ func (c *Control) status(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
 		rev := c.rev
 		serving, width, height = c.serving, c.width, c.height
+		switching, switchErr := c.switching, c.switchErr
 		c.mu.Unlock()
 
 		state, message, errorID = stateIdle, "", ""
-		if serving != "" {
+		switch {
+		case serving != "" && switching == serving:
+			state, message = stateStarting, "switching models"
+		case serving != "" && switchErr != "":
+			state, message, errorID = stateError, switchErr, serving
+		case serving != "":
 			state, message = c.engineState(r.Context(), serving)
 			if state == stateError {
 				errorID = serving
