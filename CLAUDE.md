@@ -20,8 +20,9 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 
 | Path | What |
 |---|---|
-| `cmd/dreambridge` | Flags, starting/stopping the `sd-server` child process, running both ports |
-| `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port |
+| `cmd/dreambridge` | Flags, finding/starting/stopping the `sd-server` child process, setup menu and dashboard wiring, running both ports |
+| `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
+| `internal/tui` | Setup menu and live dashboard, ANSI escape codes only; `render` is a pure function and is unit-tested |
 | `internal/engine` | `Engine` interface, `Fake`, `SDServer` |
 | `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
 | `scripts/` | Build helpers for stable-diffusion.cpp |
@@ -37,6 +38,10 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
   - `app/src/main/java/io/github/xororz/localdream/remote/RemoteProtocol.kt`, `RemoteHostServer.kt`: control port
 - **sd-server API:** the A1111-compatible routes in stable-diffusion.cpp `examples/server/routes_sdapi.cpp`.
   Check flags against `sd-server --help`.
+- **Network:** listen on all interfaces by default, like Local Dream's host mode (`-local-only` for 127.0.0.1).
+  Clients reach the generation port at the control host's IP, always on 8081 unless configured.
+- **TUI:** no terminal library. The dashboard owns stdout; logs go to the `State` log panel and a log file.
+  `-plain`, or output that is not a terminal, gives plain logs. Keep `render` free of I/O so it stays testable.
 - **Unsupported features return a clear 400**, never silently ignored (for example `ultrafix`, `reference_images`).
 - **Engines:** `Generate` calls `progress` only from its own goroutine. The server serializes generation with a mutex.
   A new engine implements `engine.Engine` and is added to the `-engine` switch in `cmd/dreambridge/main.go`.

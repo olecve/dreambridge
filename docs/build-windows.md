@@ -83,4 +83,5 @@ Then with a model (the [Models](../README.md#models) section of the README has d
 ```
 
 For SDXS, set the web UI to 1 step and CFG 1.
-If the web UI runs on another device, add `-listen-all` and allow `dreambridge.exe` when Windows Firewall asks.
+Other devices on the network can connect by default. Allow `dreambridge.exe` when Windows Firewall asks
+(see [Firewall](../README.md#firewall)). Running `.\dist\dreambridge.exe` with no flags opens the setup menu.

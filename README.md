@@ -19,7 +19,8 @@ web UI ──HTTP──▶ dreambridge ──HTTP──▶ sd-server ──▶ G
 ```
 
 **Contents:** [Quick test](#quick-test-no-model) · [macOS setup](#macos-setup) · [Windows setup](#windows-setup) ·
-[Connect your web UI](#connect-your-web-ui) · [Models](#models) · [API](#api) · [Flags](#flags) ·
+[Dashboard](#dashboard) · [Connect your web UI](#connect-your-web-ui) · [Firewall](#firewall) · [Models](#models) ·
+[API](#api) · [Flags](#flags) ·
 [Development](#development) · [Troubleshooting](#troubleshooting) · [Status](#status)
 
 ---
@@ -31,10 +32,11 @@ Needs Go 1.25 or newer.
 ```sh
 git clone https://github.com/olecve/dreambridge && cd dreambridge
 make build
-./dist/dreambridge -engine fake
+./dist/dreambridge            # setup menu: choose "f" for the fake engine
+./dist/dreambridge -engine fake   # or skip the menu
 ```
 
-In another terminal:
+The [dashboard](#dashboard) shows the addresses to connect to. In another terminal:
 
 ```sh
 curl -N -X POST localhost:8081/generate -d '{"prompt":"a knight","steps":4,"output_format":"png"}'
@@ -88,13 +90,17 @@ curl -L -o models/sdxs-512-q8.gguf \
 
 ```sh
 make build
-./dist/dreambridge -engine sdserver \
-  -sd-server-bin ./third_party/stable-diffusion.cpp/build/bin/sd-server \
-  -default-steps 1 -default-cfg 1 \
-  -- -m models/sdxs-512-q8.gguf
+./dist/dreambridge
 ```
 
-- Arguments after `--` go to `sd-server`. `dreambridge` adds `--listen-ip` and `--listen-port` itself.
+The setup menu finds `sd-server` in `third_party/` and the models in `models/`. Pick the model by its number.
+To skip the menu, name the model:
+
+```sh
+./dist/dreambridge -model models/sdxs-512-q8.gguf
+```
+
+- `dreambridge` starts `sd-server` itself. Arguments after `--` go to `sd-server`, for example `-- --vae-tiling`.
 - The ports open right away. `GET /health` returns 503 until the model is loaded, then 200.
 - `Ctrl+C` stops both `dreambridge` and `sd-server`.
 
@@ -122,6 +128,8 @@ make windows   # creates dist/windows-amd64/dreambridge.exe
 ```
 
 Copy `dreambridge.exe` to the PC, for example to `C:\dreambridge\`.
+The [release page](https://github.com/olecve/dreambridge/releases) also has a ready-made zip with
+`dreambridge.exe` and `sd-server.exe` together; with it, skip step 2.
 
 ### 2. Get `sd-server.exe`
 
@@ -147,14 +155,23 @@ curl.exe -L -o C:\dreambridge\models\sdxs-512-q8.gguf https://huggingface.co/con
 
 ### 4. Run
 
-In PowerShell:
+The folder now looks like this:
+
+```
+C:\dreambridge\
+  dreambridge.exe
+  sdcpp\sd-server.exe  (and its .dll files)
+  models\sdxs-512-q8.gguf
+```
+
+**Double-click `dreambridge.exe`.** The setup menu finds `sd-server.exe` and the models; type the model's number
+and press Enter. Windows Firewall may ask about network access: allow it on private networks (see [Firewall](#firewall)).
+
+Or start it from PowerShell with the model named, which skips the menu:
 
 ```powershell
 cd C:\dreambridge
-.\dreambridge.exe -engine sdserver `
-  -sd-server-bin C:\dreambridge\sdcpp\sd-server.exe `
-  -default-steps 1 -default-cfg 1 `
-  -- -m C:\dreambridge\models\sdxs-512-q8.gguf
+.\dreambridge.exe -model C:\dreambridge\models\sdxs-512-q8.gguf
 ```
 
 Check it in a second PowerShell window:
@@ -164,7 +181,42 @@ curl.exe -s http://localhost:8081/health
 curl.exe -N -X POST http://localhost:8081/generate -d '{\"prompt\":\"a red fox in snow\",\"steps\":1,\"cfg\":1}'
 ```
 
-If the web UI runs on another device, add `-listen-all` and allow `dreambridge.exe` when Windows Firewall asks.
+---
+
+## Dashboard
+
+When `dreambridge` runs in a terminal, it shows a live dashboard:
+
+```
+dreambridge v0.2.0                                       engine: sd-server ● ready
+──────────────────────────────────────────────────────────────────────────────
+Connect your web UI or the Local Dream app to:
+  192.168.1.20    control :8808   generation :8081
+  localhost       control :8808   generation :8081
+Model: sdxs-512-q8.gguf
+Client selected: sdxs-512-q8 512x512  at 10:31:36
+──────────────────────────────────────────────────────────────────────────────
+Now   512x512  ██████████░░░░░░░░░░ 10/20  2.1s
+      "a red fox in the snow"
+Last  512x512, 20 steps, 4.3s  (first step 310ms)
+Total 12 done, 0 failed
+──────────────────────────────────────────────────────────────────────────────
+Requests
+  10:31:40  192.168.1.31    POST /generate   200  4.3s
+Log
+  ...
+Ctrl+C to quit   full log: ~/Library/Caches/dreambridge/dreambridge.log
+```
+
+- **Engine status:** `● checking`, `● not ready` (for example, the model is still loading), `● ready` or `● generating`.
+- **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
+- **The full log**, including `sd-server`'s output, is written to a file: `~/Library/Caches/dreambridge/` on macOS,
+  `%LocalAppData%\dreambridge\` on Windows, `~/.cache/dreambridge/` on Linux.
+- **The setup menu** appears when you start `dreambridge` with no flags. It looks for `sd-server` in a `sdcpp` folder
+  next to `dreambridge` (or in `third_party/` of a source checkout), and for models in `models` folders next to
+  `dreambridge`, in the current folder and in your home folder. `f` picks the fake engine, `p` takes any model path.
+- Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
+  automatically when the output is not a terminal.
 
 ---
 
@@ -178,13 +230,27 @@ Point the web UI at the machine running `dreambridge`, the same way you point it
 | **8808** | Host-mode control: `/info`, `/models`, `/select`, `/status`, `/stop` | `-control-port` (`0` turns it off) |
 
 - **Same machine:** `http://localhost:8081`.
-- **Another device on the LAN:** start with `-listen-all`, then use `http://<computer IP>:8081`.
-  On macOS, find the IP with `ipconfig getifaddr en0`; on Windows, with `ipconfig`.
+- **Another device on the LAN** (a phone, another PC): use the computer's IP that the dashboard shows,
+  for example `http://192.168.1.20:8081`. In the Local Dream app, enter just the IP; it uses 8808 and 8081 itself.
 - **Host mode:** a client that calls `/select` sees `running` in `/status` as soon as `sd-server` has a model.
   The catalog in `/models` lists one model. Set what it shows with `-model-id`, `-model-name`, `-model-size`, `-sdxl`
   and the `-default-*` flags.
 
-There is no authentication, the same as Local Dream. Use `-listen-all` only on a network you trust.
+`dreambridge` listens on all network interfaces, like Local Dream's host mode. There is no authentication, the same
+as Local Dream, so run it only on a network you trust. Use `-local-only` to accept connections from this computer only.
+
+### Firewall
+
+Other devices can only connect when the computer's firewall lets them in. Both ports are TCP: 8081 and 8808.
+
+- **macOS:** when asked "Do you want the application dreambridge to accept incoming network connections?", click Allow.
+  If you missed it: System Settings → Network → Firewall → Options, add `dreambridge` and set it to allow.
+- **Windows:** when Windows Defender Firewall asks, allow access on **private** networks. If you missed it:
+  Windows Security → Firewall & network protection → Allow an app through firewall → add `dreambridge.exe`.
+  Make sure your Wi-Fi is set to a private network, not public.
+
+To check from the other device, open `http://<computer IP>:8808/info` in its browser. You should see
+`{"app":"localdream",...}`.
 
 ---
 
@@ -279,16 +345,19 @@ Run `dreambridge -h` for the full list.
 
 | Flag | Default | Meaning |
 |---|---|---|
+| (none) | | In a terminal: the setup menu, then the dashboard |
+| `-model` | – | Model file. Starts `sd-server` with it; sets `-engine sdserver` |
 | `-engine` | `fake` | `fake` or `sdserver` |
+| `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |
+| `-host` | all interfaces | Listen address |
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
-| `-host` | `127.0.0.1` | Listen address |
-| `-listen-all` | off | Listen on all interfaces (LAN access) |
+| `-plain` | off | Plain log lines instead of the dashboard |
 | `-sd-url` | `http://127.0.0.1:1234` | Where `sd-server` listens |
-| `-sd-server-bin` | – | Start this `sd-server`. Arguments after `--` go to it |
+| `-sd-server-bin` | found automatically | The `sd-server` to start. Arguments after `--` go to it |
 | `-fake-step-delay` | 100ms | Time per step for the `fake` engine |
-| `-model-id`, `-model-name`, `-model-size`, `-sdxl` | engine name, 512 | What `/models` shows |
-| `-default-steps`, `-default-cfg`, `-default-scheduler` | 20, 7, `dpm` | Defaults shown in `/models` |
+| `-model-id`, `-model-name`, `-model-size`, `-sdxl` | model file name, 512 | What `/models` shows. Names with `sdxl` set SDXL and 1024 |
+| `-default-steps`, `-default-cfg`, `-default-scheduler` | 20, 7, `dpm` | Defaults shown in `/models`. Names with `sdxs` default to 1 step, CFG 1 |
 | `-version` | | Print the version |
 
 ---
@@ -309,11 +378,13 @@ The code uses only the Go standard library.
 
 | Path | What |
 |---|---|
-| `cmd/dreambridge` | Flags, starting `sd-server`, running both ports |
-| `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port |
+| `cmd/dreambridge` | Flags, finding and starting `sd-server`, running both ports |
+| `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
+| `internal/tui` | Setup menu and dashboard, drawn with ANSI escape codes (no terminal library) |
 | `internal/engine` | The `Engine` interface, the `fake` engine and the `sdserver` engine |
 | `internal/imageutil` | Raw RGB, PNG and JPEG encoding, resizing |
 | `scripts/build-sdcpp-macos.sh` | Builds stable-diffusion.cpp with Metal |
+| `scripts/package.sh` | Builds the release zips (`make package`) |
 
 To add an engine (for example ComfyUI), implement `engine.Engine` and add it to the `-engine` switch in `cmd/dreambridge/main.go`.
 
@@ -323,11 +394,13 @@ To add an engine (for example ComfyUI), implement `engine.Engine` and add it to 
 
 | Problem | Fix |
 |---|---|
-| `/health` returns 503 "no models loaded" | Pass a model after `--`: `-- -m path/to/model`. Check the `sd-server` lines in the log for load errors |
+| `/health` returns 503 "no models loaded" | Start with a model: pick one in the setup menu, or pass `-model path/to/model`. Check the `sd-server` lines in the log for load errors |
 | `/health` returns 503 "not reachable" | `sd-server` is not running, or `-sd-url` points to the wrong port |
 | `sd-server exited` right after start | Run `sd-server` alone with the same arguments to see its error. On Windows, check that all `.dll` files are next to `sd-server.exe` |
 | Garbage image with SDXS | Use 1 step and CFG 1 |
-| Web UI on another device cannot connect | Start with `-listen-all`; allow the app in the firewall; use the computer's LAN IP |
+| Web UI or phone on another device cannot connect | Use the IP the dashboard shows, not `localhost`. Allow `dreambridge` in the [firewall](#firewall). Check that `-local-only` is not set. Both devices must be on the same network |
+| "address already in use" at start | Another `dreambridge`, or another program, uses port 8081 or 8808. Close it, or use `-port` / `-control-port` |
+| Setup menu says "sd-server: not found" | Put the stable-diffusion.cpp files in a `sdcpp` folder next to `dreambridge`, or pass `-sd-server-bin` |
 | Out of memory with SDXL | Use a quantized `.gguf` model, or add `sd-server` options from its docs (for example `--vae-tiling`) after `--` |
 | macOS: "cannot be opened because the developer cannot be verified" | Only for downloaded builds. Run `xattr -d com.apple.quarantine <file>` |
 
@@ -339,13 +412,15 @@ Tested:
 
 - Unit and HTTP tests for every package, with the race detector.
 - The `fake` engine end to end with `curl`, including the control port.
+- The setup menu and dashboard in a terminal on macOS, with the `fake` and `sdserver` engines.
 - The `sdserver` engine with the macOS Metal build of `sd-server` and no model: the health and error paths work.
 - The Windows `.exe` cross-compiles.
 
 Not tested yet:
 
 - Generating a real image through `sd-server`.
-- Running on Windows.
+- Running on Windows, including the dashboard in the Windows console.
+- A phone or another computer connecting over the LAN.
 - `sd-server` preview images in `progress` events (only tested against a mock).
 
 Not implemented: `ultrafix`, `reference_images` (FLUX.2 Klein / Qwen Image editing), `/upscale` with `sdserver`.
