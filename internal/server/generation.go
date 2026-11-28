@@ -276,6 +276,12 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		setOutcome(w, "failed: "+sendErr.Error())
 	}
 	ev.GenerateDone(timing, sendErr)
+	if sendErr != nil {
+		// The image is done but did not arrive: a failure, as the dashboard
+		// counts it.
+		g.Log.Warn("generation failed", "id", id, "err", sendErr, "engine_ms", timing.Engine.Milliseconds())
+		return
+	}
 	g.Log.Info("generation done", "id", id, "total_ms", timing.Total().Milliseconds(),
 		"queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds(), "progress_ms", timing.Progress.Milliseconds(),
 		"first_step_ms", res.FirstStepMs, "encode_ms", timing.Encode.Milliseconds(), "send_ms", timing.Send.Milliseconds())

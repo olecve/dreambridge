@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/jpeg"
 	"io"
@@ -520,3 +521,35 @@ func TestGenerationLogsMilestones(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// failCompleteWriter is a response that breaks when the result is sent, as
+// when the client hangs up at the last moment.
+type failCompleteWriter struct {
+	h    http.Header
+	code int
+}
+
+func (f *failCompleteWriter) Header() http.Header { return f.h }
+func (f *failCompleteWriter) WriteHeader(c int)   { f.code = c }
+func (f *failCompleteWriter) Flush()              {}
+func (f *failCompleteWriter) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "event: complete") {
+		return 0, errors.New("connection reset")
+	}
+	return len(p), nil
+}
+
+func TestUndeliveredResultIsLoggedAsFailed(t *testing.T) {
+	var logs strings.Builder
+	var mu sync.Mutex
+	lw := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return logs.Write(p) })
+	g := &Generation{Engine: &engine.Fake{}, Log: slog.New(slog.NewTextHandler(lw, nil))}
+	req := httptest.NewRequest("POST", "/generate", strings.NewReader(`{"prompt":"x","steps":2,"width":64,"height":64}`))
+	g.Handler().ServeHTTP(&failCompleteWriter{h: http.Header{}}, req)
+	mu.Lock()
+	defer mu.Unlock()
+	l := logs.String()
+	if !strings.Contains(l, `msg="generation failed"`) || !strings.Contains(l, "before the result was sent") || strings.Contains(l, `msg="generation done"`) {
+		t.Fatalf("log:\n%s", l)
+	}
+}
