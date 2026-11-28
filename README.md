@@ -282,7 +282,9 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
   `~/.cache/dreambridge/` on Linux. The last 10 runs are kept, so the log of a run that crashed is still there after a restart. Plain and
   `-test` mode write the same file. Lines are flushed to disk at once for warnings and errors and within a second
   otherwise, and generations log their progress at 25, 50 and 75 % and when the result is sent, so even after the
-  whole computer crashed, the log shows how far the last generation got.
+  whole computer crashed, the log shows how far the last generation got. A `monitor` line with CPU, memory,
+  sd-server, power and GPU readings is logged every 5 s during a generation and every 30 s otherwise: the last one
+  before a crash shows what the hardware was doing.
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
 

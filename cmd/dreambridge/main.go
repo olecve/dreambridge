@@ -203,6 +203,7 @@ func run(cfg config) int {
 		return 1
 	}
 	defer rt.Close()
+	rt.StartMonitor()
 
 	// The model to start with. With no flags, the picker chooses it.
 	var start *tui.Choice

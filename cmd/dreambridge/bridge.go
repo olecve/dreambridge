@@ -44,6 +44,10 @@ type bridge struct {
 	serveErr chan error
 	// childErr gets an error when the sd-server we started exits by itself.
 	childErr chan error
+	// stopMonitor ends the monitor loop at Close; monitorDone is closed
+	// when it has ended.
+	stopMonitor context.CancelFunc
+	monitorDone chan struct{}
 
 	// useMu serializes Use and Close. mu guards proc and cur and is only held
 	// briefly, so Status never waits for a process to stop.
@@ -78,6 +82,15 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		r.servers = append(r.servers, &http.Server{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.controlPort)), Handler: r.ctl.Handler()})
 	}
 	return r
+}
+
+// StartMonitor logs hardware readings regularly until Close.
+func (r *bridge) StartMonitor() { r.startMonitor(monitorBusyEvery, monitorIdleEvery) }
+
+func (r *bridge) startMonitor(busyEvery, idleEvery time.Duration) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r.stopMonitor, r.monitorDone = cancel, make(chan struct{})
+	go r.monitor(ctx, busyEvery, idleEvery)
 }
 
 // Listen opens both ports.
@@ -375,7 +388,13 @@ func (e *failureEvents) Request(r server.RequestInfo) {
 	}
 }
 
+func (e *failureEvents) GenerateStart(prompt string, width, height, steps int) {
+	generating.Add(1)
+	e.Events.GenerateStart(prompt, width, height, steps)
+}
+
 func (e *failureEvents) GenerateDone(t server.Timing, err error) {
+	generating.Add(-1)
 	e.Events.GenerateDone(t, err)
 	if err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "client disconnected") {
 		return // a client hanging up is not a failure
@@ -474,6 +493,11 @@ func (r *bridge) WaitReady(ctx context.Context, timeout time.Duration) error {
 
 // Close stops sd-server and the HTTP servers.
 func (r *bridge) Close() {
+	if r.stopMonitor != nil {
+		r.stopMonitor()
+		<-r.monitorDone
+		r.stopMonitor = nil
+	}
 	r.useMu.Lock()
 	defer r.useMu.Unlock()
 	r.mu.Lock()
