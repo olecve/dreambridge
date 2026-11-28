@@ -16,6 +16,42 @@ type ModelFile struct {
 
 var modelExts = map[string]bool{".gguf": true, ".safetensors": true, ".ckpt": true}
 
+// UpscalersDir is the folder inside a models folder that holds upscaler
+// (ESRGAN) models. They are not diffusion models, so the picker skips it.
+const UpscalersDir = "upscalers"
+
+var upscalerExts = map[string]bool{".pth": true, ".safetensors": true, ".gguf": true}
+
+// FindUpscalers lists the upscaler files in the "upscalers" folder of each
+// of dirs, sorted by name.
+func FindUpscalers(dirs []string) []ModelFile {
+	seen := map[string]bool{}
+	var out []ModelFile
+	for _, dir := range dirs {
+		up := filepath.Join(dir, UpscalersDir)
+		entries, err := os.ReadDir(up)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			info, err := e.Info()
+			if err != nil || e.IsDir() || !upscalerExts[strings.ToLower(filepath.Ext(e.Name()))] {
+				continue
+			}
+			abs, err := filepath.Abs(filepath.Join(up, e.Name()))
+			if err != nil || seen[abs] {
+				continue
+			}
+			seen[abs] = true
+			out = append(out, ModelFile{Path: abs, Size: info.Size()})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(filepath.Base(out[i].Path)) < strings.ToLower(filepath.Base(out[j].Path))
+	})
+	return out
+}
+
 // FindModels lists model files directly inside dirs and one level below,
 // sorted by name. Missing directories are skipped.
 func FindModels(dirs []string) []ModelFile {
@@ -36,6 +72,9 @@ func FindModels(dirs []string) []ModelFile {
 		}
 		for _, e := range entries {
 			path := filepath.Join(dir, e.Name())
+			if e.IsDir() && strings.EqualFold(e.Name(), UpscalersDir) {
+				continue // upscalers, see FindUpscalers
+			}
 			if e.IsDir() {
 				sub, err := os.ReadDir(path)
 				if err != nil {

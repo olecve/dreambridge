@@ -115,3 +115,19 @@ func TestCatalogEntriesAreComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestUpscalersAreListedApartFromModels(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "upscalers"), 0o755)
+	for _, f := range []string{"model.gguf", "upscalers/RealESRGAN_x4plus.pth", "upscalers/4x.safetensors", "upscalers/notes.txt"} {
+		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644)
+	}
+	models := FindModels([]string{dir})
+	if len(models) != 1 || filepath.Base(models[0].Path) != "model.gguf" {
+		t.Fatalf("models %+v: upscalers must not be offered as models", models)
+	}
+	ups := FindUpscalers([]string{dir, dir})
+	if len(ups) != 2 || filepath.Base(ups[0].Path) != "4x.safetensors" || filepath.Base(ups[1].Path) != "RealESRGAN_x4plus.pth" {
+		t.Fatalf("upscalers %+v", ups)
+	}
+}
