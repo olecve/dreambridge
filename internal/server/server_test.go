@@ -424,3 +424,33 @@ func TestGenerateReportsSettingsWarnings(t *testing.T) {
 		t.Fatalf("events:\n%s", rec.all())
 	}
 }
+
+func TestQueuedUpscaleRejectedAfterModelSwitch(t *testing.T) {
+	sw := &engine.Switch{}
+	sw.Set(&engine.Fake{}, nil)
+	g := &Generation{Engine: sw, Log: quiet}
+	srv := newGenWith(t, g)
+
+	resume := g.Pause() // a switch is in progress
+	result := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest("POST", srv.URL+"/upscale", bytes.NewReader(make([]byte, 4*4*3)))
+		req.Header.Set("X-Image-Width", "4")
+		req.Header.Set("X-Image-Height", "4")
+		req.Header.Set("X-Upscaler-Path", "x")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			result <- 0
+			return
+		}
+		resp.Body.Close()
+		result <- resp.StatusCode
+	}()
+	time.Sleep(150 * time.Millisecond) // the upscale is queued behind the switch
+	sw.Set(&engine.Fake{}, nil)
+	resume()
+
+	if code := <-result; code != http.StatusConflict {
+		t.Fatalf("queued upscale got %d, want 409", code)
+	}
+}

@@ -116,13 +116,17 @@ func (g *Generation) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
+	// Note the model before parsing: parsing depends on it (SDXL sizes) and
+	// can take a while (image decoding), so a switch during it must be seen.
+	rev := engine.RevisionOf(g.Engine)
+	fixed := g.FixedCanvas != nil && g.FixedCanvas()
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "request_error", "Read body: "+err.Error())
 		return
 	}
 	id := requestID(r)
-	req, err := parseGenerate(data, parseOptions{FixedCanvas: g.FixedCanvas != nil && g.FixedCanvas()})
+	req, err := parseGenerate(data, parseOptions{FixedCanvas: fixed})
 	if err != nil {
 		var je errJSON
 		msg := "Invalid Arg: " + err.Error()
@@ -151,7 +155,6 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
 
-	rev := engine.RevisionOf(g.Engine)
 	queued := time.Now()
 	if err := g.acquire(r.Context()); err != nil {
 		return // the client hung up while waiting
@@ -273,6 +276,7 @@ func (g *Generation) tokenize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
+	rev := engine.RevisionOf(g.Engine)
 	width, errW := strconv.Atoi(r.Header.Get("X-Image-Width"))
 	height, errH := strconv.Atoi(r.Header.Get("X-Image-Height"))
 	switch {
@@ -302,6 +306,12 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 
 	if err := g.acquire(r.Context()); err != nil {
 		return // the client hung up while waiting
+	}
+	if engine.RevisionOf(g.Engine) != rev {
+		g.release()
+		g.Log.Warn("upscale rejected", "id", requestID(r), "reason", errModelChanged)
+		writeError(w, http.StatusConflict, "request_error", errModelChanged.Error())
+		return
 	}
 	start := time.Now()
 	out, err := g.Engine.Upscale(r.Context(), img, r.Header.Get("X-Upscaler-Path"))
