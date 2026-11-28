@@ -296,3 +296,43 @@ func TestControlWithoutSwitchingListsOnlyTheModelInUse(t *testing.T) {
 		t.Fatalf("select b without SwitchTo: %d", resp.StatusCode)
 	}
 }
+
+func TestControlKeepsTheNewestOfOverlappingSwitches(t *testing.T) {
+	gates := map[string]chan struct{}{"b": make(chan struct{}), "c": make(chan struct{}), "a": make(chan struct{})}
+	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "a"}, Log: quiet,
+		Others: func() []Model { return []Model{{ID: "a"}, {ID: "b"}, {ID: "c"}} },
+	}
+	c.SwitchTo = func(id string) error {
+		<-gates[id]
+		c.SetModel(Model{ID: id}, nil)
+		return nil
+	}
+	srv := newServer(t, c.Handler())
+
+	// B, then C while B is starting: B finishing must not clear C.
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	post(t, srv.URL+"/select", `{"model_id":"c"}`)
+	close(gates["b"])
+	time.Sleep(50 * time.Millisecond)
+	if st := getJSON(t, srv.URL+"/status"); st["serving_model_id"] != "c" || st["state"] != "starting" {
+		t.Fatalf("after B finished: %+v", st)
+	}
+	close(gates["c"])
+	if st := waitStatus(t, srv.URL, "running"); st["serving_model_id"] != "c" {
+		t.Fatalf("after C finished: %+v", st)
+	}
+
+	// Back to the model in use while another is starting switches back.
+	gates["b"], gates["c"] = make(chan struct{}), make(chan struct{})
+	post(t, srv.URL+"/select", `{"model_id":"b"}`)
+	post(t, srv.URL+"/select", `{"model_id":"c"}`) // c is in use now
+	close(gates["b"])
+	time.Sleep(50 * time.Millisecond)
+	if st := getJSON(t, srv.URL+"/status"); st["serving_model_id"] != "c" || st["state"] != "starting" {
+		t.Fatalf("selecting the model in use during a switch: %+v", st)
+	}
+	close(gates["c"])
+	if st := waitStatus(t, srv.URL, "running"); st["serving_model_id"] != "c" {
+		t.Fatalf("after switching back: %+v", st)
+	}
+}

@@ -74,6 +74,9 @@ type Control struct {
 	// switch to serving failed.
 	switching string
 	switchErr string
+	// switchMu runs switches one at a time, so an older one cannot start
+	// its model after a newer one.
+	switchMu sync.Mutex
 }
 
 func (c *Control) Handler() http.Handler {
@@ -94,15 +97,19 @@ func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
 
 // SetModel replaces the catalog's model, for example after the user picks
 // another one. Clients must select it again, so the status goes back to idle,
-// unless a client's /select is what started it.
+// unless a client's /select is what started it. While a client's switch is
+// still pending, an earlier model finishing does not clear that selection.
 func (c *Control) SetModel(m Model, upscalers []Upscaler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Model, c.Upscalers = m, upscalers
-	if c.switching != m.ID {
+	switch c.switching {
+	case m.ID:
+		c.switching, c.switchErr = "", ""
+	case "":
 		c.serving, c.width, c.height = "", 0, 0
+		c.switchErr = ""
 	}
-	c.switching, c.switchErr = "", ""
 	c.rev++
 }
 
@@ -201,7 +208,9 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	// sd-server crashes later.
 	c.mu.Lock()
 	want := c.Model.ID
-	ok := body.ModelID == want || body.ModelID == upscalerModelID
+	// While another model is starting, the model in use is selected by
+	// switching back to it, after the pending one.
+	ok := (body.ModelID == want && c.switching == "") || body.ModelID == upscalerModelID
 	if ok {
 		c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
 		c.switching, c.switchErr = "", ""
@@ -240,6 +249,14 @@ func (c *Control) switchModel(id string, width, height int) {
 	c.Log.Info("switching models", "model", id, "width", width, "height", height)
 	eventsOrNoop(c.Events).ModelSelected(id, width, height, nil)
 	go func() {
+		c.switchMu.Lock()
+		defer c.switchMu.Unlock()
+		c.mu.Lock()
+		stale := c.switching != id
+		c.mu.Unlock()
+		if stale {
+			return // a newer selection replaced it before it started
+		}
 		err := c.SwitchTo(id)
 		c.mu.Lock()
 		defer c.mu.Unlock()
