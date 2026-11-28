@@ -219,7 +219,7 @@ func run(cfg config) int {
 
 	// The model to start with. With no flags, the picker chooses it.
 	var start *tui.Choice
-	if len(cfg.set) > 0 || len(cfg.sdArgs) > 0 || !useTUI {
+	if choosesModel(cfg) || !useTUI {
 		start = initialChoice(cfg)
 	}
 
@@ -570,4 +570,22 @@ func gpuMemory(sdArgs []string) func() (string, uint64) {
 		return nil
 	}
 	return sysstat.ModelMemory
+}
+
+// keepsPicker are flags that change no model setting, so the terminal UI
+// still opens the model picker with them.
+var keepsPicker = map[string]bool{"save-images": true}
+
+// choosesModel reports whether the flags or sd-server arguments say what to
+// start, so the model picker is skipped.
+func choosesModel(c config) bool {
+	if len(c.sdArgs) > 0 {
+		return true
+	}
+	for name := range c.set {
+		if !keepsPicker[name] {
+			return true
+		}
+	}
+	return false
 }
