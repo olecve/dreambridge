@@ -254,6 +254,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 
 | Key | Action |
 |---|---|
+| `w` | **LoRAs:** turn LoRAs on or off and set their weights (see [LoRAs](#loras)) |
 | `s` | **GPU mode** menu: normal, safe, integrated GPU, CPU only; choosing one restarts the model (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
 | `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
@@ -513,6 +514,25 @@ retro look, generate with a pixel art model and reduce the result to that machin
   known (a PC with only an integrated GPU, which also uses shared memory, or with two dedicated GPUs, where only
   sd-server knows which one it uses), in CPU only mode, or in integrated GPU mode. The diagnostics report shows the
   value as `gpu memory for models`.
+
+### LoRAs
+
+A LoRA is a small add-on file (usually 10–300 MB) that teaches a model a style, a character or a concept, for example
+pixel art, without replacing the model. It is applied on top of the model at a chosen weight.
+
+- **Where they go:** a `loras` folder inside a models folder, for example `models/loras/` (subfolders are fine). The
+  picker lists them in their own **LoRAs** group and offers some to download, starting with Pixel Art XL.
+- **Choosing them:** the Local Dream app has no LoRA setting, so press `w` (in the picker or on the dashboard). Space
+  turns a LoRA on (at weight 0.8) or off; ← and → change its weight in steps of 0.1. Active LoRAs apply to every
+  generation from the next one, and the dashboard shows them. They stay chosen while dreambridge runs, also across
+  model switches, but not after a restart.
+- **Matching the model:** a LoRA works only with its model family: SD 1.5 LoRAs with SD 1.5 models, SDXL LoRAs (like
+  Pixel Art XL) with SDXL models. A mismatch fails the generation or gives garbage.
+- **Trigger words:** many LoRAs need a word in the prompt, given on their download page (Pixel Art XL: `pixel art`).
+- **Weight:** 0.6–1.0 is usual. Lower is subtler; above 1 often overdoes it. Several LoRAs can be on at once, but
+  their effects add up, so lower each one.
+- **How it works:** `sd-server` ignores `<lora:…>` tags in the prompt, so dreambridge sends the chosen LoRAs in the
+  request and starts `sd-server` with `--lora-model-dir` over the LoRA folder (the first models folder that has one).
 
 ### Upscalers
 
