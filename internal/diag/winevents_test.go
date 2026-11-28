@@ -379,3 +379,27 @@ func TestDriverResetIsContext(t *testing.T) {
 		t.Fatalf("finding %+v", f)
 	}
 }
+
+func TestGameCrashAfterKilledRunCountsAsOutside(t *testing.T) {
+	at := func(d, h int) time.Time { return time.Date(2026, 11, d, h, 0, 0, 0, time.Local) }
+	// Killed on Monday the 23rd at 11:00; on Tuesday Windows went down at
+	// 18:00 during a game and came back at 18:05.
+	runs := []RunSummary{{Started: at(23, 10), End: at(23, 11), EndKnown: true}}
+	boot := at(24, 18).Add(5 * time.Minute)
+	events := []SystemEvent{
+		{Time: boot, Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": "0"}},
+		{Time: boot, Provider: providerEventLog, ID: 6008, Level: 2, Values: []string{"6:00:00 PM", "11/24/2026"}, Data: map[string]string{}},
+	}
+	if fs := fmt.Sprint(eventFindings(runs, events)); !strings.Contains(fs, "restarted unexpectedly once") {
+		t.Fatalf("not counted: %s", fs)
+	}
+	// Without the 6008 time, the boot after the killed run is not enough.
+	if fs := fmt.Sprint(eventFindings(runs, events[:1])); strings.Contains(fs, "restarted unexpectedly") {
+		t.Fatalf("counted without the shutdown time: %s", fs)
+	}
+	// A 6008 time inside the run: dreambridge may have crashed.
+	events[1].Values = []string{"11:02:00 AM", "11/23/2026"}
+	if fs := fmt.Sprint(eventFindings(runs, events)); strings.Contains(fs, "restarted unexpectedly") {
+		t.Fatalf("counted a crash during the run: %s", fs)
+	}
+}

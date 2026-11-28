@@ -411,7 +411,7 @@ func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
 	// ended abruptly, where the crash may have been dreambridge's.
 	outside := 0
 	for _, rs := range restarts(events) {
-		if rs.matched(matched) || !notRunningAt(runs, rs.Time) {
+		if rs.matched(matched) || !notRunningAt(runs, rs) {
 			continue
 		}
 		outside++
@@ -522,11 +522,32 @@ func restarts(events []SystemEvent) []restart {
 }
 
 // notRunningAt tells whether the logs show that dreambridge was not running
-// before the restart at boot: it is after the oldest kept log, and not
-// between a run that did not end cleanly and the next run. A run that ended
-// cleanly did not crash.
-func notRunningAt(runs []RunSummary, boot time.Time) bool {
-	if len(runs) == 0 || !boot.After(runs[len(runs)-1].Started) {
+// when the computer went down before the restart. A run that ended cleanly
+// did not crash, so only runs that did not end cleanly count.
+//
+// With 6008's shutdown time, the crash must be after the oldest kept log
+// and outside those runs (up to minutes after their last log line).
+// Without it, only the boot time is known: the boot must be after the
+// oldest kept log and not between such a run and the next one.
+func notRunningAt(runs []RunSummary, rs restart) bool {
+	if len(runs) == 0 {
+		return false
+	}
+	oldest := runs[len(runs)-1].Started
+	if crashes := rs.shutdownTimes(); len(crashes) > 0 {
+		for _, t := range crashes {
+			if !t.After(oldest) {
+				return false
+			}
+			for _, r := range runs {
+				if !r.Current && !r.Clean && !t.Before(r.Started) && !t.After(r.End.Add(10*time.Minute)) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if !rs.Time.After(oldest) {
 		return false // older than the kept logs
 	}
 	for i, r := range runs { // newest first
@@ -537,11 +558,28 @@ func notRunningAt(runs []RunSummary, boot time.Time) bool {
 		if i > 0 {
 			next = runs[i-1].Started
 		}
-		if !boot.Before(r.Started) && !boot.After(next) {
+		if !rs.Time.Before(r.Started) && !rs.Time.After(next) {
 			return false
 		}
 	}
 	return true
+}
+
+// shutdownTimes are the readings of the restart's 6008 shutdown time that
+// can be right: before the boot and at most 30 days earlier.
+func (rs restart) shutdownTimes() []time.Time {
+	var out []time.Time
+	for _, e := range rs.Events {
+		if e.Kind() != EventUnexpected {
+			continue
+		}
+		for _, t := range shutdownTimes(e) {
+			if !t.After(rs.Time) && rs.Time.Sub(t) <= 30*24*time.Hour {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }
 
 func times(n int) string {
