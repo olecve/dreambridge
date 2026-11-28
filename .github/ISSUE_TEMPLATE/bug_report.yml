@@ -1,0 +1,66 @@
+name: Something does not work
+description: Report a problem with dreambridge.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        dreambridge is a personal experiment: there is no support and no promise of an answer.
+        A report with the diagnostics file below is the most likely to be looked at.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include error messages.
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostics report
+      description: |
+        In the dashboard press `d`, or run `dreambridge -report` if it does not start. Attach the
+        `outputs/dreambridge-report-*.txt` file here (drag it into this box). Tokens and your home folder are
+        masked, but read it before posting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: test
+    attributes:
+      label: Test result
+      description: |
+        Output of `dreambridge -model <your model> -test` (or press `t` in the dashboard). Also try
+        `dreambridge -engine fake -test`: if that works, the problem is the model or sd-server, not the connection.
+      render: text
+
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      description: OS, CPU and GPU, and which package you use.
+      placeholder: Windows 11, Ryzen 7 6800HS, Radeon RX 6800S, dreambridge-v0.0.3-windows-x64-vulkan
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model and settings
+      placeholder: CyberRealistic_FINAL_FP16.safetensors, 512x768, 25 steps, CFG 5
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options:
+        - Local Dream app (connect to device)
+        - My own web UI
+        - curl or a script
+        - The dashboard test (t) only
+    validations:
+      required: true

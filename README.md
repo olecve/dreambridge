@@ -319,6 +319,9 @@ Your home folder is shown as `~`, and anything that looks like a token or key is
 - If dreambridge itself does not start, run `dreambridge -report`. It writes the system and `sd-server` parts and
   the log of the last run.
 
+The repository's issue form ("Something does not work") asks for this file, the `-test` result, the computer, the
+model and the client.
+
 ### Test that it works
 
 The test sends a real `/generate` request to dreambridge itself, the same way a client does, so it checks the HTTP
