@@ -38,21 +38,49 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-// fileServer serves body, honoring Range unless noRange is set.
+// fileOpts configures fileServerOpts. shift moves the start of every 206
+// response, to imitate a broken server.
+type fileOpts struct {
+	header  map[string]string
+	noRange bool
+	shift   int
+	etag    string
+}
+
+// fileServer serves body with an ETag, honoring Range and If-Range unless
+// noRange is set.
 func fileServer(t *testing.T, body string, header map[string]string, noRange bool) (*httptest.Server, *atomic.Int32) {
+	return fileServerOpts(t, body, fileOpts{header: header, noRange: noRange, etag: `"v1"`}, nil)
+}
+
+// fileServerOpts is fileServer with options; ranges, if set, collects the
+// Range header of every request.
+func fileServerOpts(t *testing.T, body string, o fileOpts, ranges *[]string) (*httptest.Server, *atomic.Int32) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		for k, v := range header {
+		for k, v := range o.header {
 			w.Header().Set(k, v)
 		}
+		if o.etag != "" {
+			w.Header().Set("ETag", o.etag)
+		}
+		rng := r.Header.Get("Range")
+		if ranges != nil {
+			*ranges = append(*ranges, rng)
+		}
+		if ir := r.Header.Get("If-Range"); ir != "" && ir != o.etag {
+			rng = "" // the file changed: send all of it
+		}
 		data := body
-		if rng := r.Header.Get("Range"); rng != "" && !noRange {
+		if rng != "" && !o.noRange {
 			start, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rng, "bytes="), "-"))
 			if start >= len(body) {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", len(body)))
 				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 				return
 			}
+			start += o.shift
 			data = body[start:]
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(body)-1, len(body)))
 			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
@@ -64,6 +92,16 @@ func fileServer(t *testing.T, body string, header map[string]string, noRange boo
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &hits
+}
+
+// partial writes a partial download and its record (when rawURL is set), as
+// an interrupted download leaves them.
+func partial(t *testing.T, dir, name, content, rawURL, etag string) {
+	t.Helper()
+	os.WriteFile(filepath.Join(dir, name+".part"), []byte(content), 0o644)
+	if rawURL != "" {
+		writeMeta(filepath.Join(dir, name), partMeta{URL: rawURL, ETag: etag})
+	}
 }
 
 func TestFetchNameFromURLAndProgress(t *testing.T) {
@@ -95,28 +133,124 @@ func TestFetchNameFromContentDisposition(t *testing.T) {
 }
 
 func TestFetchResumesPartialFile(t *testing.T) {
-	srv, _ := fileServer(t, "0123456789", nil, false)
+	var ranges []string
+	srv, _ := fileServerOpts(t, "0123456789", fileOpts{etag: `"v1"`}, &ranges)
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "m.gguf.part"), []byte("01234"), 0o644)
-	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: dir, FileName: "m.gguf"}, nil)
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != "0123456789" {
-		t.Fatalf("resumed content %q", b)
+	if b, _ := os.ReadFile(path); string(b) != "0123456789" || ranges[0] != "bytes=5-" {
+		t.Fatalf("resumed content %q, ranges %v", b, ranges)
+	}
+	if _, err := os.Stat(path + ".part.json"); !os.IsNotExist(err) {
+		t.Fatal("record left behind")
+	}
+}
+
+func TestFetchRestartsWhenFileChanged(t *testing.T) {
+	srv, _ := fileServerOpts(t, "ABCDEFGHIJ", fileOpts{etag: `"v2"`}, nil)
+	dir := t.TempDir()
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`) // started with an older file
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "ABCDEFGHIJ" {
+		t.Fatalf("content %q, want the new file, not a mix", b)
+	}
+}
+
+func TestFetchRestartsWithoutRecordOrFromAnotherLink(t *testing.T) {
+	for name, link := range map[string]string{"no record": "", "other link": "https://elsewhere/m.gguf"} {
+		var ranges []string
+		srv, _ := fileServerOpts(t, "0123456789", fileOpts{etag: `"v1"`}, &ranges)
+		dir := t.TempDir()
+		partial(t, dir, "m.gguf", "XXXXX", link, `"v1"`)
+		path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: dir, FileName: "m.gguf"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != "0123456789" || ranges[0] != "" {
+			t.Fatalf("%s: content %q, ranges %v; want a fresh download", name, b, ranges)
+		}
 	}
 }
 
 func TestFetchRestartsWhenServerIgnoresRange(t *testing.T) {
 	srv, _ := fileServer(t, "0123456789", nil, true)
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "m.gguf.part"), []byte("XXXXX"), 0o644)
-	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: dir, FileName: "m.gguf"}, nil)
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "XXXXX", link, `"v1"`)
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "0123456789" {
 		t.Fatalf("content %q, want a fresh download", b)
+	}
+}
+
+func TestFetchRejectsWrongResumeOffset(t *testing.T) {
+	srv, _ := fileServerOpts(t, "0123456789", fileOpts{etag: `"v1"`, shift: 2}, nil)
+	dir := t.TempDir()
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+	_, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "wrong place") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, f := range []string{"m.gguf", "m.gguf.part"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
+			t.Fatalf("%s exists after a resume at the wrong offset", f)
+		}
+	}
+}
+
+func TestFetchRangeNotSatisfiable(t *testing.T) {
+	srv, _ := fileServerOpts(t, "0123456789", fileOpts{etag: `"v1"`}, nil)
+	link := srv.URL + "/m.gguf"
+
+	// The partial file is already complete: finish it.
+	dir := t.TempDir()
+	partial(t, dir, "m.gguf", "0123456789", link, `"v1"`)
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "0123456789" {
+		t.Fatalf("content %q", b)
+	}
+
+	// The partial file is longer than the file: delete it, do not publish.
+	dir = t.TempDir()
+	partial(t, dir, "m.gguf", "0123456789EXTRA", link, `"v1"`)
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil); err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, f := range []string{"m.gguf", "m.gguf.part"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
+			t.Fatalf("%s exists after a mismatched 416", f)
+		}
+	}
+}
+
+func TestFetchPastedLinkResumes(t *testing.T) {
+	var ranges []string
+	srv, _ := fileServerOpts(t, "0123456789", fileOpts{etag: `"v1"`}, &ranges)
+	dir := t.TempDir()
+	link := srv.URL + "/models/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+	// No FileName: the name comes from the first response.
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "0123456789" || len(ranges) != 2 || ranges[1] != "bytes=5-" {
+		t.Fatalf("content %q, ranges %v; want a second, resuming request", b, ranges)
 	}
 }
 

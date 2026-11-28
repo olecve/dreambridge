@@ -5,6 +5,7 @@ package download
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -104,13 +105,14 @@ func TokensFromEnv() map[string]string {
 // It writes to "<name>.part" first and renames when complete, so an
 // interrupted download resumes on the next call. A file that already exists
 // is not downloaded again.
+//
+// Resuming is guarded: "<name>.part.json" records the link and the server's
+// validator (ETag or Last-Modified), the resumed request uses If-Range so a
+// changed file is sent whole, and a 206 must continue exactly at the end of
+// the partial file.
 func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) (string, error) {
 	if progress == nil {
 		progress = func(int64, int64) {}
-	}
-	client := d.Client
-	if client == nil {
-		client = http.DefaultClient
 	}
 	if err := os.MkdirAll(req.Dir, 0o755); err != nil {
 		return "", err
@@ -121,6 +123,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	name := req.FileName
 	var dest string
 	var have int64
+	var meta partMeta
 	if name != "" {
 		if err := checkName(name); err != nil {
 			return "", err
@@ -130,32 +133,10 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 			progress(st.Size(), st.Size())
 			return dest, nil
 		}
-		if st, err := os.Stat(dest + ".part"); err == nil {
-			have = st.Size()
-		}
+		have, meta = resumable(dest, req.URL)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
-	if err != nil {
-		return "", err
-	}
-	httpReq.Header.Set("User-Agent", "dreambridge")
-	if u, err := url.Parse(req.URL); err == nil {
-		host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
-		if host == "hf.co" {
-			host = "huggingface.co"
-		}
-		// Go drops this header when a redirect leaves the host, so CDN
-		// links signed by the site never see the token.
-		if tok := d.Tokens[host]; tok != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+tok)
-		}
-	}
-	if have > 0 {
-		httpReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-	}
-
-	resp, err := client.Do(httpReq)
+	resp, err := d.get(ctx, req.URL, have, meta)
 	if err != nil {
 		return "", err
 	}
@@ -166,13 +147,18 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "", fmt.Errorf("HTTP %d: this file needs a login; set HF_TOKEN (Hugging Face) or CIVITAI_TOKEN (Civitai) and try again", resp.StatusCode)
 	case http.StatusRequestedRangeNotSatisfiable:
-		// The .part file is already complete or larger than the file.
+		// The .part file may already be complete. Finish it only when its
+		// size is the server's total ("Content-Range: bytes */N").
 		if dest != "" {
-			if err := os.Rename(dest+".part", dest); err == nil {
-				return dest, nil
+			if total := rangeTotal(resp.Header.Get("Content-Range")); total > 0 && total == have {
+				if err := finish(dest); err == nil {
+					progress(have, have)
+					return dest, nil
+				}
 			}
+			discardPart(dest)
 		}
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("HTTP %d: the partial download did not match the file on the server and was deleted; start the download again", resp.StatusCode)
 	default:
 		return "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, resp.Request.URL.Host)
 	}
@@ -190,13 +176,26 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 			progress(st.Size(), st.Size())
 			return dest, nil
 		}
+		// The name is known only now. If a partial download of it exists,
+		// ask again with a range, so pasted links resume too.
+		if have, _ := resumable(dest, req.URL); have > 0 {
+			resp.Body.Close()
+			req.FileName = name
+			return d.Fetch(ctx, req, progress)
+		}
 	}
 
-	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	done := int64(0)
-	if resp.StatusCode == http.StatusPartialContent && have > 0 {
-		flags = os.O_WRONLY | os.O_APPEND
-		done = have
+	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	if resp.StatusCode == http.StatusPartialContent {
+		if have == 0 || rangeStart(resp.Header.Get("Content-Range")) != have {
+			discardPart(dest)
+			return "", fmt.Errorf("the server resumed at the wrong place; the partial download was deleted, start it again")
+		}
+		flags, done = os.O_WRONLY|os.O_APPEND, have
+	} else {
+		// A fresh download: remember where it came from, for resuming.
+		writeMeta(dest, partMeta{URL: req.URL, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
 	}
 	total := int64(-1)
 	if resp.ContentLength >= 0 {
@@ -221,10 +220,116 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	if total >= 0 && w.done != total {
 		return "", fmt.Errorf("download incomplete: got %d of %d bytes (run it again to resume)", w.done, total)
 	}
-	if err := os.Rename(dest+".part", dest); err != nil {
+	if err := finish(dest); err != nil {
 		return "", err
 	}
 	return dest, nil
+}
+
+// get sends the download request, with a guarded range when resuming.
+func (d *Downloader) get(ctx context.Context, rawURL string, have int64, meta partMeta) (*http.Response, error) {
+	client := d.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("User-Agent", "dreambridge")
+	if u, err := url.Parse(rawURL); err == nil {
+		host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+		if host == "hf.co" {
+			host = "huggingface.co"
+		}
+		// Go drops this header when a redirect leaves the host, so CDN
+		// links signed by the site never see the token.
+		if tok := d.Tokens[host]; tok != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	if have > 0 {
+		httpReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
+		// If the file changed, the server sends all of it (200) instead of a
+		// piece that does not fit the partial file.
+		if v := meta.validator(); v != "" {
+			httpReq.Header.Set("If-Range", v)
+		}
+	}
+	return client.Do(httpReq)
+}
+
+// partMeta is stored next to a partial download as "<name>.part.json".
+type partMeta struct {
+	URL          string `json:"url"`
+	ETag         string `json:"etag,omitempty"`
+	LastModified string `json:"last_modified,omitempty"`
+}
+
+// validator is the If-Range value. Weak ETags are not allowed there.
+func (m partMeta) validator() string {
+	if m.ETag != "" && !strings.HasPrefix(m.ETag, "W/") {
+		return m.ETag
+	}
+	return m.LastModified
+}
+
+// resumable returns the size of dest's partial download when it can be
+// resumed: it has a record, from the same link, with a validator. Otherwise
+// it returns 0, and the download starts over.
+func resumable(dest, rawURL string) (int64, partMeta) {
+	st, err := os.Stat(dest + ".part")
+	if err != nil || st.Size() == 0 {
+		return 0, partMeta{}
+	}
+	var m partMeta
+	data, err := os.ReadFile(dest + ".part.json")
+	if err != nil || json.Unmarshal(data, &m) != nil || m.URL != rawURL || m.validator() == "" {
+		return 0, partMeta{}
+	}
+	return st.Size(), m
+}
+
+func writeMeta(dest string, m partMeta) {
+	data, _ := json.Marshal(m)
+	_ = os.WriteFile(dest+".part.json", data, 0o644)
+}
+
+func discardPart(dest string) {
+	_ = os.Remove(dest + ".part")
+	_ = os.Remove(dest + ".part.json")
+}
+
+// finish turns the complete partial download into the final file.
+func finish(dest string) error {
+	if err := os.Rename(dest+".part", dest); err != nil {
+		return err
+	}
+	_ = os.Remove(dest + ".part.json")
+	return nil
+}
+
+// rangeStart parses "bytes START-END/TOTAL" and returns START, or -1.
+func rangeStart(cr string) int64 {
+	var start, end, total int64
+	if n, _ := fmt.Sscanf(cr, "bytes %d-%d/%d", &start, &end, &total); n >= 2 {
+		return start
+	}
+	return -1
+}
+
+// rangeTotal parses "bytes */TOTAL" or "bytes START-END/TOTAL" and returns
+// TOTAL, or -1.
+func rangeTotal(cr string) int64 {
+	i := strings.LastIndexByte(cr, '/')
+	if i < 0 {
+		return -1
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(cr[i+1:]), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // nameFromResponse takes the file name from Content-Disposition, or from
