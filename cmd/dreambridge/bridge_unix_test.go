@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,5 +162,23 @@ echo 'ggml_vulkan: 1 = AMD Radeon(TM) Graphics (AMD proprietary driver) | uma: 1
 	os.WriteFile(none, []byte("#!/bin/sh\necho 'MTL0\tApple M3'\n"), 0o755)
 	if _, err := integratedGPU(none); !errors.Is(err, errNoIntegratedGPU) {
 		t.Fatalf("no integrated GPU: %v", err)
+	}
+}
+
+func TestImageCopiesAreOwnerOnly(t *testing.T) {
+	b := testBridge(t)
+	b.keepImage("r1", image.NewRGBA(image.Rect(0, 0, 8, 8)), nil, 42)
+	files, _ := filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*.png"))
+	if len(files) != 1 {
+		t.Fatalf("files %v", files)
+	}
+	for _, p := range []string{files[0], filepath.Dir(files[0]), filepath.Join(b.outputsDir, "images")} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s is %v, want owner only", p, fi.Mode().Perm())
+		}
 	}
 }

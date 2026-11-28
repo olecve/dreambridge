@@ -670,7 +670,9 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 	}
 	now := time.Now()
 	dir := filepath.Join(r.imagesDir(), now.Format("2006-01-02"))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// Owner only: these are the clients' real images, saved without being
+	// asked, so other users of the computer must not browse them.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		r.log.Warn("cannot save the image", "id", id, "err", err)
 		return
 	}
@@ -691,7 +693,7 @@ func writeNew(stem, ext string, data []byte) (string, error) {
 		if n > 1 {
 			path = fmt.Sprintf("%s-%d%s", stem, n, ext)
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
