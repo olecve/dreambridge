@@ -203,3 +203,18 @@ func TestSDServerUpscaleRejectsAnUpscalerThatIsNot4x(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestSDServerUpscaleRejectsImagesOverSDServersLimit(t *testing.T) {
+	d := &dglMock{}
+	s := upscaleEngine(t, d, "a.pth")
+	_, err := s.Upscale(context.Background(), image.NewNRGBA(image.Rect(0, 0, 4096, 1025)), "a.pth")
+	if err == nil || !strings.Contains(err.Error(), "too large to upscale") {
+		t.Fatalf("err = %v", err)
+	}
+	if d.source != "" {
+		t.Fatal("a job was sent for an image sd-server would refuse")
+	}
+	if _, err := s.Upscale(context.Background(), image.NewNRGBA(image.Rect(0, 0, 64, 64)), "a.pth"); err != nil {
+		t.Fatalf("a small image: %v", err)
+	}
+}

@@ -523,8 +523,9 @@ small model; the client chooses which one each time, from the list dreambridge o
   load, for example RealESRGAN x2plus or the 4x-UltraSharpV2 models (Local Dream's realistic upscaler is
   UltraSharpV2 Lite, converted for the phone). The failure then says so.
 - **Only 4×:** like Local Dream, the result is 4× the input; the Local Dream app makes smaller sizes by shrinking it.
-  Upscaling an upscaled image again works while the input is at most 4096 pixels on a side, but it is slow, needs a
-  lot of memory, and mostly sharpens the first pass's artifacts.
+  `sd-server` makes at most 64 megapixels, so the input may have at most 4,194,304 pixels (for example 2048×2048 or
+  1024×4096). Upscaling an upscaled image again therefore works from 512×512 (to 2048, then 8192), not from 1024×1024;
+  it is slow, needs a lot of memory, and mostly sharpens the first pass's artifacts.
 - **How it works:** `sd-server` has no upscale endpoint, so dreambridge sends a small job to its DGL API (load the
   upscaler, upscale the image, return a PNG) and starts `sd-server` with `--model-dir` over the folders that hold the
   upscalers, since those jobs load models only from there. Upscalers are found when a model starts: after downloading

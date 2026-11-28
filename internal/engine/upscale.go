@@ -16,6 +16,11 @@ import (
 	"time"
 )
 
+// MaxUpscalePixels is the largest image sd-server upscales 4x: its upscale
+// makes at most 64 Mi pixels (and 16384 per side, which /upscale's 4096
+// side limit keeps).
+const MaxUpscalePixels = 64 * 1024 * 1024 / 16
+
 // CanUpscale reports whether upscaling is on (see UpscalerFile).
 func (s *SDServer) CanUpscale() bool { return s.UpscalerFile != nil }
 
@@ -29,6 +34,9 @@ func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath st
 	file, ok := s.UpscalerFile(upscalerPath)
 	if !ok {
 		return nil, fmt.Errorf("unknown upscaler %q", upscalerPath)
+	}
+	if b := img.Bounds(); int64(b.Dx())*int64(b.Dy()) > MaxUpscalePixels {
+		return nil, fmt.Errorf("image too large to upscale: %dx%d; sd-server makes at most 64 megapixels, so at 4x the image may have at most %d pixels (for example 2048x2048)", b.Dx(), b.Dy(), MaxUpscalePixels)
 	}
 	in, err := os.CreateTemp("", "dreambridge-upscale-*.png")
 	if err != nil {
