@@ -58,6 +58,7 @@ type config struct {
 	port        int
 	controlPort int
 	plain       bool
+	saveImages  bool // save a copy of every generated image
 	selfTest    bool
 	mode        tui.GPUMode // how much sd-server uses the GPU
 	igpuBackend string      // sd-server backend of the integrated GPU, for ModeIGPU
@@ -121,6 +122,7 @@ func parseFlags() config {
 	flag.IntVar(&c.port, "port", 8081, "generation port (/generate, /health, /tokenize, /upscale)")
 	flag.IntVar(&c.controlPort, "control-port", 8808, "host-mode control port (/info, /models, /select, /status, /stop); 0 disables it")
 	flag.BoolVar(&c.plain, "plain", false, "plain log output instead of the terminal UI")
+	flag.BoolVar(&c.saveImages, "save-images", true, "save a copy of every generated image in the outputs folder (outputs/images/<date>); -save-images=false turns it off")
 	flag.DurationVar(&c.fakeStepDelay, "fake-step-delay", 100*time.Millisecond, "fake engine: time per step")
 	flag.StringVar(&c.sdURL, "sd-url", "http://127.0.0.1:1234", "sdserver engine: sd-server address")
 	flag.StringVar(&c.sdServerBin, "sd-server-bin", "", "sdserver engine: sd-server binary to start (default: found next to dreambridge); arguments after -- are passed to it")

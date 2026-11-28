@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -244,5 +246,36 @@ func TestNoFitMarksWithACustomBackend(t *testing.T) {
 		if gpuMemory(args) != nil {
 			t.Errorf("%q: the marks should be off", args)
 		}
+	}
+}
+
+func TestGeneratedImagesAreSaved(t *testing.T) {
+	c := baseConfig()
+	c.host, c.localOnly = "127.0.0.1", true
+	c.port = freePort(t)
+	c.fakeStepDelay = time.Millisecond
+	c.saveImages = true
+	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
+	b.outputsDir = t.TempDir()
+	if err := b.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SelfTest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for deadline := time.Now().Add(5 * time.Second); len(files) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		files, _ = filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*-r*-seed*.png"))
+	}
+	if len(files) != 1 {
+		t.Fatalf("saved images: %v", files)
+	}
+	data, _ := os.ReadFile(files[0])
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("not a PNG: %v", err)
 	}
 }

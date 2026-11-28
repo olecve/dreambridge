@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -75,6 +78,9 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 	}
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
+	if base.saveImages {
+		r.gen.Keep = r.keepImage
+	}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
 		device, _ := os.Hostname()
@@ -290,6 +296,11 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if err := r.Health(ctx); err != nil {
 		health = err.Error()
 	}
+	saved := "off (-save-images=false)"
+	if r.gen.Keep != nil {
+		saved = r.imagesDir()
+	}
+	model = append(model, "saved images: "+saved)
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -633,4 +644,34 @@ func customBackend(sdArgs []string) bool {
 		}
 	}
 	return false
+}
+
+// imagesDir is where copies of generated images go.
+func (r *bridge) imagesDir() string { return filepath.Join(r.outputsDir, "images") }
+
+// keepImage saves a copy of a generated image, as a backup: a client may
+// lose the connection, or not show the result. The files go in one folder
+// per day, named by time, request ID and seed, so a log line finds its
+// image. Prompts are not saved, like they are not logged.
+func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint32) {
+	if pngData == nil {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			r.log.Warn("cannot save the image", "id", id, "err", err)
+			return
+		}
+		pngData = buf.Bytes()
+	}
+	now := time.Now()
+	dir := filepath.Join(r.imagesDir(), now.Format("2006-01-02"))
+	path := filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d.png", now.Format("150405"), id, seed))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.log.Warn("cannot save the image", "id", id, "err", err)
+		return
+	}
+	if err := os.WriteFile(path, pngData, 0o644); err != nil {
+		r.log.Warn("cannot save the image", "id", id, "err", err)
+		return
+	}
+	r.log.Info("image saved", "id", id, "path", path)
 }
