@@ -619,3 +619,11 @@ func TestSafeModeToggles(t *testing.T) {
 		t.Fatalf("fake engine: restarts %d safe %v", b.restarts, b.safe)
 	}
 }
+
+func TestNoticeIsShown(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Notice = "dreambridge did not shut down cleanly last time"
+	if text := screenText(send(newModel(opt), size)); !strings.Contains(text, "⚠ dreambridge did not shut down cleanly last time") {
+		t.Fatalf("picker:\n%s", text)
+	}
+}

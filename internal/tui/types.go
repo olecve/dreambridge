@@ -81,4 +81,7 @@ type Options struct {
 	// Stats reads CPU and memory use, of the system and of process pid
 	// (0 for none). Nil hides the stats line.
 	Stats func(pid int) (sysstat.Sample, error)
+	// Notice, if set, is shown in the picker and on the dashboard, for
+	// example that the previous run ended abruptly.
+	Notice string
 }

@@ -52,6 +52,9 @@ func (m model) viewPicker() string {
 		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render("Choose a model"),
 		"",
 	}
+	if m.opt.Notice != "" {
+		lines = append(lines, warnStyle.Render("⚠ "+m.opt.Notice), "")
+	}
 	if st := m.opt.Backend.Status(); st.SafeNext {
 		lines = append(lines, okStyle.Render("Safe mode: on")+dimStyle.Render("  (images decoded on the CPU, in tiles; gentler on the GPU; s: turn off)"), "")
 	} else {

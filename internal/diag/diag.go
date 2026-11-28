@@ -15,10 +15,11 @@ import (
 type Kind string
 
 const (
-	KindStart    Kind = "start"    // sd-server could not be started
-	KindCrash    Kind = "crash"    // sd-server exited by itself
-	KindGenerate Kind = "generate" // a generation failed
-	KindDownload Kind = "download" // a model download failed
+	KindStart    Kind = "start"            // sd-server could not be started
+	KindCrash    Kind = "crash"            // sd-server exited by itself
+	KindGenerate Kind = "generate"         // a generation failed
+	KindDownload Kind = "download"         // a model download failed
+	KindUnclean  Kind = "unclean shutdown" // the previous run ended abruptly
 )
 
 // Failure is one recorded failure.
@@ -143,6 +144,8 @@ var rules = []rule{
 		"A port is already in use, maybe by an sd-server or dreambridge that is still running. Close it, or restart the computer."},
 	{regexp.MustCompile(`(?i)signal: killed|exit status 137`),
 		"sd-server was killed, most likely because the computer ran out of memory. Try a smaller model or image size."},
+	{regexp.MustCompile(`(?i)did not shut down cleanly`),
+		"If the whole computer restarted, the GPU's peak load likely hit a driver, power or heat problem. Safe mode (s) avoids the biggest load spike. Also plug in the charger, update the graphics driver, and check Event Viewer (Windows Logs → System) for Kernel-Power 41 or a BugCheck."},
 	{regexp.MustCompile(`(?i)not ready|not reachable|no models loaded`),
 		"sd-server is not ready yet. Large models take a while to load; if this lasts minutes, look at sd-server's output below."},
 	{regexp.MustCompile(`(?i)needs a login|HTTP 401|HTTP 403`),

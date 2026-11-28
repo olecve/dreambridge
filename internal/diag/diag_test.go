@@ -23,6 +23,7 @@ func TestExplain(t *testing.T) {
 		{"something new", []string{"all good"}, ""},
 		{"sd-server exited: exit status 0xc00000fd", nil, ""}, // a stack overflow, not memory
 		{"sd-server exited: exit status -1073741801", nil, "ran out of memory"},
+		{"dreambridge did not shut down cleanly last time (started Nov 28 12:31, model m, safe mode off)", nil, "Safe mode"},
 	}
 	for _, c := range cases {
 		got := Explain(c.err, c.output)

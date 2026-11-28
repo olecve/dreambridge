@@ -152,7 +152,22 @@ func run(cfg config) int {
 		events = state
 	}
 	rt := newBridge(cfg, log, logOut, logPath, events)
+
+	// A run that ended abruptly (often the whole computer crashing under GPU
+	// load) turns on safe mode, unless -safe was given either way.
+	notice := ""
+	if prev, unclean := previousUncleanExit(); unclean {
+		notice = prev.describe()
+		if !cfg.set["safe"] {
+			cfg.safe = true
+			notice += ". Safe mode is on for this run (s turns it off)."
+		}
+		log.Warn("previous run ended abruptly", "started", prev.Started, "model", prev.Model, "safe_mode", prev.Safe, "safe_mode_now", cfg.safe)
+		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
+	}
 	rt.SetSafeMode(cfg.safe)
+	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Safe: cfg.safe})
+	defer removeMarker()
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 1
@@ -173,7 +188,8 @@ func run(cfg config) int {
 			SDServer: findSDServer(), ModelDirs: dirs,
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
 			Start: start, OpenFolder: openFolder,
-			Stats: (&sysstat.Sampler{}).Sample,
+			Stats:  (&sysstat.Sampler{}).Sample,
+			Notice: notice,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dreambridge:", err)
@@ -361,8 +377,15 @@ func withModel(c config, choice tui.Choice) config {
 // keepLogs is how many log files of earlier runs are kept.
 const keepLogs = 10
 
+// testLogDir replaces the log folder in tests, so they do not touch the
+// user's cache folder.
+var testLogDir string
+
 // logDir is where log files go: the user's cache folder.
 func logDir() string {
+	if testLogDir != "" {
+		return testLogDir
+	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		dir = os.TempDir()

@@ -185,6 +185,11 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.cur = c
 	r.choice = &choice
 	r.mu.Unlock()
+	// Keep the run marker current, so an abrupt end names the model.
+	if m, ok := readMarker(); ok && m.PID == os.Getpid() {
+		m.Model, m.Safe = c.model, c.safe
+		writeMarker(m)
+	}
 	r.log.Info("model in use", "engine", c.engine, "model", c.model, "safe_mode", c.safe)
 	return nil
 }

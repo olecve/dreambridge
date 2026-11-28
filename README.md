@@ -289,6 +289,10 @@ on the GPU.
 - Start with it on: `dreambridge -safe`. Your own sd-server arguments after `--` come after the safe mode ones, so
   they can override them.
 - The dashboard header shows `safe mode` while it is on.
+- **After a crash it turns on by itself.** dreambridge keeps a small marker file while it runs and removes it at a
+  clean exit. If the marker is still there at the next start, the previous run ended abruptly (the computer crashed
+  or restarted, the power went off, or dreambridge was killed). Then safe mode is on for the new run, unless `-safe`
+  was given either way, and the picker, the dashboard and the failure list (`f`) say so, with the model that was in use.
 
 dreambridge cannot limit the GPU's power itself; if the computer still crashes, plug in the charger, update the GPU
 driver, and check Event Viewer (Windows Logs → System) for "Kernel-Power 41" or a "BugCheck" naming a driver.
