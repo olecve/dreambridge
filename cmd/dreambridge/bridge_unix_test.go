@@ -349,8 +349,7 @@ func TestUpscalersAreOfferedWithTheirFolder(t *testing.T) {
 		Models    []struct{ ID string }       `json:"models"`
 	}
 	json.NewDecoder(resp.Body).Decode(&cat)
-	_ = up
-	if len(cat.Upscalers) != 1 || cat.Upscalers[0].ID != "RealESRGAN_x4plus" || cat.Upscalers[0].Path != "upscalers/RealESRGAN_x4plus" {
+	if len(cat.Upscalers) != 1 || cat.Upscalers[0].ID != "RealESRGAN_x4plus" || cat.Upscalers[0].Path != upscalerToken(up) {
 		t.Fatalf("upscalers %+v", cat.Upscalers)
 	}
 	for _, m := range cat.Models {

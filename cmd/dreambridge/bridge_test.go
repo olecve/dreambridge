@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -365,13 +366,17 @@ func TestUpscalerIDsAreUnique(t *testing.T) {
 	}
 }
 
-func TestUpscalerTokensAreASCII(t *testing.T) {
-	got := dedupeNames(asciiTokens([]string{"Ultra Schärfe", "Ultra_Sch_rfe", "4x.v2"}))
-	want := []string{"Ultra_Sch_rfe", "Ultra_Sch_rfe-2", "4x.v2"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("tokens %v, want %v", got, want)
-		}
+func TestUpscalerTokensAreASCIIAndFollowTheFile(t *testing.T) {
+	a := upscalerToken("/Users/Jürgen/models/upscalers/Ultra Schärfe.pth")
+	b := upscalerToken("/Users/Jürgen/models/upscalers/Ultra Schärfe.safetensors")
+	if !regexp.MustCompile(`^upscalers/Ultra_Sch_rfe-[0-9a-f]{8}$`).MatchString(a) {
+		t.Fatalf("token %q", a)
+	}
+	if a == b {
+		t.Fatal("two files share a token")
+	}
+	if upscalerToken("/Users/Jürgen/models/upscalers/Ultra Schärfe.pth") != a {
+		t.Fatal("the same file must keep its token")
 	}
 }
 

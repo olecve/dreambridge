@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -229,9 +230,8 @@ func (r *bridge) Use(choice tui.Choice) error {
 				// file, whose folders may have other letters.
 				files := map[string]string{} // token: file
 				ids := uniqueNames(c.upscalers)
-				tokens := dedupeNames(asciiTokens(ids))
 				for i, p := range c.upscalers {
-					token := "upscalers/" + tokens[i]
+					token := upscalerToken(p)
 					files[token] = p
 					upscalers = append(upscalers, server.Upscaler{ID: ids[i], Path: token})
 				}
@@ -917,18 +917,18 @@ func dedupeNames(names []string) []string {
 	return out
 }
 
-// asciiTokens turns names into ASCII: letters, digits, '.', '-' and '_'
-// stay, anything else becomes '_'. dedupeNames then separates names that
-// became equal.
-func asciiTokens(names []string) []string {
-	out := make([]string, len(names))
-	for i, n := range names {
-		out[i] = strings.Map(func(r rune) rune {
-			if r < 128 && (r == '.' || r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-				return r
-			}
-			return '_'
-		}, n)
-	}
-	return out
+// upscalerToken names an upscaler file in ASCII for the X-Upscaler-Path
+// header: its name with other characters as '_', and a hash of its full
+// path. The same file always gets the same token, so a client holding an
+// older list cannot reach a different file that took over a name.
+func upscalerToken(file string) string {
+	stem := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	ascii := strings.Map(func(r rune) rune {
+		if r < 128 && (r == '.' || r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return r
+		}
+		return '_'
+	}, stem)
+	sum := sha256.Sum256([]byte(file))
+	return fmt.Sprintf("upscalers/%s-%x", ascii, sum[:4])
 }
