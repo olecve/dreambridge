@@ -1,0 +1,31 @@
+package sysstat
+
+// GPU is one graphics adapter's readings. Unknown values are -1 (or 0 for
+// memory), since not every system reports everything.
+type GPU struct {
+	Name     string
+	Busy     float64 // load, 0–100 %, or -1
+	MemUsed  uint64  // dedicated memory in use, bytes
+	MemTotal uint64  // dedicated memory, bytes; 0 if unknown or shared
+	TempC    float64 // temperature in °C, or -1
+	PowerW   float64 // power draw in watts, or -1
+}
+
+// Known reports whether the adapter has any reading worth showing.
+func (g GPU) Known() bool {
+	return g.Busy >= 0 || g.MemUsed > 0 || g.TempC >= 0 || g.PowerW >= 0
+}
+
+// GPUSampler reads GPU load and memory. It keeps state between calls (on
+// Windows, an open performance counter query), so create one and reuse it.
+// It must not be used from several goroutines at once.
+type GPUSampler struct {
+	state gpuState
+}
+
+// Read returns the current readings of every adapter it can see, or nil
+// when the system offers none.
+func (s *GPUSampler) Read() []GPU { return s.state.read() }
+
+// newGPU returns a GPU with every value unknown.
+func newGPU(name string) GPU { return GPU{Name: name, Busy: -1, TempC: -1, PowerW: -1} }
