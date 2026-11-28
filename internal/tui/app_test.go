@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olecve/dreambridge/internal/selftest"
+	"github.com/olecve/dreambridge/internal/sysstat"
 )
 
 // fakeBackend records what the UI asks for.
@@ -347,5 +348,36 @@ func TestNoSDServerOnlyFakeRuns(t *testing.T) {
 	m = send(m, key("enter"))
 	if m.screen != screenPicker || !strings.Contains(m.note, "sd-server was not found") {
 		t.Fatalf("local model should not start: screen %v note %q", m.screen, m.note)
+	}
+}
+
+func TestDashboardStatsLine(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, startedMsg{})
+	if strings.Contains(screenText(m), "Memory") {
+		t.Fatal("stats shown before the first reading")
+	}
+	m = send(m, statsMsg{sample: sysstat.Sample{
+		CPU: 91, MemUsed: 6 << 30, MemTotal: 16 << 30,
+		ProcOK: true, ProcCPU: 180, ProcRSS: 2 << 30,
+	}})
+	text := screenText(m)
+	for _, want := range []string{"CPU", "91%", "Memory", "6.0 GB / 16.0 GB", "sd-server 2.0 GB · 180% CPU"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q:\n%s", want, text)
+		}
+	}
+	m = send(m, statsMsg{err: errors.New("not supported")})
+	if !strings.Contains(screenText(m), "6.0 GB / 16.0 GB") {
+		t.Fatal("a failed reading should keep the last good one")
+	}
+}
+
+func TestGaugeColors(t *testing.T) {
+	if gauge(10, 10) != okStyle.Render(bar(10, 100, 10)) ||
+		gauge(70, 10) != warnStyle.Render(bar(70, 100, 10)) ||
+		gauge(95, 10) != errStyle.Render(bar(95, 100, 10)) {
+		t.Fatal("gauge colors do not follow the thresholds")
 	}
 }

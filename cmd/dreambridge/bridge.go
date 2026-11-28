@@ -167,6 +167,10 @@ func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
 func (r *bridge) Status() tui.Status {
 	r.mu.Lock()
 	c := r.cur
+	pid := 0
+	if r.proc != nil && r.proc.cmd.Process != nil {
+		pid = r.proc.cmd.Process.Pid
+	}
 	r.mu.Unlock()
 	model := c.modelName
 	if c.model != "" {
@@ -176,7 +180,7 @@ func (r *bridge) Status() tui.Status {
 		Engine: r.sw.Name(), Model: model,
 		ControlPort: r.base.controlPort, GenPort: r.base.port,
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
-		LogPath: r.logPath, OutputsDir: r.outputsDir,
+		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 	}
 }
 

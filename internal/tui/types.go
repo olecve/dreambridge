@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/olecve/dreambridge/internal/selftest"
+	"github.com/olecve/dreambridge/internal/sysstat"
 )
 
 // Choice is the model to run.
@@ -23,6 +24,8 @@ type Status struct {
 	Addrs       []string // LAN addresses, see LANAddrs
 	LogPath     string
 	OutputsDir  string
+	// PID is the sd-server process started by dreambridge, or 0.
+	PID int
 }
 
 // Backend is what the terminal UI controls.
@@ -55,4 +58,7 @@ type Options struct {
 	Start *Choice
 	// OpenFolder shows a folder in the system's file manager.
 	OpenFolder func(path string) error
+	// Stats reads CPU and memory use, of the system and of process pid
+	// (0 for none). Nil hides the stats line.
+	Stats func(pid int) (sysstat.Sample, error)
 }

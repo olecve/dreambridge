@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olecve/dreambridge/internal/selftest"
+	"github.com/olecve/dreambridge/internal/sysstat"
 )
 
 // Run shows the terminal UI until the user quits.
@@ -86,6 +87,8 @@ type model struct {
 	logFull     bool
 	logScroll   int // lines scrolled up from the bottom
 	confirmQuit bool
+	stats       *sysstat.Sample // latest reading, nil before the first
+	statsErr    string
 }
 
 // Messages.
@@ -103,6 +106,10 @@ type (
 		path string
 		err  error
 	}
+	statsMsg struct {
+		sample sysstat.Sample
+		err    error
+	}
 )
 
 func newModel(opt Options) model {
@@ -115,7 +122,7 @@ func newModel(opt Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{tick(), healthTick()}
+	cmds := []tea.Cmd{tick(), healthTick(), m.readStats(0)}
 	if m.opt.Start != nil {
 		cmds = append(cmds, m.use(*m.opt.Start))
 	}
@@ -135,6 +142,21 @@ func (m model) checkHealth() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return healthMsg{m.opt.Backend.Health(ctx)}
+	}
+}
+
+// readStats samples CPU and memory after delay. The next reading is only
+// scheduled when this one is back, so the sampler is never used twice at once.
+func (m model) readStats(delay time.Duration) tea.Cmd {
+	if m.opt.Stats == nil {
+		return nil
+	}
+	stats := m.opt.Stats
+	backend := m.opt.Backend
+	return func() tea.Msg {
+		time.Sleep(delay)
+		s, err := stats(backend.Status().PID)
+		return statsMsg{s, err}
 	}
 }
 
@@ -159,6 +181,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case healthMsg:
 		m.opt.State.SetHealth(msg.err)
 		return m, nil
+	case statsMsg:
+		if msg.err != nil {
+			m.statsErr = msg.err.Error()
+		} else {
+			m.stats, m.statsErr = &msg.sample, ""
+		}
+		return m, m.readStats(2 * time.Second)
 	case startedMsg:
 		m.starting = false
 		m.startErr = ""

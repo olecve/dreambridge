@@ -176,6 +176,9 @@ func (m model) viewRun() string {
 		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
 	var lines []string
 	lines = append(lines, header)
+	if l := m.statsLine(st); l != "" {
+		lines = append(lines, l)
+	}
 	if m.startErr != "" {
 		lines = append(lines, errStyle.Render("Failed to start: "+m.startErr))
 	} else if s.healthKnown && s.healthErr != nil && !m.starting {
@@ -233,6 +236,43 @@ func (m model) viewRun() string {
 	}
 	return m.frame(lines, footer...)
 }
+
+// statsLine shows CPU and memory of the system and of sd-server.
+func (m model) statsLine(st Status) string {
+	if m.stats == nil {
+		if m.statsErr != "" {
+			return dimStyle.Render("CPU and memory: " + m.statsErr)
+		}
+		return ""
+	}
+	s := m.stats
+	memPct := 0.0
+	if s.MemTotal > 0 {
+		memPct = float64(s.MemUsed) / float64(s.MemTotal) * 100
+	}
+	line := boldStyle.Render("CPU ") + gauge(s.CPU, 10) + fmt.Sprintf(" %3.0f%%", s.CPU) +
+		boldStyle.Render("   Memory ") + gauge(memPct, 10) + fmt.Sprintf(" %s / %s", gb(s.MemUsed), gb(s.MemTotal))
+	if s.ProcOK {
+		line += boldStyle.Render("   sd-server ") + fmt.Sprintf("%s · %.0f%% CPU", gb(s.ProcRSS), s.ProcCPU)
+	} else if st.PID == 0 && st.Engine == "sd-server" {
+		line += dimStyle.Render("   sd-server: external, not measured")
+	}
+	return line
+}
+
+// gauge is a bar colored by how full it is.
+func gauge(pct float64, width int) string {
+	style := okStyle
+	switch {
+	case pct >= 85:
+		style = errStyle
+	case pct >= 60:
+		style = warnStyle
+	}
+	return style.Render(bar(int(pct), 100, width))
+}
+
+func gb(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
 
 func (m model) engineBadge(s snapshot) string {
 	switch {

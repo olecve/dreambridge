@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/sysstat"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -160,6 +161,7 @@ func run(cfg config) int {
 			SDServer: findSDServer(), ModelDirs: dirs,
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
 			Start: start, OpenFolder: openFolder,
+			Stats: (&sysstat.Sampler{}).Sample,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dreambridge:", err)
