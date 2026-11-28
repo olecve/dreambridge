@@ -91,7 +91,7 @@ func upscaleEngine(t *testing.T, d *dglMock, allowed string) *SDServer {
 	srv := httptest.NewServer(d.handler(t))
 	t.Cleanup(srv.Close)
 	return &SDServer{BaseURL: srv.URL, PollInterval: time.Millisecond,
-		UpscalerAllowed: func(p string) bool { return p == allowed }}
+		UpscalerFile: func(p string) (string, bool) { return p, p == allowed }}
 }
 
 func TestSDServerUpscalesThroughADGLJob(t *testing.T) {
@@ -130,7 +130,7 @@ func TestSDServerUpscaleChecksTheUpscaler(t *testing.T) {
 		t.Fatalf("without upscalers: %v", err)
 	}
 	if CanUpscale(&SDServer{}) {
-		t.Fatal("upscaling should be off without UpscalerAllowed")
+		t.Fatal("upscaling should be off without UpscalerFile")
 	}
 }
 
@@ -168,6 +168,24 @@ func TestSDServerUpscalerUsesTheModesBackend(t *testing.T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !strings.Contains(d.source, `load_upscaler("a.pth", backend = "cpu")`) {
+		t.Fatalf("script:\n%s", d.source)
+	}
+}
+
+func TestSDServerUpscaleResolvesTheClientsToken(t *testing.T) {
+	d := &dglMock{}
+	srv := httptest.NewServer(d.handler(t))
+	t.Cleanup(srv.Close)
+	file := "/Users/Jürgen/models/upscalers/x4.pth"
+	s := &SDServer{BaseURL: srv.URL, PollInterval: time.Millisecond,
+		UpscalerFile: func(p string) (string, bool) { return file, p == "upscalers/x4" }}
+	if _, err := s.Upscale(context.Background(), image.NewNRGBA(image.Rect(0, 0, 2, 2)), "upscalers/x4"); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	quoted, _ := json.Marshal(file)
+	if !strings.Contains(d.source, "load_upscaler("+string(quoted)) {
 		t.Fatalf("script:\n%s", d.source)
 	}
 }

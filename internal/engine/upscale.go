@@ -16,17 +16,18 @@ import (
 	"time"
 )
 
-// CanUpscale reports whether upscaling is on (see UpscalerAllowed).
-func (s *SDServer) CanUpscale() bool { return s.UpscalerAllowed != nil }
+// CanUpscale reports whether upscaling is on (see UpscalerFile).
+func (s *SDServer) CanUpscale() bool { return s.UpscalerFile != nil }
 
 // Upscale runs an ESRGAN model on img. sd-server has no upscale endpoint
 // of its own, but its DGL job API can load an upscaler and run it on an
 // image file, so the image goes through a temporary PNG.
 func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath string) (image.Image, error) {
-	if s.UpscalerAllowed == nil {
+	if s.UpscalerFile == nil {
 		return nil, ErrNotSupported
 	}
-	if !s.UpscalerAllowed(upscalerPath) {
+	file, ok := s.UpscalerFile(upscalerPath)
+	if !ok {
 		return nil, fmt.Errorf("unknown upscaler %q", upscalerPath)
 	}
 	in, err := os.CreateTemp("", "dreambridge-upscale-*.png")
@@ -42,7 +43,7 @@ func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath st
 		return nil, fmt.Errorf("write the image for sd-server: %w", err)
 	}
 
-	job, err := s.startDGLJob(ctx, upscaleScript(upscalerPath, in.Name(), s.UpscalerBackend))
+	job, err := s.startDGLJob(ctx, upscaleScript(file, in.Name(), s.UpscalerBackend))
 	if err != nil {
 		return nil, err
 	}

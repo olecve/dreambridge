@@ -31,10 +31,10 @@ type SDServer struct {
 	Client *http.Client
 	// PollInterval is how often /sdapi/v1/progress is polled.
 	PollInterval time.Duration
-	// UpscalerAllowed, if set, turns upscaling on: it reports whether a
-	// client's X-Upscaler-Path is one of the upscaler files offered.
-	// sd-server must have been started with --model-dir over those files.
-	UpscalerAllowed func(path string) bool
+	// UpscalerFile, if set, turns upscaling on: it maps a client's
+	// X-Upscaler-Path to one of the upscaler files offered, or reports
+	// false. sd-server must have been started with --model-dir over them.
+	UpscalerFile func(path string) (file string, ok bool)
 	// UpscalerBackend is the backend the upscaler runs on, like "cpu" in CPU
 	// only mode or "vulkan1" for the integrated GPU; "" is sd-server's
 	// default. DGL jobs choose their own backend, not sd-server's --backend.

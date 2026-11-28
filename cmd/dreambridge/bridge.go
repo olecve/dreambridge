@@ -224,13 +224,21 @@ func (r *bridge) Use(choice tui.Choice) error {
 				c.upscalers = append(c.upscalers, f.Path)
 			}
 			if len(c.upscalers) > 0 {
-				offered := map[string]bool{}
+				// Clients send path back in an HTTP header, which the Local
+				// Dream app allows only in ASCII; a token stands in for the
+				// file, whose folders may have other letters.
+				files := map[string]string{} // token: file
 				ids := uniqueNames(c.upscalers)
+				tokens := dedupeNames(asciiTokens(ids))
 				for i, p := range c.upscalers {
-					offered[p] = true
-					upscalers = append(upscalers, server.Upscaler{ID: ids[i], Path: p})
+					token := "upscalers/" + tokens[i]
+					files[token] = p
+					upscalers = append(upscalers, server.Upscaler{ID: ids[i], Path: token})
 				}
-				sd.UpscalerAllowed = func(p string) bool { return offered[p] }
+				sd.UpscalerFile = func(token string) (string, bool) {
+					f, ok := files[token]
+					return f, ok
+				}
 				sd.UpscalerBackend = upscalerBackend(c)
 			}
 			r.tail.Reset()
@@ -877,16 +885,40 @@ func upscalerBackend(c config) string {
 // and so on to repeats: Local Dream keys its upscaler list by id, so equal
 // ids, like 4x.pth and 4x.safetensors, would hide all but one.
 func uniqueNames(files []string) []string {
-	used := map[string]bool{}
-	out := make([]string, len(files))
+	stems := make([]string, len(files))
 	for i, f := range files {
-		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		name := stem
+		stems[i] = strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+	}
+	return dedupeNames(stems)
+}
+
+// dedupeNames adds -2, -3 and so on to repeated names.
+func dedupeNames(names []string) []string {
+	used := map[string]bool{}
+	out := make([]string, len(names))
+	for i, base := range names {
+		name := base
 		for n := 2; used[name]; n++ {
-			name = fmt.Sprintf("%s-%d", stem, n)
+			name = fmt.Sprintf("%s-%d", base, n)
 		}
 		used[name] = true
 		out[i] = name
+	}
+	return out
+}
+
+// asciiTokens turns names into ASCII: letters, digits, '.', '-' and '_'
+// stay, anything else becomes '_'. dedupeNames then separates names that
+// became equal.
+func asciiTokens(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = strings.Map(func(r rune) rune {
+			if r < 128 && (r == '.' || r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return r
+			}
+			return '_'
+		}, n)
 	}
 	return out
 }

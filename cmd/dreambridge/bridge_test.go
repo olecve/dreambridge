@@ -363,3 +363,13 @@ func TestUpscalerIDsAreUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestUpscalerTokensAreASCII(t *testing.T) {
+	got := dedupeNames(asciiTokens([]string{"Ultra Schärfe", "Ultra_Sch_rfe", "4x.v2"}))
+	want := []string{"Ultra_Sch_rfe", "Ultra_Sch_rfe-2", "4x.v2"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tokens %v, want %v", got, want)
+		}
+	}
+}
