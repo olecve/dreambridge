@@ -584,6 +584,7 @@ func (r *bridge) Status() tui.Status {
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
 		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
+		LoRADir: c.loraDir,
 	}
 }
 
@@ -992,6 +993,14 @@ func describeLoRAs(loras []tui.LoRA) string {
 // where the picker saves LoRAs. Creating it up front means a LoRA
 // downloaded while a model runs works without restarting sd-server.
 func (r *bridge) loraFolder() string {
+	// The user's own --lora-model-dir wins in sd-server (the last one),
+	// so LoRAs are listed and checked there too.
+	if dir := userLoRADir(r.base.sdArgs); dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			return abs
+		}
+		return dir
+	}
 	dirs := r.dirs()
 	if dir, _ := tui.FindLoRAs(append(dirs, downloadDir(dirs))); dir != "" {
 		return dir
@@ -1003,6 +1012,18 @@ func (r *bridge) loraFolder() string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.log.Warn("cannot create the LoRA folder", "dir", dir, "err", err)
 		return ""
+	}
+	return dir
+}
+
+// userLoRADir is the last --lora-model-dir in the user's sd-server
+// arguments, or "".
+func userLoRADir(sdArgs []string) string {
+	dir := ""
+	for i, a := range sdArgs {
+		if a == "--lora-model-dir" && i+1 < len(sdArgs) {
+			dir = sdArgs[i+1]
+		}
 	}
 	return dir
 }

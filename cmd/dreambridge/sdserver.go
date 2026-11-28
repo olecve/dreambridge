@@ -48,7 +48,7 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	for _, dir := range upscalerRoots(cfg.upscalers) {
 		args = append(args, "--model-dir", dir)
 	}
-	if cfg.loraDir != "" {
+	if cfg.loraDir != "" && userLoRADir(cfg.sdArgs) == "" {
 		args = append(args, "--lora-model-dir", cfg.loraDir)
 	}
 	if len(cfg.upscalers) > 0 {

@@ -32,7 +32,15 @@ func (m model) loraDirs() []string {
 
 // openLoRAMenu reads the installed LoRAs and opens the menu.
 func (m model) openLoRAMenu() model {
-	dir, files := FindLoRAs(m.loraDirs())
+	// The running sd-server's folder, which may be the user's own
+	// --lora-model-dir; else the one a model start would use.
+	var dir string
+	var files []LoRAFile
+	if d := m.opt.Backend.Status().LoRADir; d != "" {
+		dir, files = d, listLoRAs(d)
+	} else {
+		dir, files = FindLoRAs(m.loraDirs())
+	}
 	m.loras = &loraMenu{files: files, dir: dir}
 	return m
 }

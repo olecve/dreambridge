@@ -427,3 +427,40 @@ func TestLoRAFolderExistsBeforeTheFirstLoRA(t *testing.T) {
 		t.Fatalf("active %+v", got)
 	}
 }
+
+func TestUsersLoRAFolderWins(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	own := filepath.Join(dir, "my-loras")
+	os.MkdirAll(filepath.Join(models, "loras"), 0o755)
+	os.MkdirAll(own, 0o755)
+	os.WriteFile(filepath.Join(models, "m.gguf"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(own, "mine.safetensors"), []byte("x"), 0o644)
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.base.sdArgs = []string{"--lora-model-dir", own}
+	b.dirs = func() []string { return []string{models} }
+	if err := b.Use(tui.Choice{ModelPath: filepath.Join(models, "m.gguf")}); err != nil {
+		t.Fatal(err)
+	}
+	var args string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && args == ""; time.Sleep(50 * time.Millisecond) {
+		data, _ := os.ReadFile(argsFile)
+		args = strings.TrimSpace(string(data))
+	}
+	if strings.Count(args, "--lora-model-dir") != 1 || !strings.Contains(args, "--lora-model-dir "+own) {
+		t.Fatalf("args %q: only the user's LoRA folder", args)
+	}
+	if st := b.Status(); st.LoRADir != own {
+		t.Fatalf("status LoRADir %q", st.LoRADir)
+	}
+	b.SetLoRAs([]tui.LoRA{{Rel: "mine.safetensors", Weight: 1}})
+	if got := b.activeLoRAs(own); len(got) != 1 {
+		t.Fatalf("active %+v", got)
+	}
+}

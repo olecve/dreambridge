@@ -44,6 +44,7 @@ type fakeBackend struct {
 	detects  int    // DetectIGPU calls
 	pending  bool   // still looking for the integrated GPU
 	loras    []LoRA
+	loraDir  string // the running sd-server's LoRA folder
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -114,7 +115,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -1065,5 +1066,18 @@ func TestPickerListsLoRAsApart(t *testing.T) {
 	m = send(m, key("enter"))
 	if m.loras == nil {
 		t.Fatal("enter on a LoRA should open the LoRA menu")
+	}
+}
+
+func TestLoRAMenuListsTheRunningServersFolder(t *testing.T) {
+	own := t.TempDir()
+	os.WriteFile(filepath.Join(own, "mine.safetensors"), []byte("x"), 0o644)
+	b := &fakeBackend{loraDir: own}
+	opt := testOptions(t, b)
+	os.MkdirAll(filepath.Join(opt.DownloadDir, LoRAsDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "other.safetensors"), []byte("x"), 0o644)
+	text := screenText(send(newModel(opt), size, key("w")))
+	if !strings.Contains(text, "mine") || strings.Contains(text, "other") {
+		t.Fatalf("menu:\n%s", text)
 	}
 }

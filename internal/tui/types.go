@@ -40,6 +40,8 @@ type Status struct {
 	IGPU string
 	// IGPUPending is true while the integrated GPU is being looked for.
 	IGPUPending bool
+	// LoRADir is the LoRA folder of the running sd-server, or "".
+	LoRADir string
 }
 
 // Backend is what the terminal UI controls.
