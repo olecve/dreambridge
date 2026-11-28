@@ -200,7 +200,7 @@ func TestFetchRejectsWrongResumeOffset(t *testing.T) {
 	link := srv.URL + "/m.gguf"
 	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
 	_, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "wrong place") {
+	if err == nil || !strings.Contains(err.Error(), "does not continue") {
 		t.Fatalf("err = %v", err)
 	}
 	for _, f := range []string{"m.gguf", "m.gguf.part"} {
@@ -293,5 +293,57 @@ func TestFetchSendsTokenAndReportsLoginErrors(t *testing.T) {
 	_, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: t.TempDir()}, nil)
 	if err == nil || !strings.Contains(err.Error(), "needs a login") || gotAuth != "Bearer secret" {
 		t.Fatalf("err %v, auth %q", err, gotAuth)
+	}
+}
+
+// rawServer answers every request with fixed headers and body, to imitate
+// servers that break the range rules.
+func rawServer(t *testing.T, status int, header map[string]string, body string) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range header {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(status)
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestFetchRejectsShortOrForeignPieces(t *testing.T) {
+	cases := map[string]struct {
+		header map[string]string
+		body   string
+	}{
+		// Continues at the right byte but stops at 200 of 1000.
+		"short piece": {map[string]string{"Content-Range": "bytes 5-9/1000", "ETag": `"v1"`}, "56789"},
+		// The right piece, from another version of the file.
+		"other version": {map[string]string{"Content-Range": "bytes 5-9/10", "ETag": `"v2"`}, "56789"},
+	}
+	for name, c := range cases {
+		srv := rawServer(t, http.StatusPartialContent, c.header, c.body)
+		dir := t.TempDir()
+		link := srv.URL + "/m.gguf"
+		partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+		_, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "m.gguf")); !os.IsNotExist(err) {
+			t.Errorf("%s: a broken file was published", name)
+		}
+	}
+}
+
+func TestFetchRangeNotSatisfiableFromAnotherVersion(t *testing.T) {
+	srv := rawServer(t, http.StatusRequestedRangeNotSatisfiable, map[string]string{"Content-Range": "bytes */10", "ETag": `"v2"`}, "")
+	dir := t.TempDir()
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "0123456789", link, `"v1"`) // same size, older version
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil); err == nil {
+		t.Fatal("a same-size partial file of another version was published")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "m.gguf")); !os.IsNotExist(err) {
+		t.Fatal("published")
 	}
 }

@@ -150,11 +150,13 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 		// The .part file may already be complete. Finish it only when its
 		// size is the server's total ("Content-Range: bytes */N").
 		if dest != "" {
-			if total := rangeTotal(resp.Header.Get("Content-Range")); total > 0 && total == have {
-				if err := finish(dest); err == nil {
-					progress(have, have)
-					return dest, nil
+			total := rangeTotal(resp.Header.Get("Content-Range"))
+			if total > 0 && total == have && sameVersion(meta, resp) {
+				if err := finish(dest); err != nil {
+					return "", fmt.Errorf("the download is complete but cannot be saved: %w", err)
 				}
+				progress(have, have)
+				return dest, nil
 			}
 			discardPart(dest)
 		}
@@ -187,19 +189,23 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 
 	done := int64(0)
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	total := int64(-1) // size of the whole file, when known
 	if resp.StatusCode == http.StatusPartialContent {
-		if have == 0 || rangeStart(resp.Header.Get("Content-Range")) != have {
+		// The piece must continue exactly at the end of the partial file,
+		// run to the end of the file, and come from the same version.
+		start, end, size := parseRange(resp.Header.Get("Content-Range"))
+		lengthOK := resp.ContentLength < 0 || resp.ContentLength == end-start+1
+		if have == 0 || start != have || size <= 0 || end != size-1 || !lengthOK || !sameVersion(meta, resp) {
 			discardPart(dest)
-			return "", fmt.Errorf("the server resumed at the wrong place; the partial download was deleted, start it again")
+			return "", fmt.Errorf("the server sent a piece that does not continue the partial download; it was deleted, start the download again")
 		}
-		flags, done = os.O_WRONLY|os.O_APPEND, have
+		flags, done, total = os.O_WRONLY|os.O_APPEND, have, size
 	} else {
 		// A fresh download: remember where it came from, for resuming.
 		writeMeta(dest, partMeta{URL: req.URL, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
-	}
-	total := int64(-1)
-	if resp.ContentLength >= 0 {
-		total = done + resp.ContentLength
+		if resp.ContentLength >= 0 {
+			total = resp.ContentLength
+		}
 	}
 
 	f, err := os.OpenFile(dest+".part", flags, 0o644)
@@ -309,13 +315,29 @@ func finish(dest string) error {
 	return nil
 }
 
-// rangeStart parses "bytes START-END/TOTAL" and returns START, or -1.
-func rangeStart(cr string) int64 {
-	var start, end, total int64
-	if n, _ := fmt.Sscanf(cr, "bytes %d-%d/%d", &start, &end, &total); n >= 2 {
-		return start
+// parseRange parses "bytes START-END/TOTAL". Missing parts are -1; an
+// unknown total ("*") is -1 too.
+func parseRange(cr string) (start, end, total int64) {
+	start, end, total = -1, -1, -1
+	var s, e int64
+	if n, _ := fmt.Sscanf(cr, "bytes %d-%d/", &s, &e); n == 2 {
+		start, end = s, e
 	}
-	return -1
+	total = rangeTotal(cr)
+	return start, end, total
+}
+
+// sameVersion reports whether resp is from the version the partial download
+// started with. A response without validators cannot be checked and counts
+// as the same; If-Range already asked the server to send all of a changed file.
+func sameVersion(meta partMeta, resp *http.Response) bool {
+	if etag := resp.Header.Get("ETag"); etag != "" && meta.ETag != "" {
+		return etag == meta.ETag
+	}
+	if lm := resp.Header.Get("Last-Modified"); lm != "" && meta.LastModified != "" {
+		return lm == meta.LastModified
+	}
+	return true
 }
 
 // rangeTotal parses "bytes */TOTAL" or "bytes START-END/TOTAL" and returns
