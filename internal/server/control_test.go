@@ -175,9 +175,9 @@ func TestControlUpscalerNeedsAnUpscalingEngine(t *testing.T) {
 }
 
 // noUpscale is healthy but cannot upscale, like sd-server.
-type noUpscale struct{ engine.SDServer }
+type noUpscale struct{ engine.Fake }
 
-func (noUpscale) Health(context.Context) error { return nil }
+func (*noUpscale) CanUpscale() bool { return false }
 
 // slowHealth blocks Health until released, so a test can switch models
 // while /status waits for it.

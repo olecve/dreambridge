@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/olecve/dreambridge/internal/imageutil"
@@ -29,6 +31,10 @@ type SDServer struct {
 	Client *http.Client
 	// PollInterval is how often /sdapi/v1/progress is polled.
 	PollInterval time.Duration
+
+	// wasReady is set once Health succeeded; after that, losing contact is
+	// a failure, not "still starting".
+	wasReady atomic.Bool
 }
 
 func (s *SDServer) Name() string { return "sd-server" }
@@ -44,17 +50,37 @@ func (s *SDServer) url(path string) string {
 	return strings.TrimRight(s.BaseURL, "/") + path
 }
 
-// Health checks that sd-server answers and has at least one model.
+// Health checks that sd-server answers and has at least one model. Only
+// conditions that clear by themselves while sd-server starts count as not
+// ready (ErrNotReady); wrong answers and lost contact are failures.
 func (s *SDServer) Health(ctx context.Context) error {
 	var models []json.RawMessage
-	if err := s.getJSON(ctx, "/sdapi/v1/sd-models", &models); err != nil {
+	err := s.getJSON(ctx, "/sdapi/v1/sd-models", &models)
+	var status *httpStatusError
+	var syntax *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case err == nil:
+	case errors.As(err, &status) && status.code != http.StatusServiceUnavailable:
+		return fmt.Errorf("sd-server at %s answered HTTP %d; is -sd-url pointing at sd-server?", s.BaseURL, status.code)
+	case errors.As(err, &syntax), errors.As(err, &typeErr):
+		return fmt.Errorf("the server at %s does not answer like sd-server (%v); is -sd-url pointing at sd-server?", s.BaseURL, err)
+	case s.wasReady.Load():
+		return fmt.Errorf("sd-server at %s stopped answering: %v", s.BaseURL, err)
+	default:
 		return NotReady("sd-server not reachable at %s (still starting?): %v", s.BaseURL, err)
 	}
 	if len(models) == 0 {
 		return NotReady("sd-server at %s has no models loaded", s.BaseURL)
 	}
+	s.wasReady.Store(true)
 	return nil
 }
+
+// httpStatusError is a non-200 answer from sd-server.
+type httpStatusError struct{ code int }
+
+func (e *httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
 // sdapiRequest is the subset of the A1111 txt2img/img2img body we send.
 type sdapiRequest struct {
@@ -302,7 +328,7 @@ func (s *SDServer) getJSONTimeout(ctx context.Context, path string, out any, tim
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return &httpStatusError{resp.StatusCode}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }

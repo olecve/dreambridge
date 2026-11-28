@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -192,5 +193,51 @@ func TestSDServerSlowProgressDoesNotDelayResult(t *testing.T) {
 	}
 	if q, _ := m.progressQuery.Load().(string); !strings.Contains(q, "skip_current_image=true") {
 		t.Fatalf("progress query %q should skip the preview image", q)
+	}
+}
+
+func TestSDServerHealthSeparatesStartingFromFailures(t *testing.T) {
+	ctx := context.Background()
+	serve := func(status int, body string) *SDServer {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		return &SDServer{BaseURL: srv.URL}
+	}
+
+	// Still starting: nothing listens yet, or no model loaded yet, or 503.
+	for name, e := range map[string]*SDServer{
+		"unreachable": {BaseURL: "http://127.0.0.1:1"},
+		"no models":   serve(200, `[]`),
+		"503":         serve(503, `{}`),
+	} {
+		if err := e.Health(ctx); !errors.Is(err, ErrNotReady) {
+			t.Errorf("%s: %v, want not ready", name, err)
+		}
+	}
+
+	// Failures that will not clear by themselves.
+	for name, e := range map[string]*SDServer{
+		"401":        serve(401, `{"error":"no"}`),
+		"web page":   serve(200, `<html>hello</html>`),
+		"not a list": serve(200, `{"models":1}`),
+	} {
+		err := e.Health(ctx)
+		if err == nil || errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "-sd-url") {
+			t.Errorf("%s: %v, want a failure that names -sd-url", name, err)
+		}
+	}
+
+	// Ready once, then gone: a failure, not "starting" again.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`[{"title":"m"}]`)) }))
+	e := &SDServer{BaseURL: srv.URL}
+	if err := e.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	if err := e.Health(ctx); err == nil || errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "stopped answering") {
+		t.Fatalf("after losing contact: %v", err)
 	}
 }
