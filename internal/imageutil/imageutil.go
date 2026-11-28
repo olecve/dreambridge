@@ -99,12 +99,25 @@ func DecodeBase64(s string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid base64: %w", err)
 	}
+	// Check the size from the header first: a small file can describe a huge
+	// image, and decoding it would allocate width × height × 4 bytes.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode image: %w", err)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+		return nil, fmt.Errorf("image too large: %dx%d (at most %d megapixels)", cfg.Width, cfg.Height, MaxPixels/1_000_000)
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode image: %w", err)
 	}
 	return img, nil
 }
+
+// MaxPixels is the largest image DecodeBase64 accepts, 64 megapixels:
+// far above what diffusion models use, small enough to decode safely.
+const MaxPixels = 64_000_000
 
 // Resize scales the image to width x height with bilinear filtering.
 // Local Dream resizes img2img inputs and masks to the requested size the

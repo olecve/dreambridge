@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -309,5 +310,49 @@ func TestPauseStopsRunningGenerationAndRejectsQueued(t *testing.T) {
 	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"c","steps":1}`).Body)
 	if evs[len(evs)-1].name != "complete" {
 		t.Fatalf("request after the switch: %+v", evs[len(evs)-1])
+	}
+}
+
+// countingEngine counts Generate calls by prompt.
+type countingEngine struct {
+	engine.Fake
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (c *countingEngine) Generate(ctx context.Context, req engine.Request, p engine.ProgressFunc) (engine.Result, error) {
+	c.mu.Lock()
+	c.calls[req.Prompt]++
+	c.mu.Unlock()
+	return c.Fake.Generate(ctx, req, p)
+}
+
+func TestAbandonedQueuedRequestNeverRuns(t *testing.T) {
+	eng := &countingEngine{Fake: engine.Fake{StepDelay: 20 * time.Millisecond}, calls: map[string]int{}}
+	srv := newGen(t, eng)
+
+	first := make(chan []event, 1)
+	go func() { first <- readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"first","steps":15}`).Body) }()
+	time.Sleep(100 * time.Millisecond)
+
+	// Queue a second request, then hang up while it waits.
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/generate", strings.NewReader(`{"prompt":"abandoned","steps":1}`))
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	if evs := <-first; evs[len(evs)-1].name != "complete" {
+		t.Fatalf("first request: %+v", evs[len(evs)-1])
+	}
+	time.Sleep(100 * time.Millisecond)
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if eng.calls["abandoned"] != 0 {
+		t.Fatalf("the abandoned request ran %d times", eng.calls["abandoned"])
 	}
 }

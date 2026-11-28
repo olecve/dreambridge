@@ -1,9 +1,13 @@
 package imageutil
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +93,29 @@ func TestDecodeBase64Invalid(t *testing.T) {
 	}
 	if _, err := DecodeBase64(base64.StdEncoding.EncodeToString([]byte("not an image"))); err == nil {
 		t.Fatal("expected decode error")
+	}
+}
+
+// pngHeader returns a PNG that declares width × height but has no pixel
+// data: enough for DecodeConfig, the way a malicious upload would look.
+func pngHeader(width, height uint32) []byte {
+	var b bytes.Buffer
+	b.WriteString("\x89PNG\r\n\x1a\n")
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:], width)
+	binary.BigEndian.PutUint32(ihdr[4:], height)
+	ihdr[8], ihdr[9] = 8, 2 // 8-bit RGB
+	binary.Write(&b, binary.BigEndian, uint32(len(ihdr)))
+	chunk := append([]byte("IHDR"), ihdr...)
+	b.Write(chunk)
+	binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(chunk))
+	return b.Bytes()
+}
+
+func TestDecodeRejectsHugeImagesBeforeDecoding(t *testing.T) {
+	huge := base64.StdEncoding.EncodeToString(pngHeader(20000, 20000))
+	_, err := DecodeBase64(huge)
+	if err == nil || !strings.Contains(err.Error(), "image too large: 20000x20000") {
+		t.Fatalf("err = %v", err)
 	}
 }

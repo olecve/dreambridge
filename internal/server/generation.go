@@ -32,8 +32,10 @@ type Generation struct {
 	// Events, if set, receives requests and generation progress.
 	Events Events
 
-	// mu serializes engine work, like g_generation_mutex in Local Dream.
-	mu sync.Mutex
+	// slot serializes engine work, like g_generation_mutex in Local Dream.
+	// It is a one-slot semaphore, so waiting for it can be cancelled.
+	slot     chan struct{}
+	slotOnce sync.Once
 
 	// The running generation's cancel function, and whether Pause stopped it.
 	curMu     sync.Mutex
@@ -55,14 +57,36 @@ func (g *Generation) Pause() (resume func()) {
 		g.cancelCur()
 	}
 	g.curMu.Unlock()
-	g.mu.Lock()
+	_ = g.acquire(context.Background())
 	return func() {
 		g.curMu.Lock()
 		g.paused = false
 		g.curMu.Unlock()
-		g.mu.Unlock()
+		g.release()
 	}
 }
+
+// acquire waits for the engine, or returns ctx's error when the client gives
+// up first, so an abandoned request leaves the queue at once.
+func (g *Generation) acquire(ctx context.Context) error {
+	g.slotOnce.Do(func() { g.slot = make(chan struct{}, 1) })
+	select {
+	case g.slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *Generation) release() { <-g.slot }
+
+// Limits that keep one client or one stuck engine from blocking the rest.
+const (
+	// writeTimeout bounds each write to a client's event stream.
+	writeTimeout = 30 * time.Second
+	// generateTimeout bounds one generation, including the engine's work.
+	generateTimeout = 60 * time.Minute
+)
 
 // Handler returns the routes with Local Dream's CORS headers.
 func (g *Generation) Handler() http.Handler {
@@ -113,9 +137,11 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
 
 	rev := engine.RevisionOf(g.Engine)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	ctx, cancel := context.WithCancel(r.Context())
+	if err := g.acquire(r.Context()); err != nil {
+		return // the client hung up while waiting
+	}
+	defer g.release()
+	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
 	defer cancel()
 	g.curMu.Lock()
 	paused := g.paused
@@ -240,11 +266,13 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g.mu.Lock()
+	if err := g.acquire(r.Context()); err != nil {
+		return // the client hung up while waiting
+	}
 	start := time.Now()
 	out, err := g.Engine.Upscale(r.Context(), img, r.Header.Get("X-Upscaler-Path"))
 	duration := time.Since(start)
-	g.mu.Unlock()
+	g.release()
 	if errors.Is(err, engine.ErrNotSupported) {
 		writeError(w, http.StatusNotImplemented, "server_error", "Server Err: upscale "+err.Error())
 		return
@@ -280,6 +308,9 @@ func (s *sseWriter) send(event string, data any) error {
 	if err != nil {
 		return err
 	}
+	// A client that stops reading must not hold the engine: the write
+	// fails after writeTimeout, which ends the generation.
+	_ = s.rc.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, payload); err != nil {
 		return err
 	}
