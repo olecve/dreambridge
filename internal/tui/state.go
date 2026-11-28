@@ -1,0 +1,218 @@
+package tui
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxLogLines     = 200
+	maxRequestLines = 50
+)
+
+// State collects what the dashboard shows. It implements server.Events and
+// is safe for concurrent use.
+type State struct {
+	mu  sync.Mutex
+	now func() time.Time
+
+	// Engine health, refreshed by the dashboard.
+	healthErr   error
+	healthKnown bool
+	readySince  time.Time
+
+	// Current generation.
+	busy                 bool
+	prompt               string
+	width, height, steps int
+	step, total          int
+	jobStart             time.Time
+
+	// Last finished generation.
+	lastDone      time.Time
+	lastTook      time.Duration
+	lastFirstMs   int64
+	lastErr       string
+	lastSize      string
+	lastSteps     int
+	done, failed  int
+	selected      string
+	selectedAt    time.Time
+	selectedError string
+
+	requests []string
+	logs     []string
+	partial  []byte // log output not yet ending in a newline
+}
+
+// NewState returns an empty State.
+func NewState() *State {
+	return &State{now: time.Now}
+}
+
+// SetHealth records the latest engine health check.
+func (s *State) SetHealth(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil && (s.healthErr != nil || !s.healthKnown) {
+		s.readySince = s.now()
+	}
+	s.healthErr, s.healthKnown = err, true
+}
+
+func (s *State) Request(remoteIP, method, path string, status int, took time.Duration) {
+	// /health and /status are polled several times a second; showing them
+	// would push the interesting requests off the screen.
+	if (path == "/health" || path == "/status") && status < 400 {
+		return
+	}
+	if remoteIP == "::1" || remoteIP == "127.0.0.1" {
+		remoteIP = "localhost"
+	}
+	line := fmt.Sprintf("%s  %-15s %-4s %-10s %d  %s",
+		s.clock(), remoteIP, method, path, status, roundDur(took))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = appendCapped(s.requests, line, maxRequestLines)
+}
+
+func (s *State) ModelSelected(modelID string, width, height int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.selected = fmt.Sprintf("%s %dx%d", modelID, width, height)
+	s.selectedAt = s.now()
+	s.selectedError = ""
+	if err != nil {
+		s.selectedError = err.Error()
+	}
+}
+
+func (s *State) GenerateStart(prompt string, width, height, steps int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy, s.prompt, s.width, s.height, s.steps = true, prompt, width, height, steps
+	s.step, s.total, s.jobStart = 0, steps, s.now()
+}
+
+func (s *State) GenerateProgress(step, total int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.step, s.total = step, total
+}
+
+func (s *State) GenerateDone(took time.Duration, firstStepMs int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy = false
+	s.lastDone, s.lastTook, s.lastFirstMs = s.now(), took, firstStepMs
+	s.lastSize, s.lastSteps = fmt.Sprintf("%dx%d", s.width, s.height), s.steps
+	if err != nil {
+		s.lastErr = err.Error()
+		s.failed++
+	} else {
+		s.lastErr = ""
+		s.done++
+	}
+}
+
+// Write adds log output, line by line. Use it as the destination for the
+// logger and for sd-server's output.
+func (s *State) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data := append(s.partial, p...)
+	for {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			break
+		}
+		line := strings.TrimRight(string(data[:i]), "\r")
+		data = data[i+1:]
+		if strings.TrimSpace(line) != "" {
+			s.logs = appendCapped(s.logs, line, maxLogLines)
+		}
+	}
+	s.partial = append(s.partial[:0], data...)
+	return len(p), nil
+}
+
+// LastLogs returns up to n of the most recent log lines, oldest first.
+func (s *State) LastLogs(n int) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return lastN(s.logs, n)
+}
+
+func (s *State) clock() string { return s.now().Format("15:04:05") }
+
+// snapshot is a copy of State that rendering can read without locking.
+type snapshot struct {
+	now                   time.Time
+	healthErr             error
+	healthKnown           bool
+	readySince            time.Time
+	busy                  bool
+	prompt                string
+	width, height, steps  int
+	step, total           int
+	jobStart              time.Time
+	lastDone              time.Time
+	lastTook              time.Duration
+	lastFirstMs           int64
+	lastErr               string
+	lastSize              string
+	lastSteps             int
+	done, failed          int
+	selected, selectedErr string
+	selectedAt            time.Time
+	requests, logs        []string
+}
+
+func (s *State) snapshot() snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return snapshot{
+		now: s.now(), healthErr: s.healthErr, healthKnown: s.healthKnown, readySince: s.readySince,
+		busy: s.busy, prompt: s.prompt, width: s.width, height: s.height, steps: s.steps,
+		step: s.step, total: s.total, jobStart: s.jobStart,
+		lastDone: s.lastDone, lastTook: s.lastTook, lastFirstMs: s.lastFirstMs, lastErr: s.lastErr,
+		lastSize: s.lastSize, lastSteps: s.lastSteps, done: s.done, failed: s.failed,
+		selected: s.selected, selectedErr: s.selectedError, selectedAt: s.selectedAt,
+		requests: append([]string(nil), s.requests...), logs: append([]string(nil), s.logs...),
+	}
+}
+
+func appendCapped(list []string, line string, max int) []string {
+	list = append(list, line)
+	if len(list) > max {
+		list = append(list[:0], list[len(list)-max:]...)
+	}
+	return list
+}
+
+func lastN(list []string, n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	if len(list) > n {
+		list = list[len(list)-n:]
+	}
+	return append([]string(nil), list...)
+}
+
+func roundDur(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return fmt.Sprintf("%dms", d.Milliseconds())
+	case d < time.Minute:
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	default:
+		return d.Round(time.Second).String()
+	}
+}
+
+var _ io.Writer = (*State)(nil)
