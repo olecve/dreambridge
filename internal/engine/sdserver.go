@@ -35,6 +35,9 @@ type SDServer struct {
 	// X-Upscaler-Path to one of the upscaler files offered, or reports
 	// false. sd-server must have been started with --model-dir over them.
 	UpscalerFile func(path string) (file string, ok bool)
+	// LoRAs, if set, returns the LoRAs to apply to each generation, as
+	// chosen in the terminal UI; Local Dream's API has no field for them.
+	LoRAs func() []LoRA
 	// UpscalerBackend is the backend the upscaler runs on, like "cpu" in CPU
 	// only mode or "vulkan1" for the integrated GPU; "" is sd-server's
 	// default. DGL jobs choose their own backend, not sd-server's --backend.
@@ -105,6 +108,15 @@ type sdapiRequest struct {
 	InitImages        []string `json:"init_images,omitempty"`
 	Mask              string   `json:"mask,omitempty"`
 	DenoisingStrength *float64 `json:"denoising_strength,omitempty"`
+	LoRA              []LoRA   `json:"lora,omitempty"`
+}
+
+// LoRA is one LoRA to apply, in sd-server's structured "lora" field: it
+// does not read <lora:...> tags in the prompt. Path is relative to the
+// folder sd-server got as --lora-model-dir.
+type LoRA struct {
+	Path       string  `json:"path"`
+	Multiplier float64 `json:"multiplier"`
 }
 
 type sdapiResponse struct {
@@ -246,6 +258,9 @@ func (s *SDServer) buildRequest(req Request) (sdapiRequest, string, error) {
 		SamplerName:    sampler,
 		Scheduler:      scheduler,
 		IDTask:         newTaskID(),
+	}
+	if s.LoRAs != nil {
+		body.LoRA = s.LoRAs()
 	}
 	endpoint := "/sdapi/v1/txt2img"
 	if req.InitImage != nil {

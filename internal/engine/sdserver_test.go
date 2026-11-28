@@ -241,3 +241,26 @@ func TestSDServerHealthSeparatesStartingFromFailures(t *testing.T) {
 		t.Fatalf("after losing contact: %v", err)
 	}
 }
+
+func TestSDServerSendsTheChosenLoRAs(t *testing.T) {
+	m, e := newMock(t)
+	noProgress := func(int, int, image.Image) error { return nil }
+	if _, err := e.Generate(context.Background(), Request{Prompt: "a cat", Steps: 1, Width: 8, Height: 8}, noProgress); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	if m.lastBody.LoRA != nil {
+		t.Fatalf("no LoRAs chosen, sent %+v", m.lastBody.LoRA)
+	}
+	m.mu.Unlock()
+
+	e.LoRAs = func() []LoRA { return []LoRA{{Path: "pixel-art-xl.safetensors", Multiplier: 0.8}} }
+	if _, err := e.Generate(context.Background(), Request{Prompt: "a cat", Steps: 1, Width: 8, Height: 8}, noProgress); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.lastBody.LoRA) != 1 || m.lastBody.LoRA[0] != (LoRA{"pixel-art-xl.safetensors", 0.8}) {
+		t.Fatalf("lora = %+v", m.lastBody.LoRA)
+	}
+}
