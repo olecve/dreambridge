@@ -42,12 +42,11 @@ rm -f "$WIN/sdcpp/start-server.bat" "$WIN/sdcpp/start-server.sh"
 
 cat > "$WIN/start.bat" <<'EOF'
 @echo off
-rem Usage: start.bat C:\path\to\model.gguf [more sd-server arguments]
-rem For dreambridge flags (for example -listen-all), run dreambridge.exe directly; see README.txt.
+rem Usage: start.bat [C:\path\to\model.gguf] [more sd-server arguments]
+rem With no model, dreambridge shows its setup menu. Double-clicking dreambridge.exe does the same.
 if "%~1"=="" (
-  echo Usage: start.bat C:\path\to\model.gguf [more sd-server arguments]
-  echo Test without a model: start-fake.bat
-  exit /b 1
+  "%~dp0dreambridge.exe"
+  exit /b
 )
 set MODEL=%~1
 shift
@@ -58,13 +57,14 @@ set REST=%REST% %1
 shift
 goto collect
 :run
-"%~dp0dreambridge.exe" -engine sdserver -sd-server-bin "%~dp0sdcpp\sd-server.exe" -- -m "%MODEL%"%REST%
+"%~dp0dreambridge.exe" -model "%MODEL%" --%REST%
 EOF
 cat > "$WIN/start-fake.bat" <<'EOF'
 @echo off
 rem Starts dreambridge with the fake engine: no model, test images only.
 "%~dp0dreambridge.exe" -engine fake %*
 EOF
+mkdir -p "$WIN/models"
 
 # --- macOS -------------------------------------------------------------------
 MAC="$OUT/dreambridge-$VERSION-macos-arm64-metal"
@@ -86,18 +86,15 @@ cp "$SDCPP_DIR/ggml/LICENSE" "$MAC/sdcpp/ggml.txt"
 
 cat > "$MAC/start.sh" <<'EOF'
 #!/bin/sh
-# Usage: ./start.sh /path/to/model.gguf [more sd-server arguments]
-# For dreambridge flags (for example -listen-all), run ./dreambridge directly; see README.txt.
-set -e
+# Usage: ./start.sh [/path/to/model.gguf] [more sd-server arguments]
+# With no model, dreambridge shows its setup menu (the same as running ./dreambridge).
 DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "$1" ]; then
-  echo "Usage: ./start.sh /path/to/model.gguf [more sd-server arguments]"
-  echo "Test without a model: ./start-fake.sh"
-  exit 1
+  exec "$DIR/dreambridge"
 fi
 MODEL="$1"
 shift
-exec "$DIR/dreambridge" -engine sdserver -sd-server-bin "$DIR/sdcpp/sd-server" -- -m "$MODEL" "$@"
+exec "$DIR/dreambridge" -model "$MODEL" -- "$@"
 EOF
 cat > "$MAC/start-fake.sh" <<'EOF'
 #!/bin/sh
@@ -106,6 +103,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 exec "$DIR/dreambridge" -engine fake "$@"
 EOF
 chmod +x "$MAC/start.sh" "$MAC/start-fake.sh" "$MAC/dreambridge" "$MAC/sdcpp/"*
+mkdir -p "$MAC/models"
 
 # --- Shared files ------------------------------------------------------------
 for dir in "$WIN" "$MAC"; do
@@ -116,24 +114,30 @@ Serves the Local Dream HTTP API on this computer.
 Engine: stable-diffusion.cpp sd-server, release @SDCPP@ (in the sdcpp folder).
 
 QUICK START
-  Test without a model:   start-fake  (start-fake.bat on Windows, ./start-fake.sh on macOS)
-  Run with a model:       start <model file>
-                          Windows: start.bat C:\models\model.gguf
-                          macOS:   ./start.sh ~/models/model.gguf
-
-  Then point your web UI at http://localhost:8081 (generation)
-  and http://localhost:8808 (host-mode control).
+  1. Put model files (.gguf, .safetensors) in the "models" folder.
+     Small test model (683 MB, set steps 1 and CFG 1 in your UI):
+       https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
+  2. Start dreambridge:
+       Windows: double-click dreambridge.exe
+       macOS:   run ./dreambridge in Terminal
+     A menu lists the models. Type a number and press Enter ("f" = test images, no model).
+  3. The dashboard shows the addresses to use, for example:
+       192.168.1.20   control :8808   generation :8081
+     Point your web UI there, or enter the IP in the Local Dream app.
 
   /health returns 503 until the model is loaded, then 200.
   Ctrl+C stops dreambridge and sd-server.
 
-MORE OPTIONS
-  Run dreambridge directly, for example to allow LAN access:
-    dreambridge -engine sdserver -sd-server-bin sdcpp/sd-server -listen-all -- -m model.gguf
-  Arguments after -- go to sd-server. "dreambridge -h" lists all flags.
+OTHER DEVICES (phone, another PC)
+  dreambridge listens on the whole network, like Local Dream's host mode.
+  Allow it in the firewall when asked (Windows: private networks).
+  Use -local-only to allow this computer only.
 
-  Small test model (683 MB, use steps 1 and cfg 1 in your UI):
-    https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
+MORE OPTIONS
+  dreambridge -model models/model.gguf     skip the menu
+  dreambridge -engine fake                 test images, no model
+  dreambridge -h                           all flags
+  Arguments after -- go to sd-server, for example: -model m.gguf -- --vae-tiling
 
 macOS: these binaries are not signed. If macOS blocks them, run in this folder:
     xattr -dr com.apple.quarantine .
