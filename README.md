@@ -484,8 +484,18 @@ devices are on the same network (some guest Wi-Fi networks block devices from se
 
 ### Download models
 
-The model picker lists four predefined models under **Download** (SDXS-512, Stable Diffusion 1.5, CyberRealistic,
-SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entry.
+The model picker lists predefined models under **Download**, all public files on Hugging Face, and a **Paste a
+link…** entry: SDXS-512, Stable Diffusion 1.5, CyberRealistic, SDXL base 1.0, and these non-anime styles:
+
+| Model | Size | Use |
+|---|---|---|
+| Pixel art: sprites and scenes (SD 1.5) | 2.1 GB | Put `pixelsprite` (sprites) or `16bitscene` (scenes) in the prompt. Not pixel-perfect: a pixelate filter afterwards cleans it up |
+| Pixel art sprite sheets (SD 1.5) | 4.3 GB | Game character views: `PixelartFSS` front, `PixelartBSS` back, `PixelartLSS` left, `PixelartRSS` right. Stored in fp32, so it needs about 4.5 GB of GPU memory |
+| Openjourney v4 (SD 1.5) | 2.1 GB | Midjourney-like art; put `mdjrny-v4 style` in the prompt |
+| DreamShaper XL Lightning (SDXL) | 6.9 GB | Fast all-round SDXL: 4–8 steps, CFG 2 (its catalog defaults are 6 steps, CFG 2) |
+
+These four have not been tried in a real `sd-server` yet; tell us if one does not load. For a ZX Spectrum or other
+retro look, generate with a pixel art model and reduce the result to that machine's palette afterwards.
 
 - Choose a predefined model, or **Paste a link…** and paste (Ctrl+V, Cmd+V, or right-click in the Windows console).
 - **Links that work:** a direct file link; a Hugging Face file page (`.../blob/main/file.safetensors` is turned into
