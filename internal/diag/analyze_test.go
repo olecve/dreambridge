@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,5 +199,35 @@ func TestRunLogsOrder(t *testing.T) {
 	}
 	if r := AnalyzeLogs(dir, "").Runs[1]; filepath.Base(r.Path) != "dreambridge-20261128-150000-10.log" || r.Started.Format("15:04:05") != "15:00:00" {
 		t.Fatalf("newest of the same second: %+v", r)
+	}
+}
+
+func TestGPUPatternUsesLoggedBackend(t *testing.T) {
+	dir := t.TempDir()
+	// Two crashes: an external sd-server without a local model, and a
+	// model on the CPU through the user's own --backend. One clean run on
+	// the integrated GPU. None of this blames the dedicated GPU.
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:01 level=INFO msg="model in use" engine=sdserver model="" mode=normal gpu=none`)
+	writeLog(t, dir, "dreambridge-20261128-110000.log", started,
+		`time=11:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=custom`)
+	writeLog(t, dir, "dreambridge-20261128-120000.log", started,
+		`time=12:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=igpu gpu=integrated`,
+		`time=12:00:09 level=INFO msg="dreambridge stopped"`)
+	a := AnalyzeLogs(dir, "")
+	for _, f := range a.Findings {
+		if strings.Contains(f.Text, "dedicated GPU") {
+			t.Fatalf("GPU pattern from runs that did not use it: %+v", f)
+		}
+	}
+	if !strings.Contains(a.Runs[2].Line(), "no model") {
+		t.Errorf("external sd-server run: %s", a.Runs[2].Line())
+	}
+	// The same crashes with gpu=default do form the pattern.
+	for _, n := range []string{"dreambridge-20261128-100000.log", "dreambridge-20261128-110000.log"} {
+		writeLog(t, dir, n, started, `time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=safe gpu=default`)
+	}
+	if f := AnalyzeLogs(dir, "").Findings; !strings.Contains(fmt.Sprint(f), "ran a model on the dedicated GPU") {
+		t.Fatalf("no pattern: %+v", f)
 	}
 }

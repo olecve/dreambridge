@@ -222,7 +222,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 		m.Model, m.Mode = c.model, string(c.mode)
 		writeMarker(m)
 	}
-	r.log.Info("model in use", "engine", c.engine, "model", c.model, "mode", c.mode)
+	r.log.Info("model in use", "engine", c.engine, "model", c.model, "mode", c.mode, "gpu", gpuInUse(c))
 	return nil
 }
 
@@ -602,4 +602,26 @@ func modeOr(m tui.GPUMode) tui.GPUMode {
 		return tui.ModeNormal
 	}
 	return m
+}
+
+// gpuInUse says what runs the model, for the log check: "none" (no local
+// model on sd-server), "default" (sd-server's default GPU, usually the
+// dedicated one), "integrated", "cpu", or "custom" when the user's own
+// sd-server arguments choose the backend.
+func gpuInUse(c config) string {
+	if c.engine != "sdserver" || c.model == "" {
+		return "none"
+	}
+	for _, a := range c.sdArgs {
+		if a == "--backend" || strings.HasPrefix(a, "--backend=") {
+			return "custom"
+		}
+	}
+	switch c.mode {
+	case tui.ModeIGPU:
+		return "integrated"
+	case tui.ModeCPU:
+		return "cpu"
+	}
+	return "default" // normal and safe mode
 }

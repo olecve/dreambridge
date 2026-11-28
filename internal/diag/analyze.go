@@ -40,6 +40,9 @@ type RunSummary struct {
 	EndKnown bool
 	Engine   string // last engine in use: "sdserver" or "fake"
 	Model    string // last model in use
+	// GPU is what ran the model, as logged: "none", "default" (usually the
+	// dedicated GPU), "integrated", "cpu", "custom", or "" if not logged.
+	GPU      string
 	Mode     string // its GPU mode
 	Done     int    // generations finished
 	Failed   int    // generations failed
@@ -147,9 +150,7 @@ func summarizeRun(path string, current bool) RunSummary {
 		case "model in use":
 			r.Engine = kv["engine"]
 			r.Model = baseName(kv["model"])
-			if r.Model == "" {
-				r.Model = kv["engine"]
-			}
+			r.GPU = kv["gpu"]
 			r.Mode = kv["mode"]
 			if r.Mode == "" && kv["safe_mode"] == "true" {
 				r.Mode = "safe"
@@ -202,10 +203,7 @@ func findings(runs []RunSummary) []Finding {
 			continue
 		}
 		finished++
-		// Only runs with a model on sd-server say anything about the GPU.
-		ranModel := r.Engine == "sdserver" && r.Model != ""
-		gentle := ranModel && (r.Mode == "igpu" || r.Mode == "cpu")
-		dedicated := ranModel && !gentle
+		gentle, dedicated := r.gpuUse()
 		if r.Clean {
 			if gentle {
 				cleanGentle++
@@ -223,10 +221,7 @@ func findings(runs []RunSummary) []Finding {
 			continue
 		}
 		when := r.Started.Format("Jan 2 15:04")
-		model := r.Model
-		if model == "" {
-			model = "no model"
-		}
+		model := r.modelName()
 		mode := r.Mode
 		if mode == "" {
 			mode = "normal"
@@ -241,7 +236,7 @@ func findings(runs []RunSummary) []Finding {
 			text = fmt.Sprintf("The run of %s (%s, %s mode) ended abruptly while no generation was running.", when, model, mode)
 		}
 		hint := "If the whole computer restarted, the GPU's load may have hit a power, heat or driver problem. Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."
-		if r.Engine != "sdserver" || r.Model == "" {
+		if gentle, dedicated := r.gpuUse(); !gentle && !dedicated && r.GPU != "custom" {
 			hint = "No model ran on sd-server, so the GPU was not in use: dreambridge was killed, or the computer restarted for another reason."
 		}
 		out = append(out, Finding{SevProblem, text, hint})
@@ -268,6 +263,36 @@ func findings(runs []RunSummary) []Finding {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
 	return out
+}
+
+func (r RunSummary) modelName() string {
+	switch {
+	case r.Model != "":
+		return r.Model
+	case r.Engine == "fake":
+		return "fake engine"
+	}
+	return "no model"
+}
+
+// gpuUse tells whether the run's model ran on the integrated GPU or CPU
+// (gentle) or on the default, usually dedicated, GPU. Runs without a local
+// model, or with a backend chosen by the user, are neither.
+func (r RunSummary) gpuUse() (gentle, dedicated bool) {
+	switch r.GPU {
+	case "integrated", "cpu":
+		return true, false
+	case "default":
+		return false, true
+	case "":
+		// Logged before the gpu field: decide by engine, model and mode.
+		if r.Engine != "sdserver" || r.Model == "" {
+			return false, false
+		}
+		gentle = r.Mode == "igpu" || r.Mode == "cpu"
+		return gentle, !gentle
+	}
+	return false, false
 }
 
 // monitorFindings looks for warning signs in a monitor line.
@@ -344,10 +369,7 @@ func (r RunSummary) Line() string {
 	case !r.EndKnown:
 		end = "end unknown"
 	}
-	model, mode := r.Model, r.Mode
-	if model == "" {
-		model = "no model"
-	}
+	model, mode := r.modelName(), r.Mode
 	if mode == "" {
 		mode = "normal"
 	}

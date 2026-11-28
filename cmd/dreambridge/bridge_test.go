@@ -215,3 +215,23 @@ func TestBridgeRestartAppliesSafeMode(t *testing.T) {
 		t.Fatalf("after restart: %+v", st)
 	}
 }
+
+func TestGPUInUse(t *testing.T) {
+	for _, tc := range []struct {
+		c    config
+		want string
+	}{
+		{config{engine: "fake"}, "none"},
+		{config{engine: "sdserver"}, "none"}, // external sd-server
+		{config{engine: "sdserver", model: "m.gguf", mode: tui.ModeNormal}, "default"},
+		{config{engine: "sdserver", model: "m.gguf", mode: tui.ModeSafe}, "default"},
+		{config{engine: "sdserver", model: "m.gguf", mode: tui.ModeIGPU}, "integrated"},
+		{config{engine: "sdserver", model: "m.gguf", mode: tui.ModeCPU}, "cpu"},
+		{config{engine: "sdserver", model: "m.gguf", sdArgs: []string{"--backend", "cpu"}}, "custom"},
+		{config{engine: "sdserver", model: "m.gguf", sdArgs: []string{"--backend=vulkan1"}}, "custom"},
+	} {
+		if got := gpuInUse(tc.c); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}
