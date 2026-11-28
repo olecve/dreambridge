@@ -544,7 +544,7 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "s":
 		return m.openModeMenu(), nil
 	case "l":
-		m.logFull, m.showFails = !m.logFull, false
+		m.logFull, m.showFails, m.showAnalysis = !m.logFull, false, false
 	case "f":
 		m.showFails, m.logFull, m.showAnalysis, m.failScroll = !m.showFails, false, false, 0
 	case "a":

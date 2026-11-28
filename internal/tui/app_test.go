@@ -743,6 +743,9 @@ func TestAnalysisScreen(t *testing.T) {
 	if mm := send(m, key("esc")); mm.showAnalysis {
 		t.Fatal("esc did not close the analysis")
 	}
+	if mm := send(m, key("l")); mm.showAnalysis || !mm.logFull {
+		t.Fatal("l from the analysis did not open the full log")
+	}
 }
 
 func TestAnalysisLiveFindings(t *testing.T) {
