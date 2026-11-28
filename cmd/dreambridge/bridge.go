@@ -138,6 +138,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 			sdURL, busy, err := freeSDURL(c.sdURL)
 			if err != nil {
 				r.sw.Set(nil, err)
+				r.record(diag.KindStart, err, c.model)
 				return err
 			}
 			if busy {
@@ -201,13 +202,19 @@ func (r *bridge) watch(proc *child) {
 
 func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
 
-// record adds a failure with sd-server's latest output, and logs it with
-// its hint, so plain mode shows the cause too.
+// record adds a failure and logs it with its hint, so plain mode shows the
+// cause too. Failures of sd-server and generations include sd-server's
+// latest output; others (downloads) do not, so they cannot borrow a hint
+// from unrelated sd-server lines.
 func (r *bridge) record(kind diag.Kind, err error, model string) diag.Failure {
-	f := r.failures.Add(diag.Failure{Kind: kind, Error: err.Error(), Model: filepath.Base(model), Output: r.tail.Lines()})
-	if model == "" {
-		f.Model = ""
+	f := diag.Failure{Kind: kind, Error: err.Error()}
+	if model != "" {
+		f.Model = filepath.Base(model)
 	}
+	if kind == diag.KindStart || kind == diag.KindCrash || kind == diag.KindGenerate {
+		f.Output = r.tail.Lines()
+	}
+	f = r.failures.Add(f)
 	r.log.Error("failure", "kind", kind, "err", err, "hint", f.Hint)
 	return f
 }

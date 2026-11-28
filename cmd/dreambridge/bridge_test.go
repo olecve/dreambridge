@@ -187,3 +187,13 @@ func TestBridgeReport(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadFailureDoesNotBorrowSDServerOutput(t *testing.T) {
+	b := testBridge(t)
+	b.tail.Write([]byte("ggml_vulkan: ErrorOutOfDeviceMemory\n")) // unrelated sd-server trouble
+	b.RecordFailure(diag.KindDownload, errors.New("HTTP 404 from huggingface.co"))
+	f := b.Failures()[0]
+	if len(f.Output) != 0 || strings.Contains(f.Hint, "memory") {
+		t.Fatalf("download failure took sd-server's output or hint: %+v", f)
+	}
+}

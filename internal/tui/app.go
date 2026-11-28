@@ -109,8 +109,9 @@ type (
 	}
 	dlProgressMsg struct{ done, total int64 }
 	dlDoneMsg     struct {
-		path string
-		err  error
+		path     string
+		err      error
+		canceled bool // stopped by the user; not a failure
 	}
 	statsMsg struct {
 		sample sysstat.Sample
@@ -229,8 +230,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case dlDoneMsg:
 		m.dl = nil
-		if msg.err != nil {
+		if msg.err != nil && !msg.canceled {
 			m.opt.Backend.RecordFailure(diag.KindDownload, msg.err)
+		}
+		if msg.canceled {
+			m.note, m.noteErr = "Download stopped; choose it again to resume.", false
+			m.buildItems("")
+		} else if msg.err != nil {
 			m.note, m.noteErr = "Download failed: "+msg.err.Error(), true
 			m.buildItems("")
 		} else {
@@ -414,10 +420,11 @@ func (m model) startDownload(rawURL, fileName, name string) (tea.Model, tea.Cmd)
 			default: // the UI is behind; the next update carries the new numbers
 			}
 		})
-		if ctx.Err() != nil && err != nil {
+		canceled := ctx.Err() != nil && err != nil
+		if canceled {
 			err = fmt.Errorf("stopped; choose it again to resume")
 		}
-		events <- dlDoneMsg{path, err}
+		events <- dlDoneMsg{path, err, canceled}
 	}()
 	return m, waitDownload(events)
 }

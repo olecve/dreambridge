@@ -125,7 +125,7 @@ type rule struct {
 }
 
 var rules = []rule{
-	{regexp.MustCompile(`(?i)out ?of ?(device )?memory|outofdevicememory|failed to allocate|cudamalloc failed|insufficient memory|not enough memory|alloc.*fail`),
+	{regexp.MustCompile(`(?i)out ?of ?(device )?memory|outofdevicememory|failed to allocate|cudamalloc failed|insufficient memory|not enough memory|alloc.*fail|0xc0000017|exit status -1073741801`),
 		"The GPU (or the computer) ran out of memory. Try a smaller image size, a smaller or quantized (.gguf) model, or start sd-server with --vae-tiling (dreambridge -model file -- --vae-tiling)."},
 	{regexp.MustCompile(`(?i)bad cpu type|exec format error|not a valid win32 application|%1 is not a valid`),
 		"This sd-server binary is built for another CPU or system, for example the Apple Silicon build on an Intel Mac. Use the package for this computer."},
@@ -141,7 +141,7 @@ var rules = []rule{
 		"A file was not found. Check the model path, and that the file is not still downloading."},
 	{regexp.MustCompile(`(?i)address already in use|only one usage of each socket address|bind.*fail`),
 		"A port is already in use, maybe by an sd-server or dreambridge that is still running. Close it, or restart the computer."},
-	{regexp.MustCompile(`(?i)signal: killed|exit status 137|exit status -1073741571|0xc00000fd`),
+	{regexp.MustCompile(`(?i)signal: killed|exit status 137`),
 		"sd-server was killed, most likely because the computer ran out of memory. Try a smaller model or image size."},
 	{regexp.MustCompile(`(?i)not ready|not reachable|no models loaded`),
 		"sd-server is not ready yet. Large models take a while to load; if this lasts minutes, look at sd-server's output below."},

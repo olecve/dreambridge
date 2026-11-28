@@ -514,3 +514,29 @@ func TestDashboardWritesReport(t *testing.T) {
 		t.Fatalf("sections %+v", b.reportSections)
 	}
 }
+
+func TestStoppedDownloadIsNotAFailure(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	started := make(chan struct{})
+	opt.Download = func(ctx context.Context, _, _ string, _ func(int64, int64)) (string, error) {
+		close(started)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	m = next.(model)
+	<-started
+	m = send(m, key("esc"))
+	m = send(m, cmd())
+	if len(b.Failures()) != 0 || !strings.Contains(m.note, "Download stopped") || m.noteErr {
+		t.Fatalf("failures %+v, note %q (error %v)", b.Failures(), m.note, m.noteErr)
+	}
+}

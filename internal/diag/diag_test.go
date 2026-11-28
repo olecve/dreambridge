@@ -21,6 +21,8 @@ func TestExplain(t *testing.T) {
 		{"sd-server exited: signal: killed", nil, "killed"},
 		{"download failed: HTTP 401: this file needs a login", nil, "needs an account"},
 		{"something new", []string{"all good"}, ""},
+		{"sd-server exited: exit status 0xc00000fd", nil, ""}, // a stack overflow, not memory
+		{"sd-server exited: exit status -1073741801", nil, "ran out of memory"},
 	}
 	for _, c := range cases {
 		got := Explain(c.err, c.output)
