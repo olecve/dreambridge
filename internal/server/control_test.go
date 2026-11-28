@@ -178,3 +178,40 @@ func TestControlUpscalerNeedsAnUpscalingEngine(t *testing.T) {
 type noUpscale struct{ engine.SDServer }
 
 func (noUpscale) Health(context.Context) error { return nil }
+
+// slowHealth blocks Health until released, so a test can switch models
+// while /status waits for it.
+type slowHealth struct {
+	engine.Fake
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (e *slowHealth) Health(context.Context) error {
+	select {
+	case e.entered <- struct{}{}:
+	default:
+	}
+	<-e.release
+	return nil
+}
+
+func TestStatusDoesNotPairOldSelectionWithNewModel(t *testing.T) {
+	eng := &slowHealth{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	c := &Control{Engine: eng, Model: Model{ID: "old"}, Log: quiet}
+	srv := newServer(t, c.Handler())
+
+	// Select the old model (its health check is released at once).
+	go func() { <-eng.entered; eng.release <- struct{}{} }()
+	post(t, srv.URL+"/select", `{"model_id":"old","width":512,"height":512}`)
+
+	got := make(chan map[string]any, 1)
+	go func() { got <- getJSON(t, srv.URL+"/status") }()
+	<-eng.entered // /status is checking the engine
+	c.SetModel(Model{ID: "new"}, nil)
+	close(eng.release)
+
+	if st := <-got; st["serving_model_id"] != nil || st["state"] != "idle" {
+		t.Fatalf("status after a switch during the check = %+v, want idle with no selection", st)
+	}
+}

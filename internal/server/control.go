@@ -62,6 +62,7 @@ type Control struct {
 	serving string // selected model id, empty when idle
 	width   int
 	height  int
+	rev     uint64 // changes with every SetModel
 }
 
 func (c *Control) Handler() http.Handler {
@@ -87,6 +88,7 @@ func (c *Control) SetModel(m Model, upscalers []Upscaler) {
 	defer c.mu.Unlock()
 	c.Model, c.Upscalers = m, upscalers
 	c.serving, c.width, c.height = "", 0, 0
+	c.rev++
 }
 
 func (c *Control) model() Model {
@@ -142,11 +144,6 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
 		return
 	}
-	if want := c.model().ID; body.ModelID != want && body.ModelID != upscalerModelID {
-		c.Log.Warn("select rejected", "id", requestID(r), "reason", "unknown model", "model", body.ModelID, "serving", want)
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
-		return
-	}
 	if body.Width == 0 {
 		body.Width = 512
 	}
@@ -154,12 +151,23 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 		body.Height = 512
 	}
 
-	// Only the selection is stored. /status asks the engine on every call, so
-	// it moves from starting to running when the model has loaded, and to
-	// error if sd-server crashes later.
+	// Check and store under one lock, so a model switch cannot slip in
+	// between and leave the old model selected. Only the selection is
+	// stored: /status asks the engine on every call, so it moves from
+	// starting to running when the model has loaded, and to error if
+	// sd-server crashes later.
 	c.mu.Lock()
-	c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
+	want := c.Model.ID
+	ok := body.ModelID == want || body.ModelID == upscalerModelID
+	if ok {
+		c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
+	}
 	c.mu.Unlock()
+	if !ok {
+		c.Log.Warn("select rejected", "id", requestID(r), "reason", "unknown model", "model", body.ModelID, "serving", want)
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
+		return
+	}
 
 	state, message := c.engineState(r.Context(), body.ModelID)
 	var err error
@@ -189,15 +197,28 @@ func (c *Control) engineState(ctx context.Context, modelID string) (state, messa
 }
 
 func (c *Control) status(w http.ResponseWriter, r *http.Request) {
-	c.mu.Lock()
-	serving, width, height := c.serving, c.width, c.height
-	c.mu.Unlock()
+	var serving, state, message, errorID string
+	var width, height int
+	// The health check takes time; if the model changed meanwhile, the
+	// answer would pair the old selection with the new engine, so try again.
+	for attempt := 0; attempt < 3; attempt++ {
+		c.mu.Lock()
+		rev := c.rev
+		serving, width, height = c.serving, c.width, c.height
+		c.mu.Unlock()
 
-	state, message, errorID := stateIdle, "", ""
-	if serving != "" {
-		state, message = c.engineState(r.Context(), serving)
-		if state == stateError {
-			errorID = serving
+		state, message, errorID = stateIdle, "", ""
+		if serving != "" {
+			state, message = c.engineState(r.Context(), serving)
+			if state == stateError {
+				errorID = serving
+			}
+		}
+		c.mu.Lock()
+		same := c.rev == rev && c.serving == serving
+		c.mu.Unlock()
+		if same {
+			break
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
