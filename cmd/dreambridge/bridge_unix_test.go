@@ -333,8 +333,8 @@ func TestUpscalersAreOfferedWithTheirFolder(t *testing.T) {
 		data, _ := os.ReadFile(argsFile)
 		args = strings.TrimSpace(string(data))
 	}
-	if !strings.Contains(args, "--model-dir "+models) {
-		t.Fatalf("args %q, want --model-dir %s", args, models)
+	if !strings.Contains(args, "--model-dir "+models) || !strings.Contains(args, "--completed-ttl-seconds 60") {
+		t.Fatalf("args %q, want --model-dir %s and a short job retention", args, models)
 	}
 	if !b.sw.CanUpscale() {
 		t.Fatal("upscaling should be on")
