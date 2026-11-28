@@ -116,6 +116,9 @@ func (m model) viewLoRAMenu() string {
 		titleStyle.Render("dreambridge") + "  " + boldStyle.Render("LoRAs") + dimStyle.Render("  (applied to every generation, from the next one)"),
 		"",
 	}
+	if st := m.opt.Backend.Status(); m.screen == screenRun && loraInactive(st) != "" {
+		lines = append(lines, warnStyle.Render("Not applied now: "+loraInactive(st)+". The choice is kept for a model you start."), "")
+	}
 	if len(lm.files) == 0 {
 		where := "a \"loras\" folder inside your models folder"
 		if len(m.opt.ModelDirs) > 0 {
@@ -154,4 +157,20 @@ func loraSummary(active []LoRA) string {
 		parts[i] = fmt.Sprintf("%s %.1f", strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel)), l.Weight)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// loraInactive says why chosen LoRAs are not applied now, or "" when they
+// are: only an sd-server that dreambridge started gets them. They stay
+// chosen for when one runs.
+func loraInactive(st Status) string {
+	switch {
+	case st.LoRADir != "":
+		return ""
+	case st.Engine == "fake":
+		return "the fake engine ignores LoRAs"
+	case st.Engine == "sd-server" && st.PID == 0:
+		return "an sd-server started outside dreambridge (-sd-url) gets no LoRAs"
+	default:
+		return "no model is running"
+	}
 }

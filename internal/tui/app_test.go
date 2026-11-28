@@ -1021,7 +1021,7 @@ func TestLoRAMenuExplainsWhereLoRAsGo(t *testing.T) {
 }
 
 func TestDashboardShowsActiveLoRAs(t *testing.T) {
-	b := &fakeBackend{}
+	b := &fakeBackend{loraDir: "/models/loras"}
 	b.loras = []LoRA{{Rel: "pixel/pixel-art-xl.safetensors", Weight: 0.8}}
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
@@ -1078,6 +1078,20 @@ func TestLoRAMenuListsTheRunningServersFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "other.safetensors"), []byte("x"), 0o644)
 	text := screenText(send(newModel(opt), size, key("w")))
 	if !strings.Contains(text, "mine") || strings.Contains(text, "other") {
+		t.Fatalf("menu:\n%s", text)
+	}
+}
+
+func TestDashboardMarksLoRAsTheEngineIgnores(t *testing.T) {
+	b := &fakeBackend{engine: "fake"}
+	b.loras = []LoRA{{Rel: "pixel.safetensors", Weight: 0.8}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	if text := screenText(m); !strings.Contains(text, "not applied: the fake engine ignores LoRAs") {
+		t.Fatalf("dashboard:\n%s", text)
+	}
+	if text := screenText(send(m, key("w"))); !strings.Contains(text, "Not applied now") {
 		t.Fatalf("menu:\n%s", text)
 	}
 }

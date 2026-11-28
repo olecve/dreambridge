@@ -248,7 +248,11 @@ func (m model) runTop(s snapshot, st Status, fails []diag.Failure) []string {
 	}
 	lines = append(lines, m.gpuLines()...)
 	if l := loraSummary(m.opt.Backend.LoRAs()); l != "" {
-		lines = append(lines, boldStyle.Render("LoRAs ")+okStyle.Render(l))
+		if why := loraInactive(st); why != "" {
+			lines = append(lines, boldStyle.Render("LoRAs ")+warnStyle.Render(l+" (not applied: "+why+")"))
+		} else {
+			lines = append(lines, boldStyle.Render("LoRAs ")+okStyle.Render(l))
+		}
 	}
 	if w := m.batteryWarning(st); w != "" {
 		lines = append(lines, w)
