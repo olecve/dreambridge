@@ -76,6 +76,7 @@ func (m model) viewPicker() string {
 			warnStyle.Render("files in a \"sdcpp\" folder next to dreambridge, or pass -sd-server-bin."), "")
 	}
 
+	listStart, cursorLine := len(lines), len(lines)
 	heading := ""
 	for i, it := range m.items {
 		var h string
@@ -102,8 +103,12 @@ func (m model) viewPicker() string {
 			lines = append(lines, line)
 			heading = h
 		}
+		if i == m.cursor {
+			cursorLine = len(lines)
+		}
 		lines = append(lines, m.itemLine(it, i == m.cursor, w))
 	}
+	listEnd := len(lines)
 	lines = append(lines, "")
 
 	switch {
@@ -151,7 +156,33 @@ func (m model) viewPicker() string {
 		pairs = append(pairs, "q", "quit")
 		footer = keyBar(w, pairs...)
 	}
+	// Keep the selected row on screen when the list is taller than the
+	// window, so Enter never acts on a row the user cannot see.
+	room := max(m.height, 1) - 1 - (len(lines) - (listEnd - listStart))
+	list := scrollWindow(lines[listStart:listEnd], cursorLine-listStart, room)
+	lines = append(append(append([]string(nil), lines[:listStart]...), list...), lines[listEnd:]...)
 	return m.frame(lines, footer)
+}
+
+// scrollWindow returns at most room of rows, keeping row cursor in view,
+// with a dim line where rows are cut off above or below.
+func scrollWindow(rows []string, cursor, room int) []string {
+	if len(rows) <= room || room < 3 {
+		return rows
+	}
+	first := 0
+	if cursor > room/2 {
+		first = cursor - room/2
+	}
+	first = min(first, len(rows)-room)
+	out := append([]string(nil), rows[first:first+room]...)
+	if first > 0 {
+		out[0] = dimStyle.Render(fmt.Sprintf("↑ %d more", first+1))
+	}
+	if below := len(rows) - (first + room); below > 0 {
+		out[len(out)-1] = dimStyle.Render(fmt.Sprintf("↓ %d more", below+1))
+	}
+	return out
 }
 
 func (m model) itemLine(it item, selected bool, width int) string {

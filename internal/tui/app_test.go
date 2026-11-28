@@ -1095,3 +1095,40 @@ func TestDashboardMarksLoRAsTheEngineIgnores(t *testing.T) {
 		t.Fatalf("menu:\n%s", text)
 	}
 }
+
+func TestLoRAMenuScrollsToTheSelectedRow(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	dir := filepath.Join(opt.DownloadDir, LoRAsDir)
+	os.MkdirAll(dir, 0o755)
+	for i := 0; i < 20; i++ {
+		os.WriteFile(filepath.Join(dir, fmt.Sprintf("lora%02d.safetensors", i)), []byte("x"), 0o644)
+	}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 100, Height: 14}, key("w"))
+	for i := 0; i < 15; i++ {
+		m = send(m, key("down"))
+	}
+	text := screenText(m)
+	if !strings.Contains(text, "› [ ] lora15") || !strings.Contains(text, "more") {
+		t.Fatalf("the selected LoRA is not on screen:\n%s", text)
+	}
+	if len(strings.Split(text, "\n")) > 14 {
+		t.Fatalf("taller than the window:\n%s", text)
+	}
+}
+
+func TestPickerScrollsToTheSelectedRow(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
+	opt.DownloadUpscaler = opt.DownloadLoRA
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	for i := 0; i < len(m.items)-1; i++ { // the list wraps around
+		m = send(m, key("down"))
+	}
+	if m.items[m.cursor].kind != itemFake {
+		t.Fatalf("cursor on %v, want the last row", m.items[m.cursor].kind)
+	}
+	text := screenText(m)
+	if !strings.Contains(text, "› Fake engine") || !strings.Contains(text, "more") {
+		t.Fatalf("the selected row is not on screen:\n%s", text)
+	}
+}

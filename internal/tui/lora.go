@@ -128,6 +128,7 @@ func (m model) viewLoRAMenu() string {
 			"No LoRAs installed. Put LoRA files (.safetensors) in "+where+",",
 			"or download one from the LoRAs group in the model picker.")
 	}
+	var rows []string
 	for i, f := range lm.files {
 		box, weight := "[ ]", ""
 		if w, on := activeLoRA(active, f.Rel); on {
@@ -139,8 +140,10 @@ func (m model) viewLoRAMenu() string {
 		} else {
 			row = "  " + row
 		}
-		lines = append(lines, fit(row, m.width))
+		rows = append(rows, fit(row, m.width))
 	}
+	// Header, the three lines below and the key bar stay; the list scrolls.
+	lines = append(lines, scrollWindow(rows, lm.cursor, max(m.height, 1)-len(lines)-4)...)
 	lines = append(lines, "",
 		dimStyle.Render("A LoRA must match the model's family: SD 1.5 LoRAs for SD 1.5 models, SDXL LoRAs for SDXL."),
 		dimStyle.Render("Many need a trigger word in the prompt; see the LoRA's page."))
