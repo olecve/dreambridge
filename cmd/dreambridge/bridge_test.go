@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/olecve/dreambridge/internal/tui"
+)
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func testBridge(t *testing.T) *bridge {
+	c := baseConfig()
+	c.host, c.localOnly = "127.0.0.1", true
+	c.port, c.controlPort = freePort(t), freePort(t)
+	c.fakeStepDelay = time.Millisecond
+	c.scheduler = "dpm"
+	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
+	b.outputsDir = t.TempDir()
+	if err := b.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	return b
+}
+
+func TestBridgeFakeEngineSelfTest(t *testing.T) {
+	b := testBridge(t)
+	if err := b.Health(context.Background()); err == nil {
+		t.Fatal("health should fail before a model is chosen")
+	}
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.WaitReady(context.Background(), 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.SelfTest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Width != 512 || res.Warning != "" {
+		t.Fatalf("result %+v", res)
+	}
+	if _, err := os.Stat(res.Path); err != nil {
+		t.Fatalf("test image not saved: %v", err)
+	}
+	if st := b.Status(); st.Engine != "fake" || st.GenPort != b.base.port || st.Addrs != nil {
+		t.Fatalf("status %+v", st)
+	}
+	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(b.base.controlPort) + "/models")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("control port: %v", err)
+	}
+	resp.Body.Close()
+}
+
+func TestBridgeMissingSDServer(t *testing.T) {
+	b := testBridge(t)
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	os.Chdir(t.TempDir())
+	if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); !errors.Is(err, errSDServerNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestWithModelResetsDefaultsBetweenModels(t *testing.T) {
+	c := baseConfig()
+	sdxs := withModel(c, tui.Choice{ModelPath: "/m/sdxs-512.gguf"})
+	if sdxs.steps != 1 || sdxs.cfg != 1 || sdxs.modelID != "sdxs-512" || sdxs.engine != "sdserver" {
+		t.Fatalf("sdxs %+v", sdxs)
+	}
+	xl := withModel(sdxs, tui.Choice{ModelPath: "/m/sd_xl_base_1.0.safetensors"})
+	if xl.steps != defaultSteps || xl.cfg != defaultCFG || !xl.isSDXL || xl.modelSize != 1024 {
+		t.Fatalf("switching from sdxs to sdxl kept old settings: %+v", xl)
+	}
+	fake := withModel(xl, tui.Choice{Fake: true})
+	if fake.engine != "fake" || fake.model != "" || fake.isSDXL || fake.modelSize != defaultSize || fake.modelID != "fake" {
+		t.Fatalf("fake %+v", fake)
+	}
+	ext := withModel(c, tui.Choice{External: true})
+	if ext.engine != "sdserver" || ext.model != "" {
+		t.Fatalf("external %+v", ext)
+	}
+}

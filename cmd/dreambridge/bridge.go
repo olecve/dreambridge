@@ -1,0 +1,230 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/selftest"
+	"github.com/olecve/dreambridge/internal/server"
+	"github.com/olecve/dreambridge/internal/tui"
+)
+
+// bridge owns the two HTTP ports and the engine behind them. The ports stay
+// open for the whole run; Use swaps the model (and the sd-server process)
+// behind them, so clients do not have to reconnect.
+type bridge struct {
+	base       config
+	log        *slog.Logger
+	logOut     io.Writer // sd-server output goes here too
+	logPath    string
+	outputsDir string
+
+	sw      *engine.Switch
+	ctl     *server.Control
+	servers []*http.Server
+	// serveErr gets the first error of an HTTP server.
+	serveErr chan error
+	// childErr gets an error when the sd-server we started exits by itself.
+	childErr chan error
+
+	mu   sync.Mutex
+	proc *child
+	cur  config // settings of the model in use
+}
+
+func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
+	r := &bridge{
+		base: base, log: log, logOut: logOut, logPath: logPath,
+		outputsDir: outputsDir(),
+		sw:         &engine.Switch{},
+		serveErr:   make(chan error, 2),
+		childErr:   make(chan error, 1),
+	}
+	gen := &server.Generation{Engine: r.sw, Log: log, Events: events}
+	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: gen.Handler()}}
+	if base.controlPort != 0 {
+		device, _ := os.Hostname()
+		r.ctl = &server.Control{
+			Engine: r.sw, Device: device, Version: "dreambridge " + version, Log: log, Events: events,
+		}
+		r.servers = append(r.servers, &http.Server{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.controlPort)), Handler: r.ctl.Handler()})
+	}
+	return r
+}
+
+// Listen opens both ports.
+func (r *bridge) Listen() error {
+	for _, s := range r.servers {
+		ln, err := net.Listen("tcp", s.Addr)
+		if err != nil {
+			return fmt.Errorf("%w (is another dreambridge or Local Dream backend running?)", err)
+		}
+		r.log.Info("listening", "addr", s.Addr)
+		go func() {
+			if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				r.serveErr <- err
+			}
+		}()
+	}
+	for _, a := range append(r.addrs(), "localhost") {
+		r.log.Info("connect to", "control", fmt.Sprintf("http://%s:%d", a, r.base.controlPort), "generation", fmt.Sprintf("http://%s:%d", a, r.base.port))
+	}
+	return nil
+}
+
+// Use switches to a model: the fake engine, a model file for sd-server, or
+// an already running sd-server (External).
+func (r *bridge) Use(choice tui.Choice) error {
+	c := withModel(r.base, choice)
+	if c.engine == "sdserver" && c.model != "" && c.sdServerBin == "" {
+		if c.sdServerBin = findSDServer(); c.sdServerBin == "" {
+			return errSDServerNotFound
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.proc != nil {
+		r.sw.Set(nil, errors.New("switching models"))
+		r.proc.stop(r.log)
+		r.proc = nil
+	}
+
+	var upscalers []server.Upscaler
+	switch c.engine {
+	case "fake":
+		r.sw.Set(&engine.Fake{StepDelay: c.fakeStepDelay}, nil)
+		upscalers = []server.Upscaler{{ID: "fake-4x", Path: "fake-4x"}}
+	case "sdserver":
+		sd := &engine.SDServer{BaseURL: c.sdURL}
+		if c.sdServerBin != "" && c.model != "" {
+			proc, err := startSDServer(c, r.logOut, r.log)
+			if err != nil {
+				r.sw.Set(nil, err)
+				return err
+			}
+			r.proc = proc
+			go r.watch(proc)
+			go waitHealthy(context.Background(), sd, proc, r.log)
+		}
+		r.sw.Set(sd, nil)
+	}
+	if r.ctl != nil {
+		r.ctl.Upscalers = upscalers
+		r.ctl.SetModel(server.Model{
+			ID: c.modelID, Name: c.modelName, Description: "served by dreambridge (" + c.engine + ")",
+			IsSDXL: c.isSDXL, GenerationSize: c.modelSize, Steps: c.steps, CFG: c.cfg, Scheduler: c.scheduler,
+		})
+	}
+	r.cur = c
+	r.log.Info("model in use", "engine", c.engine, "model", c.model)
+	return nil
+}
+
+// watch reports an sd-server that exits by itself.
+func (r *bridge) watch(proc *child) {
+	<-proc.exited
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.proc != proc {
+		return // stopped on purpose
+	}
+	err := fmt.Errorf("sd-server exited: %v", proc.err)
+	r.log.Error("sd-server stopped", "err", proc.err)
+	r.sw.Set(nil, err)
+	r.proc = nil
+	select {
+	case r.childErr <- err:
+	default:
+	}
+}
+
+func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
+
+// SelfTest generates one image through our own /generate endpoint.
+func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
+	r.mu.Lock()
+	c := r.cur
+	r.mu.Unlock()
+	return selftest.Run(ctx, selftest.Options{
+		BaseURL: fmt.Sprintf("http://127.0.0.1:%d", r.base.port),
+		OutDir:  r.outputsDir,
+		Steps:   c.steps, CFG: c.cfg, Width: c.modelSize, Height: c.modelSize,
+	})
+}
+
+// Status describes the bridge for the dashboard.
+func (r *bridge) Status() tui.Status {
+	r.mu.Lock()
+	c := r.cur
+	r.mu.Unlock()
+	model := c.modelName
+	if c.model != "" {
+		model = filepath.Base(c.model)
+	}
+	return tui.Status{
+		Engine: r.sw.Name(), Model: model,
+		ControlPort: r.base.controlPort, GenPort: r.base.port,
+		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
+		LogPath: r.logPath, OutputsDir: r.outputsDir,
+	}
+}
+
+// WaitReady waits until the engine answers its health check.
+func (r *bridge) WaitReady(ctx context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var last error
+	for {
+		if last = r.Health(ctx); last == nil {
+			return nil
+		}
+		select {
+		case err := <-r.childErr:
+			return err
+		case <-ctx.Done():
+			return fmt.Errorf("not ready after %s: %v", timeout, last)
+		case <-tick.C:
+		}
+	}
+}
+
+// Close stops sd-server and the HTTP servers.
+func (r *bridge) Close() {
+	r.mu.Lock()
+	if r.proc != nil {
+		r.proc.stop(r.log)
+		r.proc = nil
+	}
+	r.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, s := range r.servers {
+		_ = s.Shutdown(ctx)
+	}
+}
+
+func (r *bridge) addrs() []string {
+	if r.base.localOnly || (r.base.host != "" && r.base.host != "0.0.0.0") {
+		return nil
+	}
+	return tui.LANAddrs()
+}
+
+// outputsDir is where test images are saved: an "outputs" folder next to
+// the models folder (in a release package, next to dreambridge).
+func outputsDir() string {
+	return filepath.Join(filepath.Dir(downloadDir(modelDirs())), "outputs")
+}
