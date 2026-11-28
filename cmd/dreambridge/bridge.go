@@ -59,6 +59,7 @@ type bridge struct {
 	mode      tui.GPUMode // GPU mode for the next start
 	igpu      gpuDevice   // the integrated GPU, once detected
 	igpuOnce  sync.Once
+	igpuBusy  bool     // DetectIGPU is looking
 	listening []string // bound addresses, set by Listen
 }
 
@@ -141,6 +142,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 			return err
 		}
 		c.igpuBackend = dev.Backend
+		r.mu.Lock()
+		r.igpu = dev // names it on the dashboard
+		r.mu.Unlock()
 		r.log.Info("using the integrated GPU", "device", dev.Name, "backend", dev.Backend)
 	}
 
@@ -328,7 +332,19 @@ func (r *bridge) Mode() tui.GPUMode {
 
 // DetectIGPU finds the integrated GPU in the background, once, so the UI can
 // offer its mode. Without sd-server or an integrated GPU, it is not offered.
-func (r *bridge) DetectIGPU() { r.igpuOnce.Do(func() { go r.detectIGPU() }) }
+func (r *bridge) DetectIGPU() {
+	r.igpuOnce.Do(func() {
+		r.mu.Lock()
+		r.igpuBusy = true
+		r.mu.Unlock()
+		go func() {
+			r.detectIGPU()
+			r.mu.Lock()
+			r.igpuBusy = false
+			r.mu.Unlock()
+		}()
+	})
+}
 
 func (r *bridge) detectIGPU() {
 	bin := r.base.sdServerBin
@@ -455,7 +471,7 @@ func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
 func (r *bridge) Status() tui.Status {
 	r.mu.Lock()
 	c := r.cur
-	igpuName := r.igpu.Name
+	igpuName, igpuBusy := r.igpu.Name, r.igpuBusy
 	listening := append([]string(nil), r.listening...)
 	pid := 0
 	if r.proc != nil && r.proc.cmd.Process != nil {
@@ -472,7 +488,7 @@ func (r *bridge) Status() tui.Status {
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
-		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName,
+		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
 	}
 }
 

@@ -204,12 +204,6 @@ func run(cfg config) int {
 		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
 	}
 	rt.SetMode(cfg.mode)
-	// The probe runs sd-server --list-devices, which loads the GPU driver:
-	// CPU only mode, chosen when the GPU crashes the computer, waits until
-	// the GPU mode menu needs it.
-	if cfg.mode != tui.ModeCPU {
-		rt.DetectIGPU()
-	}
 	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode), LogPath: logPath})
 	defer removeMarker()
 	if err := rt.Listen(); err != nil {

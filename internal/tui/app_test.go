@@ -41,6 +41,7 @@ type fakeBackend struct {
 	pid      int
 	igpu     string // integrated GPU name, "" for none
 	detects  int    // DetectIGPU calls
+	pending  bool   // still looking for the integrated GPU
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -99,7 +100,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -767,5 +768,13 @@ func TestNoAnalysisWithoutAnalyzer(t *testing.T) {
 	m := send(newModel(opt), size, startedMsg{}, key("a"))
 	if m.showAnalysis || strings.Contains(screenText(m), "a analysis") {
 		t.Fatal("analysis without an analyzer")
+	}
+}
+
+func TestGPUModeMenuWhileLookingForIGPU(t *testing.T) {
+	b := &fakeBackend{pending: true}
+	text := screenText(send(newModel(testOptions(t, b)), size, key("s")))
+	if !strings.Contains(text, "looking for an integrated GPU…") || strings.Contains(text, "no integrated GPU found") {
+		t.Fatalf("menu:\n%s", text)
 	}
 }

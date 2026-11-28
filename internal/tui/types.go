@@ -38,6 +38,8 @@ type Status struct {
 	// IGPU names the integrated GPU, or is "" when there is none (or it is
 	// not known yet). The integrated GPU mode is offered only with one.
 	IGPU string
+	// IGPUPending is true while the integrated GPU is being looked for.
+	IGPUPending bool
 }
 
 // Backend is what the terminal UI controls.

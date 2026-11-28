@@ -585,7 +585,10 @@ func (m model) viewModeMenu() string {
 			note = st.IGPU + ": " + note
 		}
 		available := m.modeAvailable(mode)
-		if !available {
+		switch {
+		case !available && st.IGPUPending:
+			note = "looking for an integrated GPU…"
+		case !available:
 			note = "not available on this computer (no integrated GPU found)"
 		}
 		mark := ""
