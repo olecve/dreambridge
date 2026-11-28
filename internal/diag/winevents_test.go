@@ -183,6 +183,9 @@ func TestEventPatterns(t *testing.T) {
 		crash(at(27, 10), whea(at(27, 11)), power(at(27, 11))),
 		crash(at(26, 10), whea(at(26, 11)), power(at(26, 11))),
 	}
+	// A clean run on the evening of the 27th: after it, dreambridge did not
+	// run until the restart on the 28th.
+	runs = append([]RunSummary{{Started: at(27, 20), EndKnown: true, Clean: true}}, runs...)
 	all := []SystemEvent{power(at(28, 9)), whea(at(27, 11)), power(at(27, 11)), whea(at(26, 11)), power(at(26, 11))}
 	fs := fmt.Sprint(eventFindings(runs, all))
 	if !strings.Contains(fs, "Windows' records of all 2 recorded crashes point at a hardware error (WHEA).") {
@@ -193,13 +196,13 @@ func TestEventPatterns(t *testing.T) {
 		t.Errorf("no outside restart: %s", fs)
 	}
 	// Different causes are listed, not blamed.
-	runs[1] = crash(at(26, 10), power(at(26, 11)))
+	runs[2] = crash(at(26, 10), power(at(26, 11)))
 	fs = fmt.Sprint(eventFindings(runs, nil))
 	if !strings.Contains(fs, "point at different causes: a hardware error (WHEA): 1; unclean restarts without a recorded stop code") {
 		t.Errorf("mixed causes: %s", fs)
 	}
 	// One recorded crash is no pattern.
-	if fs := eventFindings(runs[:1], nil); len(fs) != 0 {
+	if fs := eventFindings(runs[:2], nil); len(fs) != 0 {
 		t.Errorf("pattern from one crash: %+v", fs)
 	}
 }
@@ -224,5 +227,29 @@ func TestCrashCause(t *testing.T) {
 		if got := crashCause(tc.evs); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.evs, got, tc.want)
 		}
+	}
+}
+
+func TestOutsideRestartsCountedOnce(t *testing.T) {
+	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.Local) }
+	rec := func(provider string, id int, tm time.Time, data map[string]string) SystemEvent {
+		if data == nil {
+			data = map[string]string{}
+		}
+		return SystemEvent{Time: tm, Provider: provider, ID: id, Level: 1, Data: data}
+	}
+	runs := []RunSummary{{Started: at(26, 8, 0), EndKnown: true, Clean: true}}
+	events := []SystemEvent{
+		// A blue screen leaves two records at the same boot: one restart.
+		rec(providerKernelPower, 41, at(27, 9, 0), map[string]string{"BugcheckCode": "278"}),
+		rec(providerBugCheck, 1001, at(27, 9, 1), map[string]string{"param1": "0x00000116 (0x0)"}),
+		// A restart recorded only as 6008.
+		rec(providerEventLog, 6008, at(28, 9, 0), nil),
+		// Before the oldest kept log: dreambridge may have run then.
+		rec(providerKernelPower, 41, at(25, 9, 0), map[string]string{"BugcheckCode": "0"}),
+	}
+	fs := fmt.Sprint(eventFindings(runs, events))
+	if !strings.Contains(fs, "restarted unexpectedly 2 times") {
+		t.Fatalf("findings %s", fs)
 	}
 }

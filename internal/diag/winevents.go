@@ -373,12 +373,15 @@ func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
 			out = append(out, Finding{SevWarn, fmt.Sprintf("Windows' records of %d crashes point at different causes: %s.", recorded, strings.Join(parts, "; ")), ""})
 		}
 	}
-	// Restarts that no run explains: the problem is not only dreambridge's.
+	// Restarts while dreambridge surely did not run: the problem is not only
+	// dreambridge's. Only within the kept logs, and not after a run that
+	// ended abruptly, where the crash may have been dreambridge's.
 	outside := 0
-	for _, e := range events {
-		if (e.Kind() == EventUncleanRestart || e.Kind() == EventBlueScreen) && !matched[e.Time] {
-			outside++
+	for _, rs := range restarts(events) {
+		if rs.matched(matched) || !notRunningAt(runs, rs.Time) {
+			continue
 		}
+		outside++
 	}
 	if outside > 0 {
 		out = append(out, Finding{SevWarn,
@@ -386,6 +389,66 @@ func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
 			"So it is not only dreambridge's load: a game or a stress test (for example FurMark) likely triggers it too, which points at the computer rather than this app."})
 	}
 	return out
+}
+
+// restart is one unexpected restart: the boot records Windows wrote for
+// it, within minutes of each other.
+type restart struct {
+	Time   time.Time // the first record
+	Events []SystemEvent
+}
+
+func (rs restart) matched(m map[time.Time]bool) bool {
+	for _, e := range rs.Events {
+		if m[e.Time] {
+			return true
+		}
+	}
+	return false
+}
+
+// restarts groups boot records (Kernel-Power 41, blue screens, 6008, fatal
+// hardware errors) into restarts, oldest first.
+func restarts(events []SystemEvent) []restart {
+	var boots []SystemEvent
+	for _, e := range events {
+		if bootEvent(e) {
+			boots = append(boots, e)
+		}
+	}
+	sort.Slice(boots, func(i, j int) bool { return boots[i].Time.Before(boots[j].Time) })
+	var out []restart
+	for _, e := range boots {
+		if n := len(out); n > 0 && e.Time.Sub(out[n-1].Time) <= 10*time.Minute {
+			out[n-1].Events = append(out[n-1].Events, e)
+			continue
+		}
+		out = append(out, restart{Time: e.Time, Events: []SystemEvent{e}})
+	}
+	return out
+}
+
+// notRunningAt tells whether the logs show that dreambridge was not running
+// before the restart at boot: it is after the oldest kept log, and not
+// between a run that did not end cleanly and the next run. A run that ended
+// cleanly did not crash.
+func notRunningAt(runs []RunSummary, boot time.Time) bool {
+	if len(runs) == 0 || !boot.After(runs[len(runs)-1].Started) {
+		return false // older than the kept logs
+	}
+	for i, r := range runs { // newest first
+		if r.Current || r.Clean {
+			continue
+		}
+		next := time.Now()
+		if i > 0 {
+			next = runs[i-1].Started
+		}
+		if !boot.Before(r.Started) && !boot.After(next) {
+			return false
+		}
+	}
+	return true
 }
 
 func times(n int) string {
