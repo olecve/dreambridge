@@ -25,6 +25,7 @@ type dglMock struct {
 	polls     int
 	source    string
 	fail      string // a job error message, or ""
+	scale     int    // the upscaler's scale; 0 means 4
 	hang      bool   // the job never ends
 	cancelled bool
 }
@@ -71,8 +72,12 @@ func (d *dglMock) handler(t *testing.T) http.Handler {
 				return
 			}
 			b := in.Bounds()
+			scale := d.scale
+			if scale == 0 {
+				scale = 4
+			}
 			var buf bytes.Buffer
-			png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, b.Dx()*4, b.Dy()*4)))
+			png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, b.Dx()*scale, b.Dy()*scale)))
 			json.NewEncoder(w).Encode(map[string]any{"id": "job_1", "status": "completed", "result": map[string]any{
 				"type": "dict", "media": []map[string]string{{"name": "result", "mime_type": "image/png", "b64_json": base64.StdEncoding.EncodeToString(buf.Bytes())}},
 			}})
@@ -187,5 +192,14 @@ func TestSDServerUpscaleResolvesTheClientsToken(t *testing.T) {
 	quoted, _ := json.Marshal(file)
 	if !strings.Contains(d.source, "load_upscaler("+string(quoted)) {
 		t.Fatalf("script:\n%s", d.source)
+	}
+}
+
+func TestSDServerUpscaleRejectsAnUpscalerThatIsNot4x(t *testing.T) {
+	d := &dglMock{scale: 2}
+	s := upscaleEngine(t, d, "2x-mosr.pth")
+	_, err := s.Upscale(context.Background(), image.NewNRGBA(image.Rect(0, 0, 5, 3)), "2x-mosr.pth")
+	if err == nil || !strings.Contains(err.Error(), "not 4x") {
+		t.Fatalf("err = %v", err)
 	}
 }

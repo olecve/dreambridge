@@ -57,7 +57,17 @@ func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath st
 			if err != nil {
 				return nil, fmt.Errorf("sd-server upscale result: %w", err)
 			}
-			return png.Decode(bytes.NewReader(data))
+			out, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				return nil, fmt.Errorf("sd-server upscale result: %w", err)
+			}
+			// /upscale promises 4x, like Local Dream; a 2x MoSR model would
+			// otherwise send back a smaller image without a word.
+			ib, ob := img.Bounds(), out.Bounds()
+			if ob.Dx() != 4*ib.Dx() || ob.Dy() != 4*ib.Dy() {
+				return nil, fmt.Errorf("this upscaler is not 4x: it made %dx%d from %dx%d; use a 4x upscaler", ob.Dx(), ob.Dy(), ib.Dx(), ib.Dy())
+			}
+			return out, nil
 		}
 	}
 	return nil, errors.New("sd-server upscale job returned no image")
