@@ -545,6 +545,11 @@ func (r *bridge) Close() {
 	for _, s := range r.servers {
 		_ = s.Shutdown(ctx)
 	}
+	// The ports are closed, so no new image copies start; finish the
+	// running ones.
+	if err := r.gen.WaitKept(ctx); err != nil {
+		r.log.Warn("image copies were still being saved at exit", "err", err)
+	}
 }
 
 // hosts are the addresses clients should use. With all interfaces, that is

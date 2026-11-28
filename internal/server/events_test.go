@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,4 +245,26 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+func TestWaitKeptWaitsForRunningCopies(t *testing.T) {
+	release := make(chan struct{})
+	var done atomic.Bool
+	g := &Generation{Engine: &engine.Fake{}, Log: quiet,
+		Keep: func(string, image.Image, []byte, uint32) {
+			<-release
+			done.Store(true)
+		}}
+	srv := newGenWith(t, g)
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64}`).Body)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := g.WaitKept(ctx); err == nil {
+		t.Fatal("WaitKept returned while a copy was still being saved")
+	}
+	close(release)
+	if err := g.WaitKept(context.Background()); err != nil || !done.Load() {
+		t.Fatalf("WaitKept: %v, done %v", err, done.Load())
+	}
 }

@@ -47,6 +47,7 @@ type Generation struct {
 	// keepSlots limits the Keep calls that run at once. Each holds an image,
 	// so saves that fall behind (a slow or stalled disk) must not pile up.
 	keepSlots chan struct{}
+	keeping   sync.WaitGroup // running Keep calls, for WaitKept
 
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
@@ -428,10 +429,29 @@ func (g *Generation) keep(id string, img image.Image, pngData []byte, seed uint3
 		g.Log.Warn("image copy skipped: earlier copies are still being saved", "id", id)
 		return
 	}
+	g.keeping.Add(1)
 	go func() {
+		defer g.keeping.Done()
 		defer func() { <-g.keepSlots }()
 		g.Keep(id, img, pngData, seed)
 	}()
+}
+
+// WaitKept waits for running Keep calls, so a copy is not cut off when the
+// program exits, or until ctx ends. Call it after the HTTP server has shut
+// down, so no new calls start.
+func (g *Generation) WaitKept(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		g.keeping.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (g *Generation) initSlots() {
