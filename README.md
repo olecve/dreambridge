@@ -247,7 +247,7 @@ Test  test image saved (512x512, 0.4s): C:\dreambridge\outputs\test-20261128-122
 Requests
   12:23:54  192.168.1.31    POST /generate  200  0.4s
 ───────────────────────────────────────────────────────────────────────────────
-Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge.log
+Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-122349.log
   ...
  t  test image   o  outputs   m  change model   l  full log   ↑↓  scroll log   q  quit
 ```
@@ -267,8 +267,10 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge.log
   `sd-server`'s CPU is in % of one core, so it goes above 100 % when it uses several cores. The bars turn yellow at
   60 % and red at 85 %. GPU use is not shown; on Apple Silicon, GPU memory is part of the memory figure.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
-- **The full log**, including `sd-server`'s output, is written to a file: `~/Library/Caches/dreambridge/` on macOS,
-  `%LocalAppData%\dreambridge\` on Windows, `~/.cache/dreambridge/` on Linux.
+- **The full log**, including `sd-server`'s output, is written to a file per run, `dreambridge-<date>-<time>.log`,
+  in `~/Library/Caches/dreambridge/` on macOS, `%LocalAppData%\dreambridge\` on Windows and `~/.cache/dreambridge/`
+  on Linux. The last 10 runs are kept, so the log of a run that crashed is still there after a restart. Plain and
+  `-test` mode write the same file.
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
 

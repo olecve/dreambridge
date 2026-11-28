@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,25 @@ func TestFindSDServerInSdcppFolder(t *testing.T) {
 	want, _ := filepath.EvalSymlinks(filepath.Join(dir, "sdcpp", name))
 	if gotReal, _ := filepath.EvalSymlinks(got); gotReal != want {
 		t.Fatalf("findSDServer = %q, want %q", got, want)
+	}
+}
+
+func TestPruneLogsKeepsNewest(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"dreambridge-20261101-100000.log", "dreambridge-20261102-100000.log",
+		"dreambridge-20261103-100000.log", "dreambridge-20261104-100000.log", "other.txt",
+	} {
+		os.WriteFile(filepath.Join(dir, name), nil, 0o644)
+	}
+	pruneLogs(dir, 2)
+	left, _ := filepath.Glob(filepath.Join(dir, "*"))
+	var names []string
+	for _, p := range left {
+		names = append(names, filepath.Base(p))
+	}
+	want := "dreambridge-20261103-100000.log dreambridge-20261104-100000.log other.txt"
+	if strings.Join(names, " ") != want {
+		t.Fatalf("left %v, want %s", names, want)
 	}
 }

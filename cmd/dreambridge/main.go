@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -120,18 +121,20 @@ func run(cfg config) int {
 	}
 	useTUI := !cfg.plain && !cfg.selfTest && tui.IsTerminal(os.Stdout) && tui.IsTerminal(os.Stdin)
 
-	// Logging: the terminal UI owns the screen, so logs go to its log pane
-	// and to a file; in plain mode they go to stderr.
+	// Logging: the terminal UI owns the screen, so logs go to its log pane;
+	// in plain mode they go to stderr. Both also go to a file per run.
 	var logOut io.Writer = os.Stderr
 	var state *tui.State
-	logPath := ""
 	if useTUI {
 		state = tui.NewState()
 		logOut = state
-		if f, path, err := openLogFile(); err == nil {
-			defer f.Close()
-			logOut, logPath = io.MultiWriter(state, f), path
-		}
+	}
+	logPath := ""
+	if f, path, err := openLogFile(time.Now()); err == nil {
+		defer f.Close()
+		logOut, logPath = io.MultiWriter(logOut, f), path
+	} else {
+		fmt.Fprintln(os.Stderr, "dreambridge: no log file:", err)
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{ReplaceAttr: shortTime}))
 
@@ -297,19 +300,43 @@ func withModel(c config, choice tui.Choice) config {
 	return c
 }
 
-// openLogFile creates the log file for this run in the user's cache folder.
-func openLogFile() (*os.File, string, error) {
+// keepLogs is how many log files of earlier runs are kept.
+const keepLogs = 10
+
+// logDir is where log files go: the user's cache folder.
+func logDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		dir = os.TempDir()
 	}
-	dir = filepath.Join(dir, "dreambridge")
+	return filepath.Join(dir, "dreambridge")
+}
+
+// openLogFile creates a new log file for this run, named by its start time,
+// and deletes the oldest ones so that keepLogs remain. Earlier runs' logs
+// survive a restart, which is when they are needed after a crash.
+func openLogFile(now time.Time) (*os.File, string, error) {
+	dir := logDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, "", err
 	}
-	path := filepath.Join(dir, "dreambridge.log")
-	f, err := os.Create(path)
-	return f, path, err
+	path := filepath.Join(dir, "dreambridge-"+now.Format("20060102-150405")+".log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, "", err
+	}
+	pruneLogs(dir, keepLogs)
+	return f, path, nil
+}
+
+// pruneLogs deletes all but the newest keep run logs in dir. The names sort
+// by time, so the oldest come first.
+func pruneLogs(dir string, keep int) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "dreambridge-*.log"))
+	sort.Strings(matches)
+	for i := 0; i < len(matches)-keep; i++ {
+		_ = os.Remove(matches[i])
+	}
 }
 
 // shortTime prints log times as 15:04:05, which fits the log pane.
