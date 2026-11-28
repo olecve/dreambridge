@@ -27,6 +27,13 @@ var Catalog = []CatalogModel{
 		Note: "the classic base model; 512x512, 20 steps, CFG 7",
 	},
 	{
+		Name: "Stable Diffusion 1.5 Q4_0",
+		File: "stable-diffusion-v1-5-pruned-emaonly-Q4_0.gguf",
+		URL:  "https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/resolve/main/stable-diffusion-v1-5-pruned-emaonly-Q4_0.gguf",
+		Size: 1566768416,
+		Note: "quantized, for GPUs with little memory (Intel Macs); 512x512, 20 steps, CFG 7",
+	},
+	{
 		Name: "CyberRealistic (SD 1.5, final)",
 		File: "CyberRealistic_FINAL_FP16.safetensors",
 		URL:  "https://huggingface.co/cyberdelia/CyberRealistic/resolve/main/CyberRealistic_FINAL_FP16.safetensors",

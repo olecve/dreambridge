@@ -478,8 +478,8 @@ devices are on the same network (some guest Wi-Fi networks block devices from se
 
 ### Download models
 
-The model picker lists four predefined models under **Download** (SDXS-512, Stable Diffusion 1.5, CyberRealistic,
-SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entry.
+The model picker lists five predefined models under **Download** (SDXS-512, Stable Diffusion 1.5, Stable Diffusion 1.5
+Q4_0, CyberRealistic, SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entry.
 
 - Choose a predefined model, or **Paste a link…** and paste (Ctrl+V, Cmd+V, or right-click in the Windows console).
 - **Links that work:** a direct file link; a Hugging Face file page (`.../blob/main/file.safetensors` is turned into
@@ -496,6 +496,7 @@ SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entr
 |---|---|---|---|
 | [SDXS-512 Q8_0](https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF) | 683 MB | `steps 1`, `cfg 1` | Smallest. Very fast, low quality. Good for checking the setup |
 | [SD 1.5 fp16](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive) (`v1-5-pruned-emaonly-fp16.safetensors`) | 2.1 GB | 20 steps, cfg 7, 512×512 | The same family the phone runs, so timings are comparable |
+| [SD 1.5 Q4_0](https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF) (`stable-diffusion-v1-5-pruned-emaonly-Q4_0.gguf`) | 1.6 GB | 20 steps, cfg 7, 512×512 | The UNet in 4 bits, about 0.5 GB of GPU memory instead of 1.6 GB. For GPUs with little memory, like an Intel Mac's. Slightly lower quality |
 | SDXL fine-tunes | ~6.5 GB | 20–30 steps, cfg 5–7, 1024×1024 | Better quality. Tight on 8 GB GPUs |
 | FLUX.2 Klein, Qwen Image, Z-Image | varies | see the stable-diffusion.cpp docs | Need extra files (text encoder, VAE) passed as more `sd-server` arguments |
 
