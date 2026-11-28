@@ -1,12 +1,15 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"image"
 	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,5 +170,103 @@ func TestSlowProgressDeliveryIsNotEngineTime(t *testing.T) {
 	defer ev.mu.Unlock()
 	if ev.timing.Progress < 300*time.Millisecond || ev.timing.Engine > 200*time.Millisecond {
 		t.Fatalf("timing %+v: slow progress delivery counted as engine time", ev.timing)
+	}
+}
+
+func TestKeepGetsEveryFinishedImage(t *testing.T) {
+	type kept struct {
+		id      string
+		w, h    int
+		pngData bool
+		seed    uint32
+	}
+	got := make(chan kept, 2)
+	g := &Generation{Engine: &engine.Fake{}, Log: quiet,
+		Keep: func(id string, img image.Image, pngData []byte, seed uint32) {
+			got <- kept{id, img.Bounds().Dx(), img.Bounds().Dy(), pngData != nil, seed}
+		}}
+	srv := newGenWith(t, g)
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64,"seed":7,"output_format":"png"}`).Body)
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64,"seed":8}`).Body)
+	// Each Keep runs in its own goroutine, so match them by seed.
+	want := map[uint32]kept{7: {"", 64, 64, true, 7}, 8: {"", 64, 64, false, 8}}
+	for range want {
+		select {
+		case k := <-got:
+			if !strings.HasPrefix(k.id, "r") {
+				t.Errorf("no request id: %+v", k)
+			}
+			k.id = "" // ids count up across the package's tests
+			if k != want[k.seed] {
+				t.Errorf("kept %+v, want %+v", k, want[k.seed])
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Keep was not called")
+		}
+	}
+}
+
+func TestKeepSkipsCopiesWhenSavesFallBehind(t *testing.T) {
+	block := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	var logs strings.Builder
+	var logMu sync.Mutex
+	g := &Generation{Engine: &engine.Fake{}, Log: slog.New(slog.NewTextHandler(lockedWriter{&logMu, &logs}, nil)),
+		Keep: func(string, image.Image, []byte, uint32) {
+			mu.Lock()
+			calls++
+			mu.Unlock()
+			<-block // a stalled disk
+		}}
+	srv := newGenWith(t, g)
+	for i := 0; i < maxPendingKeeps+2; i++ {
+		readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64}`).Body)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	n := calls
+	mu.Unlock()
+	close(block)
+	if n != maxPendingKeeps {
+		t.Fatalf("%d saves running, want at most %d", n, maxPendingKeeps)
+	}
+	logMu.Lock()
+	defer logMu.Unlock()
+	if strings.Count(logs.String(), "image copy skipped") != 2 {
+		t.Fatalf("logs:\n%s", logs.String())
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  *strings.Builder
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func TestWaitKeptWaitsForRunningCopies(t *testing.T) {
+	release := make(chan struct{})
+	var done atomic.Bool
+	g := &Generation{Engine: &engine.Fake{}, Log: quiet,
+		Keep: func(string, image.Image, []byte, uint32) {
+			<-release
+			done.Store(true)
+		}}
+	srv := newGenWith(t, g)
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"fox","steps":1,"width":64,"height":64}`).Body)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := g.WaitKept(ctx); err == nil {
+		t.Fatal("WaitKept returned while a copy was still being saved")
+	}
+	close(release)
+	if err := g.WaitKept(context.Background()); err != nil || !done.Load() {
+		t.Fatalf("WaitKept: %v, done %v", err, done.Load())
 	}
 }

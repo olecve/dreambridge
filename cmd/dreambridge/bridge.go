@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -85,6 +89,9 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 	}
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
+	if base.saveImages {
+		r.gen.Keep = r.keepImage
+	}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
 		device, _ := os.Hostname()
@@ -322,6 +329,11 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if err := r.Health(ctx); err != nil {
 		health = err.Error()
 	}
+	saved := "off (-save-images=false)"
+	if r.gen.Keep != nil {
+		saved = r.imagesDir()
+	}
+	model = append(model, "saved images: "+saved)
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -574,6 +586,11 @@ func (r *bridge) Close() {
 	for _, s := range r.servers {
 		_ = s.Shutdown(ctx)
 	}
+	// The ports are closed, so no new image copies start; finish the
+	// running ones.
+	if err := r.gen.WaitKept(ctx); err != nil {
+		r.log.Warn("image copies were still being saved at exit", "err", err)
+	}
 }
 
 // hosts are the addresses clients should use. With all interfaces, that is
@@ -745,4 +762,73 @@ func (r *bridge) switchTo(id string) error {
 	r.clientSwitched = true
 	r.mu.Unlock()
 	return r.Use(tui.Choice{ModelPath: c.model})
+}
+
+// imagesDir is where copies of generated images go.
+func (r *bridge) imagesDir() string { return filepath.Join(r.outputsDir, "images") }
+
+// keepImage saves a copy of a generated image, as a backup: a client may
+// lose the connection, or not show the result. The files go in one folder
+// per day, named by time, request ID and seed, so a log line finds its
+// image. Prompts are not saved, like they are not logged.
+func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint32) {
+	if pngData == nil {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			r.saveFailed(id, err)
+			return
+		}
+		pngData = buf.Bytes()
+	}
+	now := time.Now()
+	dir := filepath.Join(r.imagesDir(), now.Format("2006-01-02"))
+	// Owner only: these are the clients' real images, saved without being
+	// asked, so other users of the computer must not browse them.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		r.saveFailed(id, err)
+		return
+	}
+	path, err := writeNew(filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d", now.Format("150405"), id, seed)), ".png", pngData)
+	if err != nil {
+		r.saveFailed(id, err)
+		return
+	}
+	r.log.Info("image saved", "id", id, "path", path)
+}
+
+// writeNew writes data to stem+ext, or stem-2+ext and so on when that file
+// exists, and never replaces a file: two dreambridges can share a folder,
+// and both count request IDs from r1.
+func writeNew(stem, ext string, data []byte) (string, error) {
+	for n := 1; n < 1000; n++ {
+		path := stem + ext
+		if n > 1 {
+			path = fmt.Sprintf("%s-%d%s", stem, n, ext)
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(path)
+			return "", err
+		}
+		return path, nil
+	}
+	return "", fmt.Errorf("no free file name for %s%s", stem, ext)
+}
+
+// saveFailed records an image copy that was not saved. The client got its
+// result, so the generation itself still counts as done.
+func (r *bridge) saveFailed(id string, err error) {
+	// No sd-server output: it has no part in saving a file.
+	f := r.failures.Add(diag.Failure{Kind: diag.KindSave, Error: fmt.Sprintf("image copy of %s not saved: %v", id, err)})
+	r.log.Error("failure", "kind", f.Kind, "id", id, "err", err, "hint", f.Hint)
 }

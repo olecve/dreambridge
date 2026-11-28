@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,16 @@ type Generation struct {
 	// Profile, if set, describes the current model, to warn about settings
 	// that do not suit it.
 	Profile func() ModelProfile
+	// Keep, if set, gets every finished image before it is sent, for
+	// example to save a copy; a client that never shows the result does not
+	// lose it. pngData is the encoded result when the client asked for PNG,
+	// else nil. Keep runs in its own goroutine.
+	Keep func(id string, img image.Image, pngData []byte, seed uint32)
+
+	// keepSlots limits the Keep calls that run at once. Each holds an image,
+	// so saves that fall behind (a slow or stalled disk) must not pile up.
+	keepSlots chan struct{}
+	keeping   sync.WaitGroup // running Keep calls, for WaitKept
 
 	// slot serializes engine work, like g_generation_mutex in Local Dream.
 	// It is a one-slot semaphore, so waiting for it can be cancelled.
@@ -79,7 +90,7 @@ func (g *Generation) Pause() (resume func()) {
 // acquire waits for the engine, or returns ctx's error when the client gives
 // up first, so an abandoned request leaves the queue at once.
 func (g *Generation) acquire(ctx context.Context) error {
-	g.slotOnce.Do(func() { g.slot = make(chan struct{}, 1) })
+	g.slotOnce.Do(g.initSlots)
 	select {
 	case g.slot <- struct{}{}:
 	case <-ctx.Done():
@@ -247,7 +258,8 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 
 	b := res.Image.Bounds()
 	encStart := time.Now()
-	enc, err := imageutil.EncodeBase64(res.Image, req.OutputFormat)
+	encoded, err := imageutil.Encode(res.Image, req.OutputFormat)
+	enc := base64.StdEncoding.EncodeToString(encoded)
 	timing.Encode = time.Since(encStart)
 	if err != nil {
 		err = fmt.Errorf("encode result: %w", err)
@@ -256,6 +268,13 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
+	}
+	if g.Keep != nil {
+		var pngData []byte
+		if req.OutputFormat == imageutil.FormatPNG {
+			pngData = encoded
+		}
+		g.keep(id, res.Image, pngData, res.Seed)
 	}
 	g.Log.Info("sending result", "id", id, "engine_ms", timing.Engine.Milliseconds())
 	sendStart := time.Now()
@@ -394,4 +413,48 @@ func (s *sseWriter) send(event string, data any) error {
 		return err
 	}
 	return s.rc.Flush()
+}
+
+// maxPendingKeeps is how many Keep calls may run at once.
+const maxPendingKeeps = 4
+
+// keep runs Keep in the background, unless maxPendingKeeps calls are still
+// running: then the copy is skipped with a warning, since waiting would
+// delay the client's result and queueing would hold every image in memory.
+func (g *Generation) keep(id string, img image.Image, pngData []byte, seed uint32) {
+	g.slotOnce.Do(g.initSlots)
+	select {
+	case g.keepSlots <- struct{}{}:
+	default:
+		g.Log.Warn("image copy skipped: earlier copies are still being saved", "id", id)
+		return
+	}
+	g.keeping.Add(1)
+	go func() {
+		defer g.keeping.Done()
+		defer func() { <-g.keepSlots }()
+		g.Keep(id, img, pngData, seed)
+	}()
+}
+
+// WaitKept waits for running Keep calls, so a copy is not cut off when the
+// program exits, or until ctx ends. Call it after the HTTP server has shut
+// down, so no new calls start.
+func (g *Generation) WaitKept(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		g.keeping.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *Generation) initSlots() {
+	g.slot = make(chan struct{}, 1)
+	g.keepSlots = make(chan struct{}, maxPendingKeeps)
 }

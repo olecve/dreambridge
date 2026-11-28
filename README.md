@@ -257,7 +257,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 | `s` | **GPU mode** menu: normal, safe, integrated GPU, CPU only; choosing one restarts the model (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
 | `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
-| `o` | Open the `outputs` folder |
+| `o` | Open the `outputs` folder, which also has a copy of every generated image in `images/` (see below) |
 | `m` | Back to the model picker, to switch models. The ports stay open, so clients do not need to reconnect |
 | `l` | Show the log full screen, or the dashboard again |
 | `f` | Show recent failures with their likely cause and sd-server's last output (see [When something fails](#when-something-fails)) |
@@ -624,6 +624,7 @@ Run `dreambridge -h` for the full list.
 | `-test` | off | Generate one test image into `outputs/`, print the result and exit (see [Test that it works](#test-that-it-works)) |
 | `-check-logs` | off | Print the [log analysis](#log-analysis) of the last runs and exit |
 | `-report` | off | Write a diagnostics report into `outputs/` and exit, without starting anything (see [Diagnostics report](#diagnostics-report)) |
+| `-save-images` | on | Save a copy of every generated image as `outputs/images/<date>/<time>-<request id>-seed<seed>.png`, as a backup when a client loses the connection or does not show the result. The request ID matches the log. Prompts are not saved. Nothing is deleted, so clean the folder now and then. `-save-images=false` turns it off |
 | `-engine` | `fake` | `fake` or `sdserver` |
 | `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |
 | `-host` | all interfaces | Listen address |

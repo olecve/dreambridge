@@ -230,3 +230,18 @@ func TestOpenLogFileAfterPruning(t *testing.T) {
 		t.Fatalf("newest %q, want %q", logs[len(logs)-1], last)
 	}
 }
+
+func TestSaveImagesFlagKeepsThePicker(t *testing.T) {
+	c := baseConfig()
+	if choosesModel(c) {
+		t.Fatal("no flags should open the picker")
+	}
+	c.set["save-images"] = true
+	if choosesModel(c) {
+		t.Fatal("-save-images=false should still open the picker")
+	}
+	c.set["model"] = true
+	if !choosesModel(c) {
+		t.Fatal("-model chooses the model")
+	}
+}

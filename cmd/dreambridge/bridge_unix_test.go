@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -275,5 +277,33 @@ func TestNoGPUProbeAfterClose(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Fatal("sd-server --list-devices ran after Close")
+	}
+}
+
+func TestImageCopiesAreOwnerOnly(t *testing.T) {
+	b := testBridge(t)
+	b.keepImage("r1", image.NewRGBA(image.Rect(0, 0, 8, 8)), nil, 42)
+	files, _ := filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*.png"))
+	if len(files) != 1 {
+		t.Fatalf("files %v", files)
+	}
+	for _, p := range []string{files[0], filepath.Dir(files[0]), filepath.Join(b.outputsDir, "images")} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s is %v, want owner only", p, fi.Mode().Perm())
+		}
+	}
+}
+
+func TestFailedImageCopyIsRecorded(t *testing.T) {
+	b := testBridge(t)
+	os.WriteFile(filepath.Join(b.outputsDir, "images"), []byte("a file, not a folder"), 0o644)
+	b.keepImage("r7", image.NewRGBA(image.Rect(0, 0, 8, 8)), nil, 1)
+	f := b.Failures()
+	if len(f) != 1 || f[0].Kind != diag.KindSave || !strings.Contains(f[0].Error, "r7") || len(f[0].Output) != 0 {
+		t.Fatalf("failures %+v", f)
 	}
 }

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -272,5 +274,60 @@ func TestSwitchToAMissingModelIsRecorded(t *testing.T) {
 	}
 	if len(f[0].Output) != 0 || strings.Contains(f[0].Hint, "memory") {
 		t.Fatalf("the failure borrowed another model's output: %+v", f[0])
+	}
+}
+
+func TestGeneratedImagesAreSaved(t *testing.T) {
+	c := baseConfig()
+	c.host, c.localOnly = "127.0.0.1", true
+	c.port = freePort(t)
+	c.fakeStepDelay = time.Millisecond
+	c.saveImages = true
+	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
+	b.outputsDir = t.TempDir()
+	if err := b.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SelfTest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Wait for the save to finish, not just for the file to appear.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.gen.WaitKept(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*-r*-seed*.png"))
+	if len(files) != 1 {
+		t.Fatalf("saved images: %v", files)
+	}
+	data, _ := os.ReadFile(files[0])
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("not a PNG: %v", err)
+	}
+}
+
+func TestWriteNewNeverReplacesAFile(t *testing.T) {
+	stem := filepath.Join(t.TempDir(), "221519-r1-seed42")
+	var paths []string
+	for _, data := range []string{"first", "second", "third"} {
+		p, err := writeNew(stem, ".png", []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	want := []string{stem + ".png", stem + "-2.png", stem + "-3.png"}
+	for i, p := range paths {
+		if p != want[i] {
+			t.Fatalf("paths %v, want %v", paths, want)
+		}
+	}
+	if data, _ := os.ReadFile(want[0]); string(data) != "first" {
+		t.Fatalf("the first file was replaced: %q", data)
 	}
 }
