@@ -361,15 +361,28 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 	if err := g.acquire(r.Context()); err != nil {
 		return // the client hung up while waiting
 	}
-	if engine.RevisionOf(g.Engine) != rev {
+	// Like a generation: a time limit, and a model switch stops it, so a
+	// stalled upscale cannot hold the engine.
+	ctx, cancel := context.WithTimeout(r.Context(), upscaleTimeout)
+	defer cancel()
+	g.curMu.Lock()
+	paused := g.paused
+	if !paused {
+		g.cancelCur = cancel
+	}
+	g.curMu.Unlock()
+	if paused || engine.RevisionOf(g.Engine) != rev {
 		g.release()
 		g.Log.Warn("upscale rejected", "id", requestID(r), "reason", errModelChanged)
 		writeError(w, http.StatusConflict, "request_error", errModelChanged.Error())
 		return
 	}
 	start := time.Now()
-	out, err := g.Engine.Upscale(r.Context(), img, r.Header.Get("X-Upscaler-Path"))
+	out, err := g.Engine.Upscale(ctx, img, r.Header.Get("X-Upscaler-Path"))
 	duration := time.Since(start)
+	g.curMu.Lock()
+	g.cancelCur = nil
+	g.curMu.Unlock()
 	g.release()
 	if errors.Is(err, engine.ErrNotSupported) {
 		writeError(w, http.StatusNotImplemented, "server_error", "Server Err: upscale "+err.Error())
@@ -458,3 +471,7 @@ func (g *Generation) initSlots() {
 	g.slot = make(chan struct{}, 1)
 	g.keepSlots = make(chan struct{}, maxPendingKeeps)
 }
+
+// upscaleTimeout bounds one upscale: minutes on a slow GPU or the CPU for
+// a large image, never an engine held forever.
+const upscaleTimeout = 15 * time.Minute

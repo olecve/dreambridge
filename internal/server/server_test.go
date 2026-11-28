@@ -553,3 +553,47 @@ func TestUndeliveredResultIsLoggedAsFailed(t *testing.T) {
 		t.Fatalf("log:\n%s", l)
 	}
 }
+
+// stallingUpscaler is an engine whose upscale runs until its context ends.
+type stallingUpscaler struct {
+	*engine.Fake
+	started chan struct{}
+}
+
+func (s stallingUpscaler) Upscale(ctx context.Context, _ image.Image, _ string) (image.Image, error) {
+	close(s.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestPauseStopsARunningUpscale(t *testing.T) {
+	e := stallingUpscaler{&engine.Fake{}, make(chan struct{})}
+	g := &Generation{Engine: e, Log: quiet}
+	srv := newGenWith(t, g)
+	done := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/upscale", bytes.NewReader(make([]byte, 2*2*3)))
+		req.Header.Set("X-Image-Width", "2")
+		req.Header.Set("X-Image-Height", "2")
+		req.Header.Set("X-Upscaler-Path", "x")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- 0
+			return
+		}
+		resp.Body.Close()
+		done <- resp.StatusCode
+	}()
+	<-e.started
+	paused := make(chan func(), 1)
+	go func() { paused <- g.Pause() }()
+	select {
+	case resume := <-paused:
+		resume()
+	case <-time.After(5 * time.Second):
+		t.Fatal("Pause waited for a stalled upscale")
+	}
+	if code := <-done; code != http.StatusInternalServerError {
+		t.Fatalf("stopped upscale: HTTP %d", code)
+	}
+}
