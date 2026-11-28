@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +49,8 @@ type State struct {
 
 	requests []string
 	logs     []string
-	partial  []byte // log output not yet ending in a newline
+	clients  map[string]*clientSeen // other devices, by IP
+	partial  []byte                 // log output not yet ending in a newline
 }
 
 // NewState returns an empty State.
@@ -66,7 +68,33 @@ func (s *State) SetHealth(err error) {
 	s.healthErr, s.healthKnown = err, true
 }
 
+// clientSeen is when another device last reached each port.
+type clientSeen struct {
+	control, generation time.Time
+}
+
+// controlPaths are the control port's routes; everything else is the
+// generation port.
+var controlPaths = map[string]bool{"/info": true, "/models": true, "/select": true, "/status": true, "/stop": true}
+
 func (s *State) Request(r server.RequestInfo) {
+	if !isLoopback(r.RemoteIP) {
+		s.mu.Lock()
+		if s.clients == nil {
+			s.clients = map[string]*clientSeen{}
+		}
+		c := s.clients[r.RemoteIP]
+		if c == nil {
+			c = &clientSeen{}
+			s.clients[r.RemoteIP] = c
+		}
+		if controlPaths[r.Path] {
+			c.control = s.now()
+		} else {
+			c.generation = s.now()
+		}
+		s.mu.Unlock()
+	}
 	// /health and /status are polled several times a second; showing them
 	// would push the interesting requests off the screen.
 	if (r.Path == "/health" || r.Path == "/status") && r.Status < 400 {
@@ -155,6 +183,16 @@ func (s *State) LastLogs(n int) []string {
 
 func (s *State) clock() string { return s.now().Format("15:04:05") }
 
+func isLoopback(ip string) bool {
+	return ip == "::1" || strings.HasPrefix(ip, "127.") || ip == "localhost"
+}
+
+// clientLine is one device in the dashboard: "IP (control 12:01:02, …)".
+type clientLine struct {
+	ip                  string
+	control, generation time.Time
+}
+
 // snapshot is a copy of State that rendering can read without locking.
 type snapshot struct {
 	now                   time.Time
@@ -176,6 +214,7 @@ type snapshot struct {
 	selected, selectedErr string
 	selectedAt            time.Time
 	requests, logs        []string
+	clients               []clientLine // newest first
 }
 
 func (s *State) snapshot() snapshot {
@@ -189,7 +228,24 @@ func (s *State) snapshot() snapshot {
 		lastSize: s.lastSize, lastSteps: s.lastSteps, done: s.done, failed: s.failed,
 		selected: s.selected, selectedErr: s.selectedError, selectedAt: s.selectedAt,
 		requests: append([]string(nil), s.requests...), logs: append([]string(nil), s.logs...),
+		clients: s.clientLines(),
 	}
+}
+
+// clientLines lists the other devices, most recently seen first.
+func (s *State) clientLines() []clientLine {
+	var out []clientLine
+	for ip, c := range s.clients {
+		out = append(out, clientLine{ip, c.control, c.generation})
+	}
+	last := func(c clientLine) time.Time {
+		if c.control.After(c.generation) {
+			return c.control
+		}
+		return c.generation
+	}
+	sort.Slice(out, func(i, j int) bool { return last(out[i]).After(last(out[j])) })
+	return out
 }
 
 func appendCapped(list []string, line string, max int) []string {

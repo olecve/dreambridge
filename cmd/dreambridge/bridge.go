@@ -47,10 +47,11 @@ type bridge struct {
 
 	// useMu serializes Use and Close. mu guards proc and cur and is only held
 	// briefly, so Status never waits for a process to stop.
-	useMu sync.Mutex
-	mu    sync.Mutex
-	proc  *child
-	cur   config // settings of the model in use
+	useMu     sync.Mutex
+	mu        sync.Mutex
+	proc      *child
+	cur       config   // settings of the model in use
+	listening []string // bound addresses, set by Listen
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -83,14 +84,17 @@ func (r *bridge) Listen() error {
 		if err != nil {
 			return fmt.Errorf("%w (is another dreambridge or Local Dream backend running?)", err)
 		}
-		r.log.Info("listening", "addr", s.Addr)
+		r.log.Info("listening", "addr", ln.Addr().String())
+		r.mu.Lock()
+		r.listening = append(r.listening, listenLabel(ln.Addr()))
+		r.mu.Unlock()
 		go func() {
 			if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				r.serveErr <- err
 			}
 		}()
 	}
-	for _, a := range append(r.addrs(), "localhost") {
+	for _, a := range r.hosts() {
 		r.log.Info("connect to", "control", fmt.Sprintf("http://%s:%d", a, r.base.controlPort), "generation", fmt.Sprintf("http://%s:%d", a, r.base.port))
 	}
 	return nil
@@ -211,10 +215,30 @@ func (r *bridge) RecordFailure(kind diag.Kind, err error) {
 	r.record(kind, err, "")
 }
 
-// failureEvents records failed generations, then passes every event on.
+// failureEvents records failed generations and logs each new device, then
+// passes every event on.
 type failureEvents struct {
 	server.Events
-	b *bridge
+	b    *bridge
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (e *failureEvents) Request(r server.RequestInfo) {
+	e.Events.Request(r)
+	if r.RemoteIP == "::1" || strings.HasPrefix(r.RemoteIP, "127.") {
+		return
+	}
+	e.mu.Lock()
+	first := !e.seen[r.RemoteIP]
+	if e.seen == nil {
+		e.seen = map[string]bool{}
+	}
+	e.seen[r.RemoteIP] = true
+	e.mu.Unlock()
+	if first {
+		e.b.log.Info("new device connected", "ip", r.RemoteIP, "path", r.Path)
+	}
 }
 
 func (e *failureEvents) GenerateDone(took time.Duration, firstStepMs int64, err error) {
@@ -258,6 +282,7 @@ func (r *bridge) SelfTest(ctx context.Context) (selftest.Result, error) {
 func (r *bridge) Status() tui.Status {
 	r.mu.Lock()
 	c := r.cur
+	listening := append([]string(nil), r.listening...)
 	pid := 0
 	if r.proc != nil && r.proc.cmd.Process != nil {
 		pid = r.proc.cmd.Process.Pid
@@ -272,6 +297,7 @@ func (r *bridge) Status() tui.Status {
 		ControlPort: r.base.controlPort, GenPort: r.base.port,
 		LocalOnly: r.base.localOnly, Addrs: r.addrs(),
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
+		Hosts: r.hosts(), Listening: listening,
 	}
 }
 
@@ -312,6 +338,32 @@ func (r *bridge) Close() {
 	for _, s := range r.servers {
 		_ = s.Shutdown(ctx)
 	}
+}
+
+// hosts are the addresses clients should use. With all interfaces, that is
+// every LAN address and localhost; with -host or -local-only, only that one.
+func (r *bridge) hosts() []string {
+	switch h := r.base.host; {
+	case h == "" || h == "0.0.0.0" || h == "::":
+		return append(r.addrs(), "localhost")
+	case h == "127.0.0.1" || h == "::1" || h == "localhost":
+		return []string{"localhost"}
+	default:
+		return []string{h}
+	}
+}
+
+// listenLabel shows a bound address the way people read it: "*:8081" for
+// all interfaces.
+func listenLabel(a net.Addr) string {
+	tcp, ok := a.(*net.TCPAddr)
+	if !ok {
+		return a.String()
+	}
+	if tcp.IP == nil || tcp.IP.IsUnspecified() {
+		return fmt.Sprintf("*:%d", tcp.Port)
+	}
+	return tcp.String()
 }
 
 func (r *bridge) addrs() []string {

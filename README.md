@@ -353,6 +353,11 @@ Other devices can only connect when the computer's firewall lets them in. Both p
 To check from the other device, open `http://<computer IP>:8808/info` in its browser. You should see
 `{"app":"localdream",...}`.
 
+The dashboard shows which devices have reached dreambridge, by IP, and when they last used the control and the
+generation port ("Connected devices: …"); plain mode logs "new device connected". If the phone's attempts never show
+up there while `localhost` works, the request does not reach the computer: check the IP, the firewall, and that both
+devices are on the same network (some guest Wi-Fi networks block devices from seeing each other).
+
 ---
 
 ## Models

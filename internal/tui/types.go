@@ -27,6 +27,11 @@ type Status struct {
 	OutputsDir  string
 	// PID is the sd-server process started by dreambridge, or 0.
 	PID int
+	// Hosts are the addresses clients should use: the LAN addresses and
+	// localhost, or the one address given with -host.
+	Hosts []string
+	// Listening are the addresses the ports are bound to, like "*:8081".
+	Listening []string
 }
 
 // Backend is what the terminal UI controls.

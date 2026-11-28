@@ -204,17 +204,37 @@ func (m model) viewRun() string {
 		if st.ControlPort != 0 {
 			ports = fmt.Sprintf("control :%d   ", st.ControlPort) + ports
 		}
-		hosts := st.Addrs
-		if st.LocalOnly {
-			hosts = nil
+		hosts := st.Hosts
+		if len(hosts) == 0 { // older backends: LAN addresses plus localhost
+			hosts = append(append([]string(nil), st.Addrs...), "localhost")
+			if st.LocalOnly {
+				hosts = []string{"localhost"}
+			}
 		}
-		for _, h := range append(append([]string(nil), hosts...), "localhost") {
+		for _, h := range hosts {
 			lines = append(lines, "  "+addrStyle.Render(fmt.Sprintf("%-15s", h))+" "+ports)
 		}
-		if st.LocalOnly {
+		if len(st.Listening) > 0 {
+			lines = append(lines, dimStyle.Render("  listening on "+strings.Join(st.Listening, ", ")))
+		}
+		switch {
+		case st.LocalOnly:
 			lines = append(lines, warnStyle.Render("  Local only (-local-only): other devices cannot connect."))
-		} else {
-			lines = append(lines, dimStyle.Render("  Other devices: allow dreambridge in the firewall if they cannot connect."))
+		case len(s.clients) == 0:
+			lines = append(lines, dimStyle.Render("  No other device has connected yet. If one cannot, check the IP above and allow dreambridge in the firewall."))
+		default:
+			var seen []string
+			for _, c := range s.clients[:min(len(s.clients), 3)] {
+				var parts []string
+				if !c.control.IsZero() {
+					parts = append(parts, "control "+c.control.Format("15:04:05"))
+				}
+				if !c.generation.IsZero() {
+					parts = append(parts, "generation "+c.generation.Format("15:04:05"))
+				}
+				seen = append(seen, c.ip+" ("+strings.Join(parts, ", ")+")")
+			}
+			lines = append(lines, okStyle.Render("  Connected devices: ")+strings.Join(seen, "; "))
 		}
 		if s.selected != "" {
 			l := dimStyle.Render("Client selected: ") + s.selected + dimStyle.Render("  at "+s.selectedAt.Format("15:04:05"))

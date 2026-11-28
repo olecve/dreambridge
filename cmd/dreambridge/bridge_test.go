@@ -151,3 +151,19 @@ func TestBridgeRecordsGenerateFailuresButNotHangups(t *testing.T) {
 		t.Fatalf("failures %+v", fails)
 	}
 }
+
+func TestBridgeHostsAndListening(t *testing.T) {
+	b := testBridge(t) // -local-only
+	st := b.Status()
+	if strings.Join(st.Hosts, ",") != "localhost" || len(st.Listening) != 2 || !strings.HasPrefix(st.Listening[0], "127.0.0.1:") {
+		t.Fatalf("hosts %v, listening %v", st.Hosts, st.Listening)
+	}
+	b.base.host = "192.168.7.7"
+	if h := b.hosts(); strings.Join(h, ",") != "192.168.7.7" {
+		t.Fatalf("specific host: %v", h)
+	}
+	b.base.host = ""
+	if h := b.hosts(); h[len(h)-1] != "localhost" {
+		t.Fatalf("all interfaces: %v", h)
+	}
+}
