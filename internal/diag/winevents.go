@@ -187,12 +187,18 @@ func (e SystemEvent) Hint() string {
 	return ""
 }
 
-// systemEventQuery selects the crash-related records of the last days.
-func systemEventQuery(days int) string {
-	return fmt.Sprintf("*[System[(Provider[@Name='%s'] or (Provider[@Name='%s'] and EventID=41) or (Provider[@Name='%s'] and EventID=1001) or "+
-		"(Provider[@Name='%s'] and EventID=4101) or (Provider[@Name='%s'] and EventID=6008)) and "+
-		"TimeCreated[timediff(@SystemTime) <= %d]]]",
-		providerWHEA, providerKernelPower, providerBugCheck, providerDisplay, providerEventLog, int64(days)*24*3600*1000)
+// systemEventQuery selects the crash records of the last days, or with
+// warnings, the corrected hardware errors. They are read apart: a machine
+// can log hundreds of corrected errors, which must not use up the limit
+// and hide a blue screen.
+func systemEventQuery(days int, warnings bool) string {
+	window := fmt.Sprintf("TimeCreated[timediff(@SystemTime) <= %d]", int64(days)*24*3600*1000)
+	if warnings {
+		return fmt.Sprintf("*[System[Provider[@Name='%s'] and Level=3 and %s]]", providerWHEA, window)
+	}
+	return fmt.Sprintf("*[System[((Provider[@Name='%s'] and (Level=1 or Level=2)) or (Provider[@Name='%s'] and EventID=41) or "+
+		"(Provider[@Name='%s'] and EventID=1001) or (Provider[@Name='%s'] and EventID=4101) or (Provider[@Name='%s'] and EventID=6008)) and %s]]",
+		providerWHEA, providerKernelPower, providerBugCheck, providerDisplay, providerEventLog, window)
 }
 
 // ReadSystemEvents returns the crash-related records of the last days from
@@ -204,11 +210,24 @@ func ReadSystemEvents(ctx context.Context, days int) ([]SystemEvent, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "wevtutil", "qe", "System", "/q:"+systemEventQuery(days), "/f:xml", "/rd:true", "/c:200").Output()
-	if err != nil {
-		return nil, toolError("wevtutil", ctx, err)
+	var all []SystemEvent
+	for _, q := range []struct {
+		warnings bool
+		limit    int
+	}{{false, 200}, {true, 50}} {
+		out, err := exec.CommandContext(ctx, "wevtutil", "qe", "System", "/q:"+systemEventQuery(days, q.warnings), "/f:xml", "/rd:true",
+			fmt.Sprintf("/c:%d", q.limit)).Output()
+		if err != nil {
+			return nil, toolError("wevtutil", ctx, err)
+		}
+		evs, err := ParseSystemEvents(out)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, evs...)
 	}
-	return ParseSystemEvents(out)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Time.After(all[j].Time) })
+	return all, nil
 }
 
 // toolError explains why a tool failed: a timeout, or its own message

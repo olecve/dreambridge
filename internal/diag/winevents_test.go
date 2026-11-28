@@ -90,8 +90,11 @@ func TestParseSystemEventsEmpty(t *testing.T) {
 }
 
 func TestSystemEventQuery(t *testing.T) {
-	q := systemEventQuery(7)
-	for _, want := range []string{"Microsoft-Windows-WHEA-Logger", "EventID=41", "Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001", "EventID=4101", "EventID=6008", "604800000"} {
+	if w := systemEventQuery(7, true); !strings.Contains(w, "WHEA-Logger'] and Level=3") || strings.Contains(w, "EventID=41") {
+		t.Errorf("warnings query: %s", w)
+	}
+	q := systemEventQuery(7, false)
+	for _, want := range []string{"Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2)", "EventID=41", "Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001", "EventID=4101", "EventID=6008", "604800000"} {
 		if !strings.Contains(q, want) {
 			t.Errorf("query lacks %q: %s", want, q)
 		}
