@@ -504,6 +504,32 @@ SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entr
   sd-server knows which one it uses), in CPU only mode, or in integrated GPU mode. The diagnostics report shows the
   value as `gpu memory for models`.
 
+### Upscalers
+
+Local Dream's upscale button sends an image to `/upscale` and gets it back 4× larger. The upscaler is a separate,
+small model; the client chooses which one each time, from the list dreambridge offers.
+
+- **Where they go:** an `upscalers` folder inside a models folder, for example `models/upscalers/`. The picker lists
+  them in their own **Upscalers** group and does not offer them as diffusion models.
+- **Download:** the Upscalers group offers three that `sd-server` runs (each checked in a real `sd-server`):
+
+  | Upscaler | Size | Good for |
+  |---|---|---|
+  | RealESRGAN x4plus anime 6B | 18 MB | Anime and illustrations. The anime upscaler Local Dream uses |
+  | 4x-UltraSharp | 67 MB | Sharp detail in photos and art. An earlier version of Local Dream's realistic upscaler |
+  | RealESRGAN x4plus | 67 MB | General photos |
+
+- **Which files work:** `sd-server` runs 4× ESRGAN models (`.pth` or `.safetensors`) and MoSR models. Others do not
+  load, for example RealESRGAN x2plus or the 4x-UltraSharpV2 models (Local Dream's realistic upscaler is
+  UltraSharpV2 Lite, converted for the phone). The failure then says so.
+- **Only 4×:** like Local Dream, the result is 4× the input; the Local Dream app makes smaller sizes by shrinking it.
+  Upscaling an upscaled image again works while the input is at most 4096 pixels on a side, but it is slow, needs a
+  lot of memory, and mostly sharpens the first pass's artifacts.
+- **How it works:** `sd-server` has no upscale endpoint, so dreambridge sends a small job to its DGL API (load the
+  upscaler, upscale the image, return a PNG) and starts `sd-server` with `--model-dir` over the folders that hold the
+  upscalers, since those jobs load models only from there. Upscalers are found when a model starts: after downloading
+  one, start the model again to offer it. With an `sd-server` you started yourself (`-sd-url`), upscaling is off.
+
 ### Good starting points
 
 | Model | Size | Settings | Notes |
@@ -595,7 +621,7 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 |---|---|
 | `GET /health` | 200 when ready. 503 with a reason, for example when `sd-server` has no model |
 | `POST /tokenize` | `{"prompt":"..."}` → `{"count":N,"max_length":0,"overflow_offset":-1}`. The count is an estimate; the real CLIP tokenizer splits rare words into more tokens. `max_length` 0 means no limit (the Local Dream app shows `N/∞`): `sd-server` splits a long prompt into 75-token chunks instead of cutting it at 77, like Local Dream's CPU models |
-| `POST /upscale` | Raw RGB body plus `X-Image-Width`, `X-Image-Height`, `X-Upscaler-Path` headers → 4× JPEG. The `fake` engine only; `sdserver` returns 501 |
+| `POST /upscale` | Raw RGB body plus `X-Image-Width`, `X-Image-Height`, `X-Upscaler-Path` headers → 4× JPEG. With `sdserver`, `X-Upscaler-Path` must be one of the upscalers in `/models` (see [Upscalers](#upscalers)); without any, it returns 501 |
 | `GET /info`, `GET /models`, `POST /select`, `GET /status`, `POST /stop` | Host-mode control port, as in Local Dream's `RemoteProtocol.kt`. `/select` of another listed model switches to it |
 
 All routes answer CORS preflights, so a browser page on another origin can call them.
@@ -733,7 +759,7 @@ Not tested yet:
 - The Intel package on a real Intel Mac, and whether Metal works there.
 - `sd-server` preview images in `progress` events (only tested against a mock).
 
-Not implemented: `ultrafix`, `reference_images` (FLUX.2 Klein / Qwen Image editing), `/upscale` with `sdserver`.
+Not implemented: `ultrafix`, `reference_images` (FLUX.2 Klein / Qwen Image editing).
 
 ## License
 
