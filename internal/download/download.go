@@ -5,6 +5,8 @@ package download
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,7 +219,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	if flags&os.O_TRUNC != 0 {
 		// The partial file is empty now; remember where it comes from, for
 		// resuming. Without a record the next attempt simply starts over.
-		writeMeta(dest, partMeta{URL: req.URL, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
+		writeMeta(dest, partMeta{URLHash: hashURL(req.URL), ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
 	}
 	w := &progressWriter{w: f, done: done, total: total, report: progress}
 	progress(done, total)
@@ -273,8 +275,9 @@ func (d *Downloader) get(ctx context.Context, rawURL string, have int64, meta pa
 }
 
 // partMeta is stored next to a partial download as "<name>.part.json".
+// It keeps a hash of the link, not the link: pasted links can carry tokens.
 type partMeta struct {
-	URL          string `json:"url"`
+	URLHash      string `json:"url_sha256"`
 	ETag         string `json:"etag,omitempty"`
 	LastModified string `json:"last_modified,omitempty"`
 }
@@ -297,15 +300,21 @@ func resumable(dest, rawURL string) (int64, partMeta) {
 	}
 	var m partMeta
 	data, err := os.ReadFile(dest + ".part.json")
-	if err != nil || json.Unmarshal(data, &m) != nil || m.URL != rawURL || m.validator() == "" {
+	if err != nil || json.Unmarshal(data, &m) != nil || m.URLHash != hashURL(rawURL) || m.validator() == "" {
 		return 0, partMeta{}
 	}
 	return st.Size(), m
 }
 
+// hashURL identifies a link without storing it.
+func hashURL(rawURL string) string {
+	sum := sha256.Sum256([]byte(rawURL))
+	return hex.EncodeToString(sum[:])
+}
+
 func writeMeta(dest string, m partMeta) {
 	data, _ := json.Marshal(m)
-	_ = os.WriteFile(dest+".part.json", data, 0o644)
+	_ = os.WriteFile(dest+".part.json", data, 0o600) // owner only
 }
 
 func discardPart(dest string) {

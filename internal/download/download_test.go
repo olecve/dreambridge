@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -102,7 +103,7 @@ func partial(t *testing.T, dir, name, content, rawURL, etag string) {
 	t.Helper()
 	os.WriteFile(filepath.Join(dir, name+".part"), []byte(content), 0o644)
 	if rawURL != "" {
-		writeMeta(filepath.Join(dir, name), partMeta{URL: rawURL, ETag: etag})
+		writeMeta(filepath.Join(dir, name), partMeta{URLHash: hashURL(rawURL), ETag: etag})
 	}
 }
 
@@ -387,5 +388,28 @@ func TestFreshDownloadDropsTheOldRecordBeforeReplacing(t *testing.T) {
 	}
 	if recordSeen && recordDuring.ETag != `"v2"` {
 		t.Fatalf("while v2 downloaded, the record said %q", recordDuring.ETag)
+	}
+}
+
+func TestRecordKeepsNoLinkAndIsPrivate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Content-Length", "10")
+		w.Write([]byte("01234")) // stops early, leaving a partial download
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	link := srv.URL + "/m.gguf?token=SECRET123"
+	(&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+	rec := filepath.Join(dir, "m.gguf.part.json")
+	data, err := os.ReadFile(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "SECRET123") || strings.Contains(string(data), srv.URL) {
+		t.Fatalf("the record stores the link: %s", data)
+	}
+	if st, _ := os.Stat(rec); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("record mode %v, want 0600", st.Mode().Perm())
 	}
 }
