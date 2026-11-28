@@ -279,3 +279,24 @@ func TestGeneratedImagesAreSaved(t *testing.T) {
 		t.Fatalf("not a PNG: %v", err)
 	}
 }
+
+func TestWriteNewNeverReplacesAFile(t *testing.T) {
+	stem := filepath.Join(t.TempDir(), "221519-r1-seed42")
+	var paths []string
+	for _, data := range []string{"first", "second", "third"} {
+		p, err := writeNew(stem, ".png", []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	want := []string{stem + ".png", stem + "-2.png", stem + "-3.png"}
+	for i, p := range paths {
+		if p != want[i] {
+			t.Fatalf("paths %v, want %v", paths, want)
+		}
+	}
+	if data, _ := os.ReadFile(want[0]); string(data) != "first" {
+		t.Fatalf("the first file was replaced: %q", data)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -669,14 +670,43 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 	}
 	now := time.Now()
 	dir := filepath.Join(r.imagesDir(), now.Format("2006-01-02"))
-	path := filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d.png", now.Format("150405"), id, seed))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.log.Warn("cannot save the image", "id", id, "err", err)
 		return
 	}
-	if err := os.WriteFile(path, pngData, 0o644); err != nil {
+	path, err := writeNew(filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d", now.Format("150405"), id, seed)), ".png", pngData)
+	if err != nil {
 		r.log.Warn("cannot save the image", "id", id, "err", err)
 		return
 	}
 	r.log.Info("image saved", "id", id, "path", path)
+}
+
+// writeNew writes data to stem+ext, or stem-2+ext and so on when that file
+// exists, and never replaces a file: two dreambridges can share a folder,
+// and both count request IDs from r1.
+func writeNew(stem, ext string, data []byte) (string, error) {
+	for n := 1; n < 1000; n++ {
+		path := stem + ext
+		if n > 1 {
+			path = fmt.Sprintf("%s-%d%s", stem, n, ext)
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(path)
+			return "", err
+		}
+		return path, nil
+	}
+	return "", fmt.Errorf("no free file name for %s%s", stem, ext)
 }
