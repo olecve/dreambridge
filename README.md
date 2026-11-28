@@ -269,6 +269,8 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 - **CPU and memory** of the whole computer, and of `sd-server` itself (its memory is roughly the model's size).
   `sd-server`'s CPU is in % of one core, so it goes above 100 % when it uses several cores. The bars turn yellow at
   60 % and red at 85 %. GPU use is not shown; on Apple Silicon, GPU memory is part of the memory figure.
+- **Power:** `AC` or `battery 85%` on laptops. On battery, while a model runs, a warning asks to plug in the charger:
+  a GPU at full load can draw more power than the battery gives, which can crash the computer.
 - **Requests** shows who calls `dreambridge`, by IP. Frequent `/health` and `/status` polls are hidden.
 - **The full log**, including `sd-server`'s output, is written to a file per run, `dreambridge-<date>-<time>.log`,
   in `~/Library/Caches/dreambridge/` on macOS, `%LocalAppData%\dreambridge\` on Windows and `~/.cache/dreambridge/`

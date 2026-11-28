@@ -627,3 +627,18 @@ func TestNoticeIsShown(t *testing.T) {
 		t.Fatalf("picker:\n%s", text)
 	}
 }
+
+func TestBatteryWarning(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{ModelPath: "m.gguf"}
+	m := send(newModel(opt), size, startedMsg{}, tickMsg{},
+		statsMsg{sample: sysstat.Sample{MemTotal: 16 << 30}, power: sysstat.Power{Known: true, OnBattery: true, Percent: 40}})
+	text := screenText(m)
+	if !strings.Contains(text, "Power battery 40%") || !strings.Contains(text, "On battery: plug in the charger") {
+		t.Fatalf("no battery warning:\n%s", text)
+	}
+	m = send(m, statsMsg{sample: sysstat.Sample{MemTotal: 16 << 30}, power: sysstat.Power{Known: true, Percent: 100}})
+	if text := screenText(m); strings.Contains(text, "On battery") || !strings.Contains(text, "Power AC 100%") {
+		t.Fatalf("on AC:\n%s", text)
+	}
+}

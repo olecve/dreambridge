@@ -72,6 +72,15 @@ func SystemSection(ctx context.Context) Section {
 	if smp, err := s.Sample(0); err == nil {
 		lines = append(lines, fmt.Sprintf("memory: %.1f GB used of %.1f GB", float64(smp.MemUsed)/(1<<30), float64(smp.MemTotal)/(1<<30)))
 	}
+	if p := sysstat.ReadPower(); p.Known {
+		src := "AC"
+		if p.OnBattery {
+			src = "battery"
+		}
+		lines = append(lines, fmt.Sprintf("power: %s, battery %d%%", src, p.Percent))
+	} else {
+		lines = append(lines, "power: unknown (desktop, or not readable)")
+	}
 	lines = append(lines, "gpu:")
 	for _, l := range gpuInfo(ctx) {
 		lines = append(lines, "  "+l)

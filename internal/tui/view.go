@@ -192,6 +192,9 @@ func (m model) viewRun() string {
 	if l := m.statsLine(st); l != "" {
 		lines = append(lines, l)
 	}
+	if w := m.batteryWarning(st); w != "" {
+		lines = append(lines, w)
+	}
 	if m.startErr != "" {
 		lines = append(lines, errStyle.Render("Failed to start: "+m.startErr))
 	} else if s.healthKnown && s.healthErr != nil && !m.starting {
@@ -313,7 +316,29 @@ func (m model) statsLine(st Status) string {
 	} else if st.PID == 0 && st.Engine == "sd-server" {
 		line += dimStyle.Render("   sd-server: external, not measured")
 	}
+	if p := m.power; p.Known {
+		label := "AC"
+		if p.OnBattery {
+			label = "battery"
+		}
+		if p.Percent >= 0 {
+			label += fmt.Sprintf(" %d%%", p.Percent)
+		}
+		if p.OnBattery {
+			line += boldStyle.Render("   Power ") + warnStyle.Render(label)
+		} else {
+			line += boldStyle.Render("   Power ") + label
+		}
+	}
 	return line
+}
+
+// batteryWarning is shown while a real model runs on battery power.
+func (m model) batteryWarning(st Status) string {
+	if !m.power.Known || !m.power.OnBattery || st.Engine != "sd-server" {
+		return ""
+	}
+	return warnStyle.Render("⚠ On battery: plug in the charger. A GPU at full load can draw more power than the battery gives, which can crash the computer.")
 }
 
 // gauge is a bar colored by how full it is.

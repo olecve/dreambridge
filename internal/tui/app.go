@@ -90,6 +90,7 @@ type model struct {
 	confirmQuit bool
 	stats       *sysstat.Sample // latest reading, nil before the first
 	statsErr    string
+	power       sysstat.Power
 	showFails   bool // the failures view instead of the dashboard
 	failScroll  int  // lines scrolled down in the failures view
 }
@@ -117,6 +118,7 @@ type (
 	statsMsg struct {
 		sample sysstat.Sample
 		err    error
+		power  sysstat.Power
 	}
 )
 
@@ -159,12 +161,16 @@ func (m model) readStats(delay time.Duration) tea.Cmd {
 	if m.opt.Stats == nil {
 		return nil
 	}
-	stats := m.opt.Stats
+	stats, power := m.opt.Stats, m.opt.Power
 	backend := m.opt.Backend
 	return func() tea.Msg {
 		time.Sleep(delay)
 		s, err := stats(backend.Status().PID)
-		return statsMsg{s, err}
+		msg := statsMsg{sample: s, err: err, power: sysstat.Power{Percent: -1}}
+		if power != nil {
+			msg.power = power()
+		}
+		return msg
 	}
 }
 
@@ -190,6 +196,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.opt.State.SetHealth(msg.err)
 		return m, nil
 	case statsMsg:
+		m.power = msg.power
 		if msg.err != nil {
 			m.statsErr = msg.err.Error()
 		} else {

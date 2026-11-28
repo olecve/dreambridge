@@ -189,6 +189,7 @@ func run(cfg config) int {
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
 			Start: start, OpenFolder: openFolder,
 			Stats:  (&sysstat.Sampler{}).Sample,
+			Power:  sysstat.ReadPower,
 			Notice: notice,
 		})
 		if err != nil {
