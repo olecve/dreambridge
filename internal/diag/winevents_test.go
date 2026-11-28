@@ -215,10 +215,11 @@ func TestCrashCause(t *testing.T) {
 	}{
 		{nil, ""},
 		{[]SystemEvent{bs("0")}, causePower},
-		{[]SystemEvent{bs("278")}, causeDriver},      // 0x116
-		{[]SystemEvent{bs("292")}, causeHardware},    // 0x124
-		{[]SystemEvent{bs("80")}, causeBlueScreen},   // 0x50
-		{[]SystemEvent{reset, bs("0")}, causeDriver}, // a reset before the power cut
+		{[]SystemEvent{bs("278")}, causeDriver},            // 0x116
+		{[]SystemEvent{bs("292")}, causeHardware},          // 0x124
+		{[]SystemEvent{bs("80")}, causeBlueScreen},         // 0x50
+		{[]SystemEvent{reset, bs("0")}, causeDriver},       // a reset before the power cut
+		{[]SystemEvent{reset, bs("239")}, causeBlueScreen}, // 0xef after a recovered reset
 	} {
 		if got := crashCause(tc.evs); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.evs, got, tc.want)

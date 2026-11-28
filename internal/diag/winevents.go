@@ -298,7 +298,9 @@ const (
 )
 
 // crashCause is what a crashed run's records point at, or "" without
-// records. A hardware error outweighs the rest: it often causes them.
+// records. A hardware error outweighs the rest: it often causes them. A
+// recorded stop code comes next, then a driver reset the computer
+// recovered from, which may have nothing to do with the crash.
 func crashCause(evs []SystemEvent) string {
 	has := func(ok func(SystemEvent) bool) bool {
 		for _, e := range evs {
@@ -314,15 +316,14 @@ func crashCause(evs []SystemEvent) string {
 	}):
 		return causeHardware
 	case has(func(e SystemEvent) bool {
-		if e.Kind() == EventDriverReset {
-			return true
-		}
 		c := e.bugCheckCode()
 		return e.Kind() == EventBlueScreen && (c == 0x116 || c == 0x117 || c == 0x10e || c == 0x119)
 	}):
 		return causeDriver
 	case has(func(e SystemEvent) bool { return e.Kind() == EventBlueScreen }):
 		return causeBlueScreen
+	case has(func(e SystemEvent) bool { return e.Kind() == EventDriverReset }):
+		return causeDriver
 	case has(func(e SystemEvent) bool { return e.Kind() == EventPowerLoss }):
 		return causePower
 	}
