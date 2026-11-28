@@ -331,3 +331,25 @@ func TestWriteNewNeverReplacesAFile(t *testing.T) {
 		t.Fatalf("the first file was replaced: %q", data)
 	}
 }
+
+func TestUpscalerBackendFollowsTheMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode tui.GPUMode
+		args []string
+		want string
+	}{
+		{tui.ModeNormal, nil, ""},
+		{tui.ModeSafe, nil, ""},
+		{tui.ModeCPU, nil, "cpu"},
+		{tui.ModeIGPU, nil, "vulkan1"},
+		{tui.ModeNormal, []string{"--backend", "vulkan0"}, "vulkan0"},
+		{tui.ModeCPU, []string{"--backend=cpu"}, "cpu"},
+		{tui.ModeNormal, []string{"--backend", "vae=cpu"}, ""},
+	} {
+		c := baseConfig()
+		c.mode, c.sdArgs, c.igpuBackend = tc.mode, tc.args, "vulkan1"
+		if got := upscalerBackend(c); got != tc.want {
+			t.Errorf("%s %v: %q, want %q", tc.mode, tc.args, got, tc.want)
+		}
+	}
+}

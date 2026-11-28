@@ -112,7 +112,7 @@ func TestSDServerUpscalesThroughADGLJob(t *testing.T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	quoted, _ := json.Marshal(up)
-	if !strings.Contains(d.source, "load_upscaler("+string(quoted)+")") || !strings.Contains(d.source, "upscale(upscaler, image)") {
+	if !strings.Contains(d.source, "load_upscaler("+string(quoted)+`, backend = "")`) || !strings.Contains(d.source, "upscale(upscaler, image)") {
 		t.Fatalf("script:\n%s", d.source)
 	}
 }
@@ -155,5 +155,19 @@ func TestSDServerUpscaleCancelsTheJobWhenTheClientLeaves(t *testing.T) {
 	defer d.mu.Unlock()
 	if !d.cancelled {
 		t.Fatal("the job was not cancelled")
+	}
+}
+
+func TestSDServerUpscalerUsesTheModesBackend(t *testing.T) {
+	d := &dglMock{}
+	s := upscaleEngine(t, d, "a.pth")
+	s.UpscalerBackend = "cpu"
+	if _, err := s.Upscale(context.Background(), image.NewNRGBA(image.Rect(0, 0, 2, 2)), "a.pth"); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !strings.Contains(d.source, `load_upscaler("a.pth", backend = "cpu")`) {
+		t.Fatalf("script:\n%s", d.source)
 	}
 }

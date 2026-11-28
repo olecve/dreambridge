@@ -42,7 +42,7 @@ func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath st
 		return nil, fmt.Errorf("write the image for sd-server: %w", err)
 	}
 
-	job, err := s.startDGLJob(ctx, upscaleScript(upscalerPath, in.Name()))
+	job, err := s.startDGLJob(ctx, upscaleScript(upscalerPath, in.Name(), s.UpscalerBackend))
 	if err != nil {
 		return nil, err
 	}
@@ -62,21 +62,22 @@ func (s *SDServer) Upscale(ctx context.Context, img image.Image, upscalerPath st
 	return nil, errors.New("sd-server upscale job returned no image")
 }
 
-// upscaleScript is the DGL program: load the upscaler and the image,
-// upscale, and return the result as PNG. DGL takes JSON string literals,
+// upscaleScript is the DGL program: load the upscaler on backend ("" for
+// sd-server's default) and the image, upscale, and return the result as
+// PNG. DGL takes JSON string literals,
 // so json.Marshal quotes the paths safely, backslashes included.
-func upscaleScript(upscalerPath, imagePath string) string {
+func upscaleScript(upscalerPath, imagePath, backend string) string {
 	q := func(s string) string {
 		b, _ := json.Marshal(s)
 		return string(b)
 	}
 	return fmt.Sprintf(`# version: 0.0.0
 fn main() {
-    upscaler = load_upscaler(%s)
+    upscaler = load_upscaler(%s, backend = %s)
     image = image::load(%s)
     return image::encode(upscale(upscaler, image), format = "png")
 }
-`, q(upscalerPath), q(imagePath))
+`, q(upscalerPath), q(backend), q(imagePath))
 }
 
 // dglJob is the part of sd-server's job answer that is used.

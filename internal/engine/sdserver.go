@@ -35,6 +35,10 @@ type SDServer struct {
 	// client's X-Upscaler-Path is one of the upscaler files offered.
 	// sd-server must have been started with --model-dir over those files.
 	UpscalerAllowed func(path string) bool
+	// UpscalerBackend is the backend the upscaler runs on, like "cpu" in CPU
+	// only mode or "vulkan1" for the integrated GPU; "" is sd-server's
+	// default. DGL jobs choose their own backend, not sd-server's --backend.
+	UpscalerBackend string
 
 	// wasReady is set once Health succeeded; after that, losing contact is
 	// a failure, not "still starting".

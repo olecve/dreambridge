@@ -230,6 +230,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 					upscalers = append(upscalers, server.Upscaler{ID: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)), Path: p})
 				}
 				sd.UpscalerAllowed = func(p string) bool { return offered[p] }
+				sd.UpscalerBackend = upscalerBackend(c)
 			}
 			r.tail.Reset()
 			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail), r.log)
@@ -843,4 +844,30 @@ func (r *bridge) saveFailed(id string, err error) {
 	// No sd-server output: it has no part in saving a file.
 	f := r.failures.Add(diag.Failure{Kind: diag.KindSave, Error: fmt.Sprintf("image copy of %s not saved: %v", id, err)})
 	r.log.Error("failure", "kind", f.Kind, "id", id, "err", err, "hint", f.Hint)
+}
+
+// upscalerBackend is the backend for the upscaler, following the GPU mode:
+// a DGL job does not inherit sd-server's --backend, so CPU only mode would
+// otherwise upscale on the GPU. A single backend in the user's own
+// --backend argument wins, as it does for sd-server.
+func upscalerBackend(c config) string {
+	for i, a := range c.sdArgs {
+		v, ok := strings.CutPrefix(a, "--backend=")
+		if !ok && a == "--backend" && i+1 < len(c.sdArgs) {
+			v, ok = c.sdArgs[i+1], true
+		}
+		if ok {
+			if strings.Contains(v, "=") {
+				return "" // per component, like vae=cpu: not one backend
+			}
+			return v
+		}
+	}
+	switch c.mode {
+	case tui.ModeCPU:
+		return "cpu"
+	case tui.ModeIGPU:
+		return c.igpuBackend
+	}
+	return ""
 }
