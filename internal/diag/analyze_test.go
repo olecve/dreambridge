@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeLog(t *testing.T, dir, name string, lines ...string) string {
@@ -43,7 +44,7 @@ func TestAnalyzeLogs(t *testing.T) {
 		`ggml_vulkan: some sd-server output`)
 	current := writeLog(t, dir, "dreambridge-20261128-153039.log", `time=15:30:39 level=INFO msg=listening addr=:8081`)
 
-	a := AnalyzeLogs(dir, current)
+	a := analyze(dir, current)
 	if len(a.Runs) != 4 || !a.Runs[0].Current || a.Runs[3].Clean != true {
 		t.Fatalf("runs %+v", a.Runs)
 	}
@@ -95,7 +96,7 @@ func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
 		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
 		`time=14:00:13 level=ERROR msg=failure kind=start err="exit status 1" hint=x`,
 		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
-	a := AnalyzeLogs(dir, "")
+	a := analyze(dir, "")
 	if r := a.Runs[0]; !r.Clean || r.Failed != 1 || len(r.Errors) != 2 {
 		t.Fatalf("run %+v", r)
 	}
@@ -109,7 +110,7 @@ func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
 }
 
 func TestAnalyzeNoLogs(t *testing.T) {
-	a := AnalyzeLogs(t.TempDir(), "")
+	a := analyze(t.TempDir(), "")
 	if len(a.Runs) != 0 || !strings.Contains(a.Text(), "Nothing suspicious found.") {
 		t.Fatalf("%+v", a)
 	}
@@ -128,7 +129,7 @@ func TestAnalyzeQueuedRequests(t *testing.T) {
 		`time=14:00:12 level=INFO msg="generation progress" id=r1 step=10 total=20`,
 		`time=14:00:20 level=INFO msg="generation done" id=r1`,
 		`time=14:00:20 level=INFO msg="generation started" id=r2`)
-	r := AnalyzeLogs(dir, "").Runs[0]
+	r := analyze(dir, "").Runs[0]
 	if !r.InGeneration || r.LastStep != "" || r.Done != 1 {
 		t.Fatalf("run %+v", r)
 	}
@@ -138,7 +139,7 @@ func TestAnalyzeQueuedRequests(t *testing.T) {
 		`time=15:00:11 level=INFO msg=generate id=r2`,
 		`time=15:00:12 level=INFO msg="generation started" id=r1`,
 		`time=15:00:13 level=INFO msg="generation done" id=r1`)
-	if r := AnalyzeLogs(dir, "").Runs[0]; r.InGeneration {
+	if r := analyze(dir, "").Runs[0]; r.InGeneration {
 		t.Fatalf("a request that never left the queue counts as running: %+v", r)
 	}
 }
@@ -152,7 +153,7 @@ func TestOlderLogsHaveUnknownEnds(t *testing.T) {
 			`time=10:00:02 level=INFO msg=generate id=r1`)
 	}
 	writeLog(t, dir, "dreambridge-20261127-120000.log", `time=12:00:01 level=INFO msg="shutting down"`)
-	a := AnalyzeLogs(dir, "")
+	a := analyze(dir, "")
 	for _, f := range a.Findings {
 		if f.Severity == SevProblem {
 			t.Errorf("older logs reported as crashes: %+v", f)
@@ -176,7 +177,7 @@ func TestGPUPatternNeedsModelRuns(t *testing.T) {
 	writeLog(t, dir, "dreambridge-20261128-120000.log", started,
 		`time=12:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=cpu`,
 		`time=12:00:09 level=INFO msg="dreambridge stopped"`)
-	for _, f := range AnalyzeLogs(dir, "").Findings {
+	for _, f := range analyze(dir, "").Findings {
 		if strings.Contains(f.Text, "dedicated GPU") {
 			t.Fatalf("GPU pattern without GPU runs: %+v", f)
 		}
@@ -197,7 +198,7 @@ func TestRunLogsOrder(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Fatalf("order %v", got)
 	}
-	if r := AnalyzeLogs(dir, "").Runs[1]; filepath.Base(r.Path) != "dreambridge-20261128-150000-10.log" || r.Started.Format("15:04:05") != "15:00:00" {
+	if r := analyze(dir, "").Runs[1]; filepath.Base(r.Path) != "dreambridge-20261128-150000-10.log" || r.Started.Format("15:04:05") != "15:00:00" {
 		t.Fatalf("newest of the same second: %+v", r)
 	}
 }
@@ -214,7 +215,7 @@ func TestGPUPatternUsesLoggedBackend(t *testing.T) {
 	writeLog(t, dir, "dreambridge-20261128-120000.log", started,
 		`time=12:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=igpu gpu=integrated`,
 		`time=12:00:09 level=INFO msg="dreambridge stopped"`)
-	a := AnalyzeLogs(dir, "")
+	a := analyze(dir, "")
 	for _, f := range a.Findings {
 		if strings.Contains(f.Text, "dedicated GPU") {
 			t.Fatalf("GPU pattern from runs that did not use it: %+v", f)
@@ -227,7 +228,7 @@ func TestGPUPatternUsesLoggedBackend(t *testing.T) {
 	for _, n := range []string{"dreambridge-20261128-100000.log", "dreambridge-20261128-110000.log"} {
 		writeLog(t, dir, n, started, `time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=safe gpu=default`)
 	}
-	if f := AnalyzeLogs(dir, "").Findings; !strings.Contains(fmt.Sprint(f), "ran a model on the dedicated GPU") {
+	if f := analyze(dir, "").Findings; !strings.Contains(fmt.Sprint(f), "ran a model on the dedicated GPU") {
 		t.Fatalf("no pattern: %+v", f)
 	}
 }
@@ -237,7 +238,7 @@ func TestShuttingDownIsNotAnEndInNewLogs(t *testing.T) {
 	// Killed while stopping sd-server, after "shutting down".
 	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
 		`time=10:00:01 level=INFO msg="shutting down"`)
-	if r := AnalyzeLogs(dir, "").Runs[0]; r.Clean || !r.EndKnown {
+	if r := analyze(dir, "").Runs[0]; r.Clean || !r.EndKnown {
 		t.Fatalf("run %+v", r)
 	}
 }
@@ -252,7 +253,7 @@ func TestLoggedHintsAreKept(t *testing.T) {
 		`time=10:00:03 level=ERROR msg=failure kind=crash err="exit status 1" hint="Out of GPU memory."`,
 		`time=10:00:09 level=INFO msg="dreambridge stopped"`)
 	got := map[string]string{}
-	for _, f := range AnalyzeLogs(dir, "").Findings {
+	for _, f := range analyze(dir, "").Findings {
 		got[f.Text] = f.Hint
 	}
 	if got["Error: sd-server: HTTP 500"] != "The GPU driver reset (device lost)." || got["Error: crash: exit status 1"] != "Out of GPU memory." {
@@ -269,7 +270,7 @@ func TestGPUPatternIgnoresCustomBackends(t *testing.T) {
 	writeLog(t, dir, "dreambridge-20261128-110000.log", started, model("default"))
 	writeLog(t, dir, "dreambridge-20261128-120000.log", started, model("custom"))
 	writeLog(t, dir, "dreambridge-20261128-130000.log", started, model("cpu"), `time=13:00:09 level=INFO msg="dreambridge stopped"`)
-	f := fmt.Sprint(AnalyzeLogs(dir, "").Findings)
+	f := fmt.Sprint(analyze(dir, "").Findings)
 	if !strings.Contains(f, "3 of the last 4 runs ended abruptly. The 2 of them with a known backend all ran a model on the dedicated GPU") {
 		t.Fatalf("findings %s", f)
 	}
@@ -282,8 +283,14 @@ func TestRepeatedErrorKeepsLoggedHint(t *testing.T) {
 		`time=10:00:05 level=ERROR msg=failure kind=generate err="sd-server: HTTP 500" hint="The GPU driver reset (device lost)."`,
 		`time=10:00:05 level=WARN msg="generation failed" id=r2 err="sd-server: HTTP 500"`,
 		`time=10:00:09 level=INFO msg="dreambridge stopped"`)
-	fs := AnalyzeLogs(dir, "").Findings
+	fs := analyze(dir, "").Findings
 	if len(fs) != 1 || fs[0].Hint != "The GPU driver reset (device lost)." {
 		t.Fatalf("findings %+v", fs)
 	}
+}
+
+// analyze is AnalyzeLogs without the host's Windows event log, so the
+// tests give the same result on every machine.
+func analyze(dir, current string) Analysis {
+	return AnalyzeLogsWith(dir, current, nil, time.Now())
 }
