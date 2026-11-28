@@ -697,7 +697,7 @@ func (m model) chooseMode(mode GPUMode) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg { return startedMsg{backend.Restart()} }
 }
 
-// analyze reads the logs in the background.
+// readGPUMemory reads the GPU's memory for the fit marks in the background.
 func (m model) readGPUMemory() tea.Cmd {
 	if m.opt.GPUMemory == nil {
 		return nil
@@ -723,6 +723,7 @@ func (m model) fits(c CatalogModel) (fits, known bool) {
 	return uint64(c.GPUNeed) <= m.gpuMem, true
 }
 
+// analyze reads the logs in the background.
 func (m model) analyze() tea.Cmd {
 	if m.opt.Analyze == nil {
 		return nil
