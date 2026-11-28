@@ -327,15 +327,15 @@ func toUTF8(b []byte) []byte {
 // Crash causes that Windows records point at.
 const (
 	causeHardware   = "a hardware error (WHEA)"
-	causeDriver     = "the GPU driver (a driver reset or a VIDEO_ blue screen)"
+	causeDriver     = "the GPU driver (a VIDEO_ blue screen)"
 	causeBlueScreen = "a blue screen"
 	causeUnclean    = "unclean restarts without a recorded stop code (a power cut, a hard reset, a hang, or an unsaved blue screen)"
 )
 
 // crashCause is what a crashed run's records point at, or "" without
 // records. A hardware error outweighs the rest: it often causes them. A
-// recorded stop code comes next, then a driver reset the computer
-// recovered from, which may have nothing to do with the crash.
+// recorded stop code comes next. Driver resets the computer recovered from
+// are not a cause: they may have been hours before the end.
 func crashCause(evs []SystemEvent) string {
 	has := func(ok func(SystemEvent) bool) bool {
 		for _, e := range evs {
@@ -357,8 +357,6 @@ func crashCause(evs []SystemEvent) string {
 		return causeDriver
 	case has(func(e SystemEvent) bool { return e.Kind() == EventBlueScreen }):
 		return causeBlueScreen
-	case has(func(e SystemEvent) bool { return e.Kind() == EventDriverReset }):
-		return causeDriver
 	case has(func(e SystemEvent) bool { return e.Kind() == EventUncleanRestart }):
 		return causeUnclean
 	}

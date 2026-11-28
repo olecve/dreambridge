@@ -224,10 +224,11 @@ func TestCrashCause(t *testing.T) {
 	}{
 		{nil, ""},
 		{[]SystemEvent{bs("0")}, causeUnclean},
-		{[]SystemEvent{bs("278")}, causeDriver},            // 0x116
-		{[]SystemEvent{bs("292")}, causeHardware},          // 0x124
-		{[]SystemEvent{bs("80")}, causeBlueScreen},         // 0x50
-		{[]SystemEvent{reset, bs("0")}, causeDriver},       // a reset before the power cut
+		{[]SystemEvent{bs("278")}, causeDriver},       // 0x116
+		{[]SystemEvent{bs("292")}, causeHardware},     // 0x124
+		{[]SystemEvent{bs("80")}, causeBlueScreen},    // 0x50
+		{[]SystemEvent{reset, bs("0")}, causeUnclean}, // a recovered reset is context, not the cause
+		{[]SystemEvent{reset}, ""},
 		{[]SystemEvent{reset, bs("239")}, causeBlueScreen}, // 0xef after a recovered reset
 	} {
 		if got := crashCause(tc.evs); got != tc.want {
@@ -360,5 +361,21 @@ func TestNextRunsResetStaysWithIt(t *testing.T) {
 	}
 	if len(next.Events) != 1 || next.Events[0].Kind() != EventDriverReset {
 		t.Fatalf("next run: %+v", next.Events)
+	}
+}
+
+func TestDriverResetIsContext(t *testing.T) {
+	dir := t.TempDir()
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 28, h, m, 0, 0, time.Local) }
+	// A reset at 10:15, the computer went on, and the run was killed at 12:00.
+	killed := writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal gpu=default`)
+	os.Chtimes(killed, at(12, 0), at(12, 0))
+	reset := SystemEvent{Time: at(10, 15), Provider: providerDisplay, ID: 4101, Level: 3, Values: []string{"amdkmdag"}, Data: map[string]string{}}
+	a := AnalyzeLogsWith(dir, "", []SystemEvent{reset}, at(13, 0))
+	f := a.Findings[0]
+	if strings.Contains(f.Text, "Windows logged") || !strings.Contains(f.Text, "During the run, Windows reset the GPU driver once (Display 4101).") ||
+		strings.Contains(f.Hint, "reinstall") {
+		t.Fatalf("finding %+v", f)
 	}
 }

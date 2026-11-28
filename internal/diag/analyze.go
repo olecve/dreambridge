@@ -173,8 +173,9 @@ func attachEvents(runs []RunSummary, events []SystemEvent, now time.Time) {
 	}
 }
 
-// strongestEvent is the record that says most about a crash: a blue
-// screen, then a fatal hardware error, an unclean restart, a driver reset.
+// strongestEvent is the crash record that says most about a crash: a blue
+// screen, then a fatal hardware error, an unclean restart. Driver resets and
+// corrected errors are not crash records: the computer went on after them.
 func strongestEvent(evs []SystemEvent) (SystemEvent, bool) {
 	rank := func(e SystemEvent) int {
 		switch {
@@ -184,10 +185,6 @@ func strongestEvent(evs []SystemEvent) (SystemEvent, bool) {
 			return 4
 		case e.Kind() == EventUncleanRestart:
 			return 3
-		case e.Kind() == EventDriverReset:
-			return 2
-		case e.Kind() == EventHardware:
-			return 1
 		}
 		return 0
 	}
@@ -389,6 +386,9 @@ func findings(runs []RunSummary) []Finding {
 			text += " Windows logged: " + e.Describe()
 			hint = e.Hint()
 		}
+		if n := countKind(r.Events, EventDriverReset); n > 0 {
+			text += fmt.Sprintf(" During the run, Windows reset the GPU driver %s (Display 4101).", times(n))
+		}
 		out = append(out, Finding{SevProblem, text, hint})
 		out = append(out, monitorFindings(r.LastMonitor, "before that crash")...)
 		break
@@ -433,6 +433,16 @@ func findings(runs []RunSummary) []Finding {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
 	return out
+}
+
+func countKind(evs []SystemEvent, k EventKind) int {
+	n := 0
+	for _, e := range evs {
+		if e.Kind() == k {
+			n++
+		}
+	}
+	return n
 }
 
 func (r RunSummary) modelName() string {
