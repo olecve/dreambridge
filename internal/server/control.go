@@ -16,7 +16,9 @@ import (
 const (
 	appID           = "localdream"
 	protocolVersion = 1
-	upscalerModelID = "__upscaler__"
+	// UpscalerModelID is the id /select reserves for upscaling; no model
+	// may use it.
+	UpscalerModelID = "__upscaler__"
 
 	stateIdle     = "idle"
 	stateStarting = "starting"
@@ -210,7 +212,7 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 	want := c.Model.ID
 	// While another model is starting, the model in use is selected by
 	// switching back to it, after the pending one.
-	ok := (body.ModelID == want && c.switching == "") || body.ModelID == upscalerModelID
+	ok := (body.ModelID == want && c.switching == "") || body.ModelID == UpscalerModelID
 	if ok {
 		c.serving, c.width, c.height = body.ModelID, body.Width, body.Height
 		c.switching, c.switchErr = "", ""
@@ -278,7 +280,7 @@ func (c *Control) engineState(ctx context.Context, modelID string) (state, messa
 	defer cancel()
 	err := c.Engine.Health(ctx)
 	switch {
-	case modelID == upscalerModelID && err == nil && !engine.CanUpscale(c.Engine):
+	case modelID == UpscalerModelID && err == nil && !engine.CanUpscale(c.Engine):
 		return stateError, "upscaling is not supported by this engine"
 	case err == nil:
 		return stateRunning, ""

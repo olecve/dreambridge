@@ -172,7 +172,8 @@ func TestClientSwitchesModels(t *testing.T) {
 	dir := t.TempDir()
 	models := filepath.Join(dir, "models")
 	os.Mkdir(models, 0o755)
-	for _, f := range []string{"a.gguf", "b.safetensors"} {
+	// __upscaler__ is the id Local Dream reserves for upscaling: not listed.
+	for _, f := range []string{"a.gguf", "b.safetensors", "__upscaler__.gguf"} {
 		os.WriteFile(filepath.Join(models, f), []byte("x"), 0o644)
 	}
 	argsFile := filepath.Join(dir, "args")

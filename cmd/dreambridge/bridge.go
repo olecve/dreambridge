@@ -687,6 +687,9 @@ func (r *bridge) switchable() map[string]config {
 	out := map[string]config{}
 	for _, f := range tui.FindModels(r.dirs()) {
 		c := withModel(base, tui.Choice{ModelPath: f.Path})
+		if c.modelID == server.UpscalerModelID {
+			continue // /select takes this id as the upscaler, never the file
+		}
 		if _, dup := out[c.modelID]; !dup { // the first of equal names wins
 			out[c.modelID] = c
 		}
