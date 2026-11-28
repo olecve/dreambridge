@@ -497,11 +497,23 @@ func openLogFile(now time.Time) (*os.File, string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, "", err
 	}
-	// A new file for each run, even for two starts in the same second.
+	// A new file for each run, even for two starts in the same second. The
+	// number follows the highest in use, never a gap left by pruning, so the
+	// newest log always sorts last and is never pruned.
 	name := "dreambridge-" + now.Format("20060102-150405")
+	start := 1
+	if same, _ := filepath.Glob(filepath.Join(dir, name+"*.log")); len(same) > 0 {
+		start = 2
+		for _, p := range same {
+			var n int
+			if _, err := fmt.Sscanf(filepath.Base(p), name+"-%d.log", &n); err == nil && n >= start {
+				start = n + 1
+			}
+		}
+	}
 	var f *os.File
 	var path string
-	for n := 1; ; n++ {
+	for n := start; ; n++ {
 		path = filepath.Join(dir, name+".log")
 		if n > 1 {
 			path = filepath.Join(dir, fmt.Sprintf("%s-%d.log", name, n))
@@ -511,7 +523,7 @@ func openLogFile(now time.Time) (*os.File, string, error) {
 		if err == nil {
 			break
 		}
-		if !errors.Is(err, fs.ErrExist) || n >= 100 {
+		if !errors.Is(err, fs.ErrExist) || n >= start+100 {
 			return nil, "", err
 		}
 	}

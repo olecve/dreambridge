@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -204,5 +205,28 @@ func TestOpenLogFileSameSecond(t *testing.T) {
 	}
 	if prev := previousLog(filepath.Join(testLogDir, "dreambridge-20261128-150000-3.log")); filepath.Base(prev) != "dreambridge-20261128-150000-2.log" {
 		t.Fatalf("previous %q", prev)
+	}
+}
+
+func TestOpenLogFileAfterPruning(t *testing.T) {
+	testLogDir = t.TempDir()
+	defer func() { testLogDir = "" }()
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.Local)
+	// More starts in one second than logs are kept: the oldest names are
+	// pruned, and a new log must not reuse them.
+	var last string
+	for i := 0; i < keepLogs+3; i++ {
+		f, path, err := openLogFile(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		last = path
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("start %d: its own log was pruned: %v", i+1, err)
+		}
+	}
+	if logs := diag.RunLogs(testLogDir); logs[len(logs)-1] != last {
+		t.Fatalf("newest %q, want %q", logs[len(logs)-1], last)
 	}
 }
