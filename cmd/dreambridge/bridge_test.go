@@ -235,3 +235,14 @@ func TestGPUInUse(t *testing.T) {
 		}
 	}
 }
+
+func TestNoFitMarksWithACustomBackend(t *testing.T) {
+	if gpuMemory(nil) == nil || gpuMemory([]string{"--vae-tiling"}) == nil {
+		t.Fatal("the marks should be on without a --backend argument")
+	}
+	for _, args := range [][]string{{"--backend", "cpu"}, {"--backend=vulkan1"}} {
+		if gpuMemory(args) != nil {
+			t.Errorf("%q: the marks should be off", args)
+		}
+	}
+}

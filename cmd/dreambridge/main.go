@@ -232,7 +232,7 @@ func run(cfg config) int {
 			Stats:     (&sysstat.Sampler{}).Sample,
 			Power:     sysstat.ReadPower,
 			GPUs:      (&sysstat.GPUSampler{}).Read,
-			GPUMemory: sysstat.ModelMemory,
+			GPUMemory: gpuMemory(cfg.sdArgs),
 			Analyze: func() diag.Analysis {
 				return diag.AnalyzeLogs(logDir(), logPath)
 			},
@@ -558,4 +558,14 @@ func shortTime(groups []string, a slog.Attr) slog.Attr {
 		return slog.String("time", a.Value.Time().Format("15:04:05"))
 	}
 	return a
+}
+
+// gpuMemory reads the default GPU's memory for the picker's fit marks, or
+// is nil when the user's own sd-server arguments choose the backend: then
+// the marks could be for a device that does not run the model.
+func gpuMemory(sdArgs []string) func() (string, uint64) {
+	if customBackend(sdArgs) {
+		return nil
+	}
+	return sysstat.ModelMemory
 }

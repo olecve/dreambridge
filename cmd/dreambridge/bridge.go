@@ -612,10 +612,8 @@ func gpuInUse(c config) string {
 	if c.engine != "sdserver" || c.model == "" {
 		return "none"
 	}
-	for _, a := range c.sdArgs {
-		if a == "--backend" || strings.HasPrefix(a, "--backend=") {
-			return "custom"
-		}
+	if customBackend(c.sdArgs) {
+		return "custom"
 	}
 	switch c.mode {
 	case tui.ModeIGPU:
@@ -624,4 +622,15 @@ func gpuInUse(c config) string {
 		return "cpu"
 	}
 	return "default" // normal and safe mode
+}
+
+// customBackend reports whether the user's own sd-server arguments choose
+// the backend, overriding the GPU mode.
+func customBackend(sdArgs []string) bool {
+	for _, a := range sdArgs {
+		if a == "--backend" || strings.HasPrefix(a, "--backend=") {
+			return true
+		}
+	}
+	return false
 }
