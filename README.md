@@ -454,5 +454,6 @@ Not implemented: `ultrafix`, `reference_images` (FLUX.2 Klein / Qwen Image editi
 
 ## License
 
-No license chosen yet. Local Dream itself is CC BY-NC 4.0; `dreambridge` contains no Local Dream code,
-only a compatible implementation of its HTTP API.
+[MIT](LICENSE). Local Dream itself is CC BY-NC 4.0; `dreambridge` contains no Local Dream code, only a compatible
+implementation of its HTTP API. The release packages include stable-diffusion.cpp and ggml binaries, which are MIT
+licensed; their license files are in each package's `sdcpp` folder.
