@@ -241,8 +241,8 @@ func (e *failureEvents) Request(r server.RequestInfo) {
 	}
 }
 
-func (e *failureEvents) GenerateDone(took time.Duration, firstStepMs int64, err error) {
-	e.Events.GenerateDone(took, firstStepMs, err)
+func (e *failureEvents) GenerateDone(t server.Timing, err error) {
+	e.Events.GenerateDone(t, err)
 	if err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "client disconnected") {
 		return // a client hanging up is not a failure
 	}

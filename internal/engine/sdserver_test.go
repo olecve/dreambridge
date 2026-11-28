@@ -6,6 +6,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,9 @@ type mockSDServer struct {
 	interrupted atomic.Bool
 	models      string
 	block       chan struct{} // when set, generation waits until closed or interrupted
+	// progressDelay makes /progress slow; progressQuery records its last query.
+	progressDelay time.Duration
+	progressQuery atomic.Value
 }
 
 func (m *mockSDServer) handler(t *testing.T) http.Handler {
@@ -56,6 +60,14 @@ func (m *mockSDServer) handler(t *testing.T) http.Handler {
 	mux.HandleFunc("POST /sdapi/v1/txt2img", gen)
 	mux.HandleFunc("POST /sdapi/v1/img2img", gen)
 	mux.HandleFunc("GET /sdapi/v1/progress", func(w http.ResponseWriter, r *http.Request) {
+		m.progressQuery.Store(r.URL.RawQuery)
+		if m.progressDelay > 0 {
+			select {
+			case <-time.After(m.progressDelay):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"state":         map[string]int{"sampling_step": int(m.step.Load()), "sampling_steps": 5},
 			"current_image": nil,
@@ -164,5 +176,21 @@ func TestMapScheduler(t *testing.T) {
 		if s != want[0] || sch != want[1] {
 			t.Errorf("MapScheduler(%q) = %q, %q; want %q, %q", in, s, sch, want[0], want[1])
 		}
+	}
+}
+
+func TestSDServerSlowProgressDoesNotDelayResult(t *testing.T) {
+	m, e := newMock(t)
+	m.progressDelay = 5 * time.Second
+	start := time.Now()
+	_, err := e.Generate(context.Background(), Request{Prompt: "x", Steps: 3, Width: 8, Height: 8}, func(int, int, image.Image) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("result took %s: a slow /progress delayed it", took)
+	}
+	if q, _ := m.progressQuery.Load().(string); !strings.Contains(q, "skip_current_image=true") {
+		t.Fatalf("progress query %q should skip the preview image", q)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/olecve/dreambridge/internal/engine"
 )
@@ -42,7 +41,7 @@ func (r *recorder) GenerateStart(p string, w, h, steps int) {
 	r.add("start %q %dx%d %d", p, w, h, steps)
 }
 func (r *recorder) GenerateProgress(step, total int) { r.add("progress %d/%d", step, total) }
-func (r *recorder) GenerateDone(_ time.Duration, _ int64, err error) {
+func (r *recorder) GenerateDone(_ Timing, err error) {
 	r.add("done %v", err)
 }
 

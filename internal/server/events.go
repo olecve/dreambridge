@@ -34,17 +34,29 @@ type Events interface {
 	// GenerateProgress is called after each finished step.
 	GenerateProgress(step, total int)
 	// GenerateDone is called when a generation ends. err is nil on success.
-	GenerateDone(took time.Duration, firstStepMs int64, err error)
+	GenerateDone(t Timing, err error)
 }
+
+// Timing breaks down where a generation's time went.
+type Timing struct {
+	Queue       time.Duration // waiting for an earlier generation to finish
+	Engine      time.Duration // the engine's work (generation_time_ms)
+	Encode      time.Duration // encoding the result image
+	Send        time.Duration // writing the result to the client
+	FirstStepMs int64         // time to the first step, when the engine reports it
+}
+
+// Total is the time from the request's arrival to the result being sent.
+func (t Timing) Total() time.Duration { return t.Queue + t.Engine + t.Encode + t.Send }
 
 // NoEvents ignores all events.
 type NoEvents struct{}
 
-func (NoEvents) Request(RequestInfo)                      {}
-func (NoEvents) ModelSelected(string, int, int, error)    {}
-func (NoEvents) GenerateStart(string, int, int, int)      {}
-func (NoEvents) GenerateProgress(int, int)                {}
-func (NoEvents) GenerateDone(time.Duration, int64, error) {}
+func (NoEvents) Request(RequestInfo)                   {}
+func (NoEvents) ModelSelected(string, int, int, error) {}
+func (NoEvents) GenerateStart(string, int, int, int)   {}
+func (NoEvents) GenerateProgress(int, int)             {}
+func (NoEvents) GenerateDone(Timing, error)            {}
 
 func eventsOrNoop(e Events) Events {
 	if e == nil {

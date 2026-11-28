@@ -143,10 +143,12 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
 
 	rev := engine.RevisionOf(g.Engine)
+	queued := time.Now()
 	if err := g.acquire(r.Context()); err != nil {
 		return // the client hung up while waiting
 	}
 	defer g.release()
+	timing := Timing{Queue: time.Since(queued)}
 	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
 	defer cancel()
 	g.curMu.Lock()
@@ -195,23 +197,28 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 			err = errModelChanged
 		}
 		g.curMu.Unlock()
-		ev.GenerateDone(time.Since(start), 0, err)
-		g.Log.Warn("generation failed", "id", id, "err", err)
+		timing.Engine = time.Since(start)
+		ev.GenerateDone(timing, err)
+		g.Log.Warn("generation failed", "id", id, "err", err, "queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds())
 		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
-	elapsed := time.Since(start)
+	timing.Engine, timing.FirstStepMs = time.Since(start), res.FirstStepMs
 
 	b := res.Image.Bounds()
+	encStart := time.Now()
 	enc, err := imageutil.EncodeBase64(res.Image, req.OutputFormat)
+	timing.Encode = time.Since(encStart)
 	if err != nil {
-		_ = sse.send("error", map[string]any{"type": "error", "message": "encode result: " + err.Error()})
+		err = fmt.Errorf("encode result: %w", err)
+		ev.GenerateDone(timing, err)
+		setOutcome(w, "failed: "+err.Error())
+		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
-	ev.GenerateDone(elapsed, res.FirstStepMs, nil)
-	g.Log.Info("generation done", "id", id, "ms", elapsed.Milliseconds(), "first_step_ms", res.FirstStepMs)
-	_ = sse.send("complete", map[string]any{
+	sendStart := time.Now()
+	sendErr := sse.send("complete", map[string]any{
 		"type":               "complete",
 		"image":              enc,
 		"format":             req.OutputFormat,
@@ -219,9 +226,18 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		"width":              b.Dx(),
 		"height":             b.Dy(),
 		"channels":           3,
-		"generation_time_ms": elapsed.Milliseconds(),
+		"generation_time_ms": timing.Engine.Milliseconds(),
 		"first_step_time_ms": res.FirstStepMs,
 	})
+	timing.Send = time.Since(sendStart)
+	if sendErr != nil {
+		sendErr = fmt.Errorf("client disconnected before the result was sent: %w", sendErr)
+		setOutcome(w, "failed: "+sendErr.Error())
+	}
+	ev.GenerateDone(timing, sendErr)
+	g.Log.Info("generation done", "id", id, "total_ms", timing.Total().Milliseconds(),
+		"queue_ms", timing.Queue.Milliseconds(), "engine_ms", timing.Engine.Milliseconds(),
+		"first_step_ms", res.FirstStepMs, "encode_ms", timing.Encode.Milliseconds(), "send_ms", timing.Send.Milliseconds())
 }
 
 // tokenRe approximates CLIP's tokenizer: words, single digits and single

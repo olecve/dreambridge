@@ -106,12 +106,10 @@ func (s *SDServer) Generate(ctx context.Context, req Request, progress ProgressF
 		done <- outcome{img, err}
 	}()
 
-	interval := s.PollInterval
-	if interval <= 0 {
-		interval = 250 * time.Millisecond
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	// Progress is polled in the background with a short timeout, so a slow
+	// /progress answer can never delay a finished result.
+	polls := make(chan sdapiProgress, 1)
+	go s.poll(ctx, body.IDTask, req.WantPreviews, polls)
 
 	var firstStep time.Duration
 	lastStep := 0
@@ -140,11 +138,7 @@ func (s *SDServer) Generate(ctx context.Context, req Request, progress ProgressF
 			s.interrupt()
 			return Result{}, ctx.Err()
 
-		case <-ticker.C:
-			var p sdapiProgress
-			if err := s.getJSON(ctx, "/sdapi/v1/progress?id_task="+url.QueryEscape(body.IDTask), &p); err != nil {
-				continue // polling is best effort; the generation itself decides success
-			}
+		case p := <-polls:
 			step, total := p.State.SamplingStep, p.State.SamplingSteps
 			if total <= 0 || step <= lastStep {
 				continue
@@ -163,6 +157,44 @@ func (s *SDServer) Generate(ctx context.Context, req Request, progress ProgressF
 				s.interrupt()
 				return Result{}, err
 			}
+		}
+	}
+}
+
+// pollTimeout bounds one /progress request.
+const pollTimeout = 2 * time.Second
+
+// poll reads /sdapi/v1/progress until ctx ends and sends each answer on out,
+// replacing an older answer that was not taken yet. Without previews it asks
+// sd-server to leave out the preview image.
+func (s *SDServer) poll(ctx context.Context, task string, previews bool, out chan sdapiProgress) {
+	interval := s.PollInterval
+	if interval <= 0 {
+		interval = 250 * time.Millisecond
+	}
+	path := "/sdapi/v1/progress?id_task=" + url.QueryEscape(task)
+	if !previews {
+		path += "&skip_current_image=true"
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		var p sdapiProgress
+		if err := s.getJSONTimeout(ctx, path, &p, pollTimeout); err != nil {
+			continue // polling is best effort; the generation itself decides success
+		}
+		select {
+		case <-out: // drop the unread older answer
+		default:
+		}
+		select {
+		case out <- p:
+		default:
 		}
 	}
 }
@@ -254,7 +286,11 @@ func (s *SDServer) interrupt() {
 }
 
 func (s *SDServer) getJSON(ctx context.Context, path string, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	return s.getJSONTimeout(ctx, path, out, 10*time.Second)
+}
+
+func (s *SDServer) getJSONTimeout(ctx context.Context, path string, out any, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url(path), nil)
 	if err != nil {

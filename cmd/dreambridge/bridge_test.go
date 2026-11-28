@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -143,9 +144,9 @@ func TestBridgeRecordsGenerateFailuresButNotHangups(t *testing.T) {
 	b := testBridge(t)
 	b.Use(tui.Choice{Fake: true})
 	ev := b.gen.Events
-	ev.GenerateDone(time.Second, 0, errors.New("sd-server error (HTTP 500): ErrorOutOfDeviceMemory"))
-	ev.GenerateDone(time.Second, 0, errors.New("client disconnected, generation aborted: broken pipe"))
-	ev.GenerateDone(time.Second, 0, context.Canceled)
+	ev.GenerateDone(server.Timing{}, errors.New("sd-server error (HTTP 500): ErrorOutOfDeviceMemory"))
+	ev.GenerateDone(server.Timing{}, errors.New("client disconnected, generation aborted: broken pipe"))
+	ev.GenerateDone(server.Timing{}, context.Canceled)
 	fails := b.Failures()
 	if len(fails) != 1 || fails[0].Kind != "generate" || !strings.Contains(fails[0].Hint, "ran out of memory") {
 		t.Fatalf("failures %+v", fails)

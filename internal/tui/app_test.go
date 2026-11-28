@@ -466,3 +466,14 @@ func TestDashboardConnectedDevices(t *testing.T) {
 		t.Fatalf("device not shown:\n%s", text)
 	}
 }
+
+func TestDashboardShowsTimingBreakdown(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	opt.State.GenerateStart("x", 512, 512, 20)
+	opt.State.GenerateDone(server.Timing{Queue: 200 * time.Millisecond, Engine: 4 * time.Second, Encode: 100 * time.Millisecond, Send: 50 * time.Millisecond, FirstStepMs: 310}, nil)
+	text := screenText(send(newModel(opt), size, startedMsg{}))
+	if !strings.Contains(text, "512x512, 20 steps, 4.3s (first step 310ms; queue 200ms, engine 4.0s, encode 100ms, send 50ms)") {
+		t.Fatalf("timing not shown:\n%s", text)
+	}
+}

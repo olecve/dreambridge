@@ -40,6 +40,7 @@ type State struct {
 	lastTook      time.Duration
 	lastFirstMs   int64
 	lastErr       string
+	lastTiming    server.Timing
 	lastSize      string
 	lastSteps     int
 	done, failed  int
@@ -138,11 +139,11 @@ func (s *State) GenerateProgress(step, total int) {
 	s.step, s.total = step, total
 }
 
-func (s *State) GenerateDone(took time.Duration, firstStepMs int64, err error) {
+func (s *State) GenerateDone(t server.Timing, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = false
-	s.lastDone, s.lastTook, s.lastFirstMs = s.now(), took, firstStepMs
+	s.lastDone, s.lastTook, s.lastFirstMs, s.lastTiming = s.now(), t.Total(), t.FirstStepMs, t
 	s.lastSize, s.lastSteps = fmt.Sprintf("%dx%d", s.width, s.height), s.steps
 	if err != nil {
 		s.lastErr = err.Error()
@@ -208,6 +209,7 @@ type snapshot struct {
 	lastTook              time.Duration
 	lastFirstMs           int64
 	lastErr               string
+	lastTiming            server.Timing
 	lastSize              string
 	lastSteps             int
 	done, failed          int
@@ -224,7 +226,7 @@ func (s *State) snapshot() snapshot {
 		now: s.now(), healthErr: s.healthErr, healthKnown: s.healthKnown, readySince: s.readySince,
 		busy: s.busy, prompt: s.prompt, width: s.width, height: s.height, steps: s.steps,
 		step: s.step, total: s.total, jobStart: s.jobStart,
-		lastDone: s.lastDone, lastTook: s.lastTook, lastFirstMs: s.lastFirstMs, lastErr: s.lastErr,
+		lastDone: s.lastDone, lastTook: s.lastTook, lastFirstMs: s.lastFirstMs, lastErr: s.lastErr, lastTiming: s.lastTiming,
 		lastSize: s.lastSize, lastSteps: s.lastSteps, done: s.done, failed: s.failed,
 		selected: s.selected, selectedErr: s.selectedError, selectedAt: s.selectedAt,
 		requests: append([]string(nil), s.requests...), logs: append([]string(nil), s.logs...),
