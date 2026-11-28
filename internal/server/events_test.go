@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -97,5 +98,48 @@ func TestRequestOutcomesAndLogs(t *testing.T) {
 	}
 	if strings.Contains(l, "secret prompt words") {
 		t.Fatalf("the prompt was logged:\n%s", l)
+	}
+}
+
+// listenerRecorder keeps request infos as they are.
+type listenerRecorder struct {
+	NoEvents
+	mu   sync.Mutex
+	reqs []RequestInfo
+}
+
+func (l *listenerRecorder) Request(i RequestInfo) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reqs = append(l.reqs, i)
+}
+
+func TestRequestsCarryTheirListener(t *testing.T) {
+	rec := &listenerRecorder{}
+	gen := newGenWith(t, &Generation{Engine: &engine.Fake{}, Log: quiet, Events: rec})
+	ctl := newServer(t, (&Control{Engine: &engine.Fake{}, Model: Model{ID: "m"}, Log: quiet, Events: rec}).Handler())
+
+	getJSON(t, ctl.URL+"/info")
+	if resp, err := http.Get(gen.URL + "/status"); err == nil { // the wrong port: 404
+		resp.Body.Close()
+	}
+	req, _ := http.NewRequest("OPTIONS", gen.URL+"/generate", nil)
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+	}
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.reqs) != 3 {
+		t.Fatalf("requests %+v", rec.reqs)
+	}
+	if r := rec.reqs[0]; r.Listener != "control" || r.Path != "/info" {
+		t.Errorf("control request %+v", r)
+	}
+	if r := rec.reqs[1]; r.Listener != "generation" || r.Path != "/status" || r.Status != 404 {
+		t.Errorf("/status on the generation port must count as the generation port: %+v", r)
+	}
+	if r := rec.reqs[2]; r.Listener != "generation" || r.Method != "OPTIONS" {
+		t.Errorf("preflight %+v", r)
 	}
 }

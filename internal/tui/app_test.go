@@ -463,12 +463,12 @@ func TestDashboardConnectedDevices(t *testing.T) {
 		t.Fatalf("no hint:\n%s", screenText(m))
 	}
 	// Local requests do not count; polling /status from the phone does.
-	opt.State.Request(server.RequestInfo{RemoteIP: "127.0.0.1", Path: "/info", Status: 200})
+	opt.State.Request(server.RequestInfo{Listener: "control", RemoteIP: "127.0.0.1", Path: "/info", Status: 200})
 	if !strings.Contains(screenText(m), "No other device has connected yet") {
 		t.Fatal("a local request counted as another device")
 	}
-	opt.State.Request(server.RequestInfo{RemoteIP: "192.168.1.31", Path: "/status", Status: 200})
-	opt.State.Request(server.RequestInfo{RemoteIP: "192.168.1.31", Path: "/generate", Status: 200})
+	opt.State.Request(server.RequestInfo{Listener: "control", RemoteIP: "192.168.1.31", Path: "/status", Status: 200})
+	opt.State.Request(server.RequestInfo{Listener: "generation", RemoteIP: "192.168.1.31", Path: "/generate", Status: 200})
 	text := screenText(m)
 	if !strings.Contains(text, "Connected devices: 192.168.1.31 (control ") || !strings.Contains(text, "generation ") {
 		t.Fatalf("device not shown:\n%s", text)

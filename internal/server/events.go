@@ -11,7 +11,9 @@ import (
 
 // RequestInfo describes one finished HTTP request.
 type RequestInfo struct {
-	ID       string // "r42", also in the request's log lines
+	ID string // "r42", also in the request's log lines
+	// Listener is the port the request arrived on: "generation" or "control".
+	Listener string
 	RemoteIP string
 	Method   string
 	Path     string
@@ -81,12 +83,18 @@ func requestID(r *http.Request) string {
 	return "-"
 }
 
-// withRequestEvents gives every request an ID and reports every
-// non-preflight request to ev when it ends.
-func withRequestEvents(ev Events, next http.Handler) http.Handler {
+// withRequestEvents gives every request an ID and reports it to ev when it
+// ends, with the listener it arrived on. CORS preflights are reported too
+// (they show that a device reached the port), without an ID.
+func withRequestEvents(listener string, ev Events, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
 		if r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
+			ev.Request(RequestInfo{Listener: listener, RemoteIP: ip, Method: r.Method, Path: r.URL.Path, Status: http.StatusNoContent})
 			return
 		}
 		id := fmt.Sprintf("r%d", requestCounter.Add(1))
@@ -94,12 +102,8 @@ func withRequestEvents(ev Events, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
-		}
 		ev.Request(RequestInfo{
-			ID: id, RemoteIP: ip, Method: r.Method, Path: r.URL.Path,
+			ID: id, Listener: listener, RemoteIP: ip, Method: r.Method, Path: r.URL.Path,
 			Status: rec.status, Outcome: rec.outcome, Took: time.Since(start),
 		})
 	})

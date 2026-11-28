@@ -76,10 +76,6 @@ type clientSeen struct {
 	control, generation time.Time
 }
 
-// controlPaths are the control port's routes; everything else is the
-// generation port.
-var controlPaths = map[string]bool{"/info": true, "/models": true, "/select": true, "/status": true, "/stop": true}
-
 func (s *State) Request(r server.RequestInfo) {
 	if !isLoopback(r.RemoteIP) {
 		s.mu.Lock()
@@ -91,16 +87,17 @@ func (s *State) Request(r server.RequestInfo) {
 			c = &clientSeen{}
 			s.clients[r.RemoteIP] = c
 		}
-		if controlPaths[r.Path] {
+		if r.Listener == "control" {
 			c.control = s.now()
 		} else {
 			c.generation = s.now()
 		}
 		s.mu.Unlock()
 	}
-	// /health and /status are polled several times a second; showing them
-	// would push the interesting requests off the screen.
-	if (r.Path == "/health" || r.Path == "/status") && r.Status < 400 {
+	// /health and /status are polled several times a second, and preflights
+	// come with every browser request; showing them would push the
+	// interesting requests off the screen.
+	if r.Method == "OPTIONS" || ((r.Path == "/health" || r.Path == "/status") && r.Status < 400) {
 		return
 	}
 	ip := r.RemoteIP

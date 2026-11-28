@@ -107,7 +107,7 @@ func (g *Generation) Handler() http.Handler {
 	mux.HandleFunc("POST /generate", g.generate)
 	mux.HandleFunc("POST /tokenize", g.tokenize)
 	mux.HandleFunc("POST /upscale", g.upscale)
-	return withCORS(withRequestEvents(eventsOrNoop(g.Events), mux))
+	return withRequestEvents("generation", eventsOrNoop(g.Events), withCORS(mux))
 }
 
 func (g *Generation) health(w http.ResponseWriter, r *http.Request) {

@@ -72,7 +72,7 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("POST /select", c.selectModel)
 	mux.HandleFunc("GET /status", c.status)
 	mux.HandleFunc("POST /stop", c.stop)
-	return withCORS(withRequestEvents(eventsOrNoop(c.Events), mux))
+	return withRequestEvents("control", eventsOrNoop(c.Events), withCORS(mux))
 }
 
 func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
