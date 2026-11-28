@@ -43,7 +43,9 @@ type bridge struct {
 	servers  []*http.Server
 	// serveErr gets the first error of an HTTP server.
 	serveErr chan error
-	// childErr gets an error when the sd-server we started exits by itself.
+	// childErr gets an error when the sd-server we started exits by itself,
+	// which ends plain mode. Not after a client switched models: then the
+	// client reads the error from /status and can pick another model.
 	childErr chan error
 	// stopMonitor ends the monitor loop at Close; monitorDone is closed
 	// when it has ended.
@@ -64,6 +66,8 @@ type bridge struct {
 	listening []string // bound addresses, set by Listen
 	// dirs are the models folders, for the control port's model list.
 	dirs func() []string
+	// clientSwitched is set once a control port client switched models.
+	clientSwitched bool
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -240,6 +244,9 @@ func (r *bridge) watch(proc *child) {
 	r.sw.Set(nil, err)
 	r.record(diag.KindCrash, err, r.cur.model)
 	r.proc = nil
+	if r.clientSwitched {
+		return
+	}
 	select {
 	case r.childErr <- err:
 	default:
@@ -692,5 +699,8 @@ func (r *bridge) switchTo(id string) error {
 		return fmt.Errorf("model %q is no longer in the models folder", id)
 	}
 	r.log.Info("a client switched models", "model", c.model)
+	r.mu.Lock()
+	r.clientSwitched = true
+	r.mu.Unlock()
 	return r.Use(tui.Choice{ModelPath: c.model})
 }

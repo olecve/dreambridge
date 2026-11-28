@@ -229,3 +229,33 @@ func TestClientSwitchesModels(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 }
+
+// TestCrashAfterAClientSwitchKeepsRunning: in plain mode a crash of the
+// startup model ends dreambridge, but a crash of a model a client switched
+// to is only reported, so the client can read it and pick another model.
+func TestCrashAfterAClientSwitchKeepsRunning(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.Mkdir(models, 0o755)
+	os.WriteFile(filepath.Join(models, "crashes.gguf"), []byte("x"), 0o644)
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	if err := b.switchTo("crashes"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(b.Failures()) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the crash was not recorded")
+		}
+	}
+	select {
+	case err := <-b.childErr:
+		t.Fatalf("a client's model crashing would end plain mode: %v", err)
+	default:
+	}
+}
