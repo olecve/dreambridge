@@ -155,13 +155,18 @@ func (r *bridge) Use(choice tui.Choice) error {
 				r.record(diag.KindStart, err, c.model)
 				return err
 			}
+			// Publish the process, its settings and its engine together, and
+			// only then watch it: a child that exits at once must not have its
+			// crash overwritten by a "ready" engine pointing at a dead port.
 			r.mu.Lock()
-			r.proc = proc
+			r.proc, r.cur = proc, c
+			r.sw.Set(sd, nil)
 			r.mu.Unlock()
 			go r.watch(proc)
 			go waitHealthy(context.Background(), sd, proc, r.log)
+		} else {
+			r.sw.Set(sd, nil)
 		}
-		r.sw.Set(sd, nil)
 	}
 	if r.ctl != nil {
 		r.ctl.SetModel(server.Model{

@@ -3,10 +3,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,4 +67,40 @@ func TestStatusDoesNotWaitForAStoppingProcess(t *testing.T) {
 	if b.Status().Engine != "fake" {
 		t.Fatalf("engine after the switch: %s", b.Status().Engine)
 	}
+}
+
+// TestChildThatExitsAtOnceIsNotShownReady starts an "sd-server" that exits
+// immediately, and checks the crash stays visible.
+func TestChildThatExitsAtOnceIsNotShownReady(t *testing.T) {
+	quitter := filepath.Join(t.TempDir(), "sd-server")
+	os.WriteFile(quitter, []byte("#!/bin/sh\necho 'fatal: cannot load model' >&2\nexit 3\n"), 0o755)
+	b := testBridge(t)
+	b.base.sdServerBin = quitter
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	if err := b.Use(tui.Choice{ModelPath: "/models/broken.gguf"}); err != nil {
+		t.Fatal(err)
+	}
+	var fails []diagFailure
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if fails = failuresOf(b); len(fails) > 0 {
+			break
+		}
+	}
+	if len(fails) != 1 || fails[0].kind != "crash" || fails[0].model != "broken.gguf" {
+		t.Fatalf("failures %+v", fails)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if err := b.Health(context.Background()); err == nil || !strings.Contains(err.Error(), "exited") {
+		t.Fatalf("health after the crash: %v", err)
+	}
+}
+
+type diagFailure struct{ kind, model string }
+
+func failuresOf(b *bridge) []diagFailure {
+	var out []diagFailure
+	for _, f := range b.Failures() {
+		out = append(out, diagFailure{string(f.Kind), f.Model})
+	}
+	return out
 }
