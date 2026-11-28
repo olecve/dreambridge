@@ -231,3 +231,13 @@ func TestGPUPatternUsesLoggedBackend(t *testing.T) {
 		t.Fatalf("no pattern: %+v", f)
 	}
 }
+
+func TestShuttingDownIsNotAnEndInNewLogs(t *testing.T) {
+	dir := t.TempDir()
+	// Killed while stopping sd-server, after "shutting down".
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:01 level=INFO msg="shutting down"`)
+	if r := AnalyzeLogs(dir, "").Runs[0]; r.Clean || !r.EndKnown {
+		t.Fatalf("run %+v", r)
+	}
+}

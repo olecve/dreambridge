@@ -34,7 +34,9 @@ type RunSummary struct {
 	Path    string
 	Started time.Time
 	Current bool // the run that is going on now
-	Clean   bool // ended with "dreambridge stopped" or "shutting down"
+	// Clean is true when the run logged "dreambridge stopped", its last
+	// line. Logs of older versions count "shutting down" too.
+	Clean bool
 	// EndKnown is false for logs of versions before v0.0.6, which do not
 	// always log their end: such a run is neither clean nor a crash.
 	EndKnown bool
@@ -135,6 +137,7 @@ func summarizeRun(path string, current bool) RunSummary {
 	// they got. The server runs one at a time, but requests wait in a queue,
 	// so events are matched by ID.
 	active := map[string]string{}
+	shutdown := false
 	var order []string
 	for sc.Scan() {
 		line := sc.Text()
@@ -145,8 +148,12 @@ func summarizeRun(path string, current bool) RunSummary {
 		switch kv["msg"] {
 		case "dreambridge started":
 			r.EndKnown = true
-		case "dreambridge stopped", "shutting down":
+		case "dreambridge stopped":
 			r.Clean = true
+		case "shutting down":
+			// Cleanup that follows can hang, so for new logs only
+			// "dreambridge stopped" proves a clean end.
+			shutdown = true
 		case "model in use":
 			r.Engine = kv["engine"]
 			r.Model = baseName(kv["model"])
@@ -181,8 +188,11 @@ func summarizeRun(path string, current bool) RunSummary {
 			}
 		}
 	}
+	if !r.EndKnown && shutdown {
+		r.Clean = true // older versions logged only this, in plain mode
+	}
 	if r.Clean {
-		r.EndKnown = true // older versions logged "shutting down" in plain mode
+		r.EndKnown = true
 	}
 	for i := len(order) - 1; i >= 0; i-- { // the newest one still going
 		if step, ok := active[order[i]]; ok {
