@@ -68,6 +68,8 @@ type bridge struct {
 	dirs func() []string
 	// clientSwitched is set once a control port client switched models.
 	clientSwitched bool
+	// closed is set by Close, under useMu; Use then starts nothing.
+	closed bool
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -131,6 +133,8 @@ func (r *bridge) Listen() error {
 	return nil
 }
 
+var errShuttingDown = errors.New("dreambridge is shutting down")
+
 // Use switches to a model: the fake engine, a model file for sd-server, or
 // an already running sd-server (External).
 func (r *bridge) Use(choice tui.Choice) error {
@@ -159,6 +163,14 @@ func (r *bridge) Use(choice tui.Choice) error {
 
 	r.useMu.Lock()
 	defer r.useMu.Unlock()
+	// A client's switch can wait here while dreambridge shuts down; it must
+	// not start an sd-server that nothing would stop.
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return errShuttingDown
+	}
 
 	// Stop the running generation and hold new ones while the model changes.
 	resume := r.gen.Pause()
@@ -541,6 +553,7 @@ func (r *bridge) Close() {
 	r.mu.Lock()
 	old := r.proc
 	r.proc = nil
+	r.closed = true
 	r.mu.Unlock()
 	if old != nil {
 		old.stop(r.log)

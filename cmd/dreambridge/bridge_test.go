@@ -246,3 +246,14 @@ func TestNoFitMarksWithACustomBackend(t *testing.T) {
 		}
 	}
 }
+
+func TestUseAfterCloseStartsNothing(t *testing.T) {
+	b := testBridge(t)
+	b.Close()
+	if err := b.Use(tui.Choice{Fake: true}); !errors.Is(err, errShuttingDown) {
+		t.Fatalf("Use after Close: %v", err)
+	}
+	if err := b.Health(context.Background()); err == nil {
+		t.Fatal("an engine was set after Close")
+	}
+}
