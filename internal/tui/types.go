@@ -86,6 +86,9 @@ type Options struct {
 	Stats func(pid int) (sysstat.Sample, error)
 	// Power reads the power source; nil hides it.
 	Power func() sysstat.Power
+	// GPUs reads GPU load, memory, temperature and power; nil hides the
+	// GPU line. It is called from one goroutine at a time.
+	GPUs func() []sysstat.GPU
 	// Notice, if set, is shown in the picker and on the dashboard, for
 	// example that the previous run ended abruptly.
 	Notice string

@@ -220,6 +220,7 @@ func run(cfg config) int {
 			Start: start, OpenFolder: openFolder,
 			Stats:  (&sysstat.Sampler{}).Sample,
 			Power:  sysstat.ReadPower,
+			GPUs:   (&sysstat.GPUSampler{}).Read,
 			Notice: notice,
 		})
 		if err != nil {

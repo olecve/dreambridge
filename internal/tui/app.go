@@ -91,6 +91,7 @@ type model struct {
 	stats       *sysstat.Sample // latest reading, nil before the first
 	statsErr    string
 	power       sysstat.Power
+	gpus        []sysstat.GPU
 	modeMenu    bool // the GPU mode menu is open
 	modeCursor  int  // its selected row, an index into AllModes
 	showFails   bool // the failures view instead of the dashboard
@@ -121,6 +122,7 @@ type (
 		sample sysstat.Sample
 		err    error
 		power  sysstat.Power
+		gpus   []sysstat.GPU
 	}
 )
 
@@ -163,7 +165,7 @@ func (m model) readStats(delay time.Duration) tea.Cmd {
 	if m.opt.Stats == nil {
 		return nil
 	}
-	stats, power := m.opt.Stats, m.opt.Power
+	stats, power, gpus := m.opt.Stats, m.opt.Power, m.opt.GPUs
 	backend := m.opt.Backend
 	return func() tea.Msg {
 		time.Sleep(delay)
@@ -171,6 +173,9 @@ func (m model) readStats(delay time.Duration) tea.Cmd {
 		msg := statsMsg{sample: s, err: err, power: sysstat.Power{Percent: -1}}
 		if power != nil {
 			msg.power = power()
+		}
+		if gpus != nil {
+			msg.gpus = gpus()
 		}
 		return msg
 	}
@@ -198,7 +203,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.opt.State.SetHealth(msg.err)
 		return m, nil
 	case statsMsg:
-		m.power = msg.power
+		m.power, m.gpus = msg.power, msg.gpus
 		if msg.err != nil {
 			m.statsErr = msg.err.Error()
 		} else {

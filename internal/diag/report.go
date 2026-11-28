@@ -87,6 +87,13 @@ func SystemSection(ctx context.Context) Section {
 	} else {
 		lines = append(lines, "power: unknown (desktop, or not readable)")
 	}
+	var gs sysstat.GPUSampler
+	gs.Read() // load is measured between two readings
+	time.Sleep(500 * time.Millisecond)
+	for _, g := range gs.Read() {
+		lines = append(lines, fmt.Sprintf("gpu reading: %s, load %.0f%%, memory %.1f/%.1f GB, %.0f °C, %.0f W (-1: unknown)",
+			g.Name, g.Busy, float64(g.MemUsed)/(1<<30), float64(g.MemTotal)/(1<<30), g.TempC, g.PowerW))
+	}
 	lines = append(lines, "gpu:")
 	for _, l := range gpuInfo(ctx) {
 		lines = append(lines, "  "+l)

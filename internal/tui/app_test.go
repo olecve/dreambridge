@@ -663,3 +663,21 @@ func TestGPUModeMenuSkipsUnavailableIGPU(t *testing.T) {
 		t.Fatalf("mode %q, want CPU only: the integrated GPU must be skipped", b.mode)
 	}
 }
+
+func TestDashboardGPULine(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{ModelPath: "m.gguf"}
+	m := send(newModel(opt), size, startedMsg{}, tickMsg{}, statsMsg{
+		sample: sysstat.Sample{MemTotal: 16 << 30},
+		gpus: []sysstat.GPU{
+			{Name: "AMD Radeon RX 6800S", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92},
+			{Name: "AMD Radeon(TM) Graphics", Busy: 3, TempC: -1, PowerW: -1},
+		},
+	})
+	text := screenText(m)
+	for _, want := range []string{"GPU AMD Radeon RX 6800S", "97% · 6.0 GB/8.0 GB · 81 °C · 92 W", "AMD Radeon(TM) Graphics 3%"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q:\n%s", want, text)
+		}
+	}
+}
