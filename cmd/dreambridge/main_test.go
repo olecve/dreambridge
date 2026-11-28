@@ -1,0 +1,97 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func baseConfig() config {
+	return config{engine: "fake", modelSize: 512, steps: 20, cfg: 7, set: map[string]bool{}}
+}
+
+func TestFinishConfigModelSelectsSDServer(t *testing.T) {
+	c := baseConfig()
+	c.model = "/models/My-Model_v2.safetensors"
+	c.sdServerBin = "/bin/sd-server"
+	if err := finishConfig(&c); err != nil {
+		t.Fatal(err)
+	}
+	if c.engine != "sdserver" || c.modelID != "My-Model_v2" || c.modelName != "My-Model_v2" {
+		t.Fatalf("config = %+v", c)
+	}
+	if c.host != "" {
+		t.Fatalf("host = %q, want all interfaces", c.host)
+	}
+}
+
+func TestFinishConfigSDXSDefaults(t *testing.T) {
+	c := baseConfig()
+	c.model, c.sdServerBin = "sdxs-512-q8.gguf", "x"
+	finishConfig(&c)
+	if c.steps != 1 || c.cfg != 1 {
+		t.Fatalf("steps %d cfg %g, want 1 and 1", c.steps, c.cfg)
+	}
+
+	c = baseConfig()
+	c.model, c.sdServerBin, c.steps = "sdxs.gguf", "x", 4
+	c.set["default-steps"] = true
+	finishConfig(&c)
+	if c.steps != 4 || c.cfg != 1 {
+		t.Fatalf("explicit steps overridden: steps %d cfg %g", c.steps, c.cfg)
+	}
+}
+
+func TestFinishConfigSDXL(t *testing.T) {
+	c := baseConfig()
+	c.model, c.sdServerBin = "juggernaut-sdxl.safetensors", "x"
+	finishConfig(&c)
+	if !c.isSDXL || c.modelSize != 1024 {
+		t.Fatalf("sdxl %v size %d", c.isSDXL, c.modelSize)
+	}
+}
+
+func TestFinishConfigLocalOnly(t *testing.T) {
+	c := baseConfig()
+	c.localOnly = true
+	finishConfig(&c)
+	if c.host != "127.0.0.1" || c.modelID != "fake" {
+		t.Fatalf("host %q id %q", c.host, c.modelID)
+	}
+}
+
+func TestFinishConfigErrors(t *testing.T) {
+	c := baseConfig()
+	c.engine = "nope"
+	if err := finishConfig(&c); err == nil {
+		t.Fatal("expected unknown engine error")
+	}
+
+	// -model with no sd-server anywhere: run from an empty directory.
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	os.Chdir(t.TempDir())
+	c = baseConfig()
+	c.model = "m.gguf"
+	if err := finishConfig(&c); err == nil {
+		t.Fatalf("expected sd-server not found error, found %q", c.sdServerBin)
+	}
+}
+
+func TestFindSDServerInSdcppFolder(t *testing.T) {
+	dir := t.TempDir()
+	name := "sd-server"
+	if filepath.Separator == '\\' {
+		name += ".exe"
+	}
+	os.MkdirAll(filepath.Join(dir, "sdcpp"), 0o755)
+	os.WriteFile(filepath.Join(dir, "sdcpp", name), []byte("x"), 0o755)
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	os.Chdir(dir)
+	got := findSDServer()
+	want, _ := filepath.EvalSymlinks(filepath.Join(dir, "sdcpp", name))
+	if gotReal, _ := filepath.EvalSymlinks(got); gotReal != want {
+		t.Fatalf("findSDServer = %q, want %q", got, want)
+	}
+}

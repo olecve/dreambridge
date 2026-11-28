@@ -8,22 +8,23 @@
 //
 // Examples:
 //
-//	dreambridge -engine fake
-//	dreambridge -engine sdserver -sd-url http://127.0.0.1:1234
-//	dreambridge -engine sdserver -sd-server-bin ./sd-server -- -m model.gguf --steps 20
+//	dreambridge                         setup menu, then the dashboard
+//	dreambridge -model model.gguf       sd-server with this model
+//	dreambridge -engine fake            test images, no model
+//	dreambridge -engine sdserver -sd-url http://127.0.0.1:1234   use a running sd-server
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/olecve/dreambridge/internal/engine"
 	"github.com/olecve/dreambridge/internal/server"
+	"github.com/olecve/dreambridge/internal/tui"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -39,13 +41,15 @@ var version = "dev"
 
 type config struct {
 	engine      string
-	listenAll   bool
 	host        string
+	localOnly   bool
 	port        int
 	controlPort int
+	plain       bool
 
 	fakeStepDelay time.Duration
 
+	model       string // model file for sd-server (-model)
 	sdURL       string
 	sdServerBin string
 	sdArgs      []string
@@ -57,28 +61,29 @@ type config struct {
 	steps     int
 	cfg       float64
 	scheduler string
+
+	// set holds the flags given on the command line.
+	set map[string]bool
 }
 
 func main() {
-	cfg := parseFlags()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(cfg, log); err != nil {
-		log.Error("exiting", "err", err)
-		os.Exit(1)
-	}
+	os.Exit(run(parseFlags()))
 }
 
 func parseFlags() config {
-	var c config
-	flag.StringVar(&c.engine, "engine", "fake", "engine: fake or sdserver")
-	flag.BoolVar(&c.listenAll, "listen-all", false, "listen on all interfaces (LAN access), like Local Dream's --listen_all")
-	flag.StringVar(&c.host, "host", "127.0.0.1", "address to listen on (ignored with -listen-all)")
+	c := config{set: map[string]bool{}}
+	flag.StringVar(&c.engine, "engine", "fake", "engine: fake or sdserver (default sdserver when -model is given)")
+	flag.StringVar(&c.model, "model", "", "model file for sd-server; starts sd-server automatically")
+	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
+	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
+	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")
 	flag.IntVar(&c.port, "port", 8081, "generation port (/generate, /health, /tokenize, /upscale)")
 	flag.IntVar(&c.controlPort, "control-port", 8808, "host-mode control port (/info, /models, /select, /status, /stop); 0 disables it")
+	flag.BoolVar(&c.plain, "plain", false, "plain log output instead of the dashboard")
 	flag.DurationVar(&c.fakeStepDelay, "fake-step-delay", 100*time.Millisecond, "fake engine: time per step")
 	flag.StringVar(&c.sdURL, "sd-url", "http://127.0.0.1:1234", "sdserver engine: sd-server address")
-	flag.StringVar(&c.sdServerBin, "sd-server-bin", "", "sdserver engine: start this sd-server binary; arguments after -- are passed to it")
-	flag.StringVar(&c.modelID, "model-id", "", "model id in the /models catalog (default: engine name)")
+	flag.StringVar(&c.sdServerBin, "sd-server-bin", "", "sdserver engine: sd-server binary to start (default: found next to dreambridge); arguments after -- are passed to it")
+	flag.StringVar(&c.modelID, "model-id", "", "model id in the /models catalog (default: model file name)")
 	flag.StringVar(&c.modelName, "model-name", "", "model name in the /models catalog (default: model id)")
 	flag.IntVar(&c.modelSize, "model-size", 512, "model's native generation size in the catalog")
 	flag.BoolVar(&c.isSDXL, "sdxl", false, "mark the model as SDXL in the catalog")
@@ -87,7 +92,7 @@ func parseFlags() config {
 	flag.StringVar(&c.scheduler, "default-scheduler", "dpm", "default scheduler in the catalog (Local Dream name)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [-- sd-server args]\n\n", filepath.Base(os.Args[0]))
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [-- sd-server args]\n\nWith no flags in a terminal, a setup menu asks which model to use.\n\n", filepath.Base(os.Args[0]))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -95,20 +100,120 @@ func parseFlags() config {
 		fmt.Println("dreambridge", version)
 		os.Exit(0)
 	}
+	flag.Visit(func(f *flag.Flag) { c.set[f.Name] = true })
 	c.sdArgs = flag.Args()
+	return c
+}
+
+func run(cfg config) int {
+	useTUI := !cfg.plain && tui.Supported(os.Stdout)
+	// The setup menu runs when dreambridge is started with nothing to go on,
+	// for example by double-clicking it.
+	interactive := useTUI && tui.IsTerminal(os.Stdin) && len(cfg.set) == 0 && len(cfg.sdArgs) == 0
+	if interactive {
+		dirs := modelDirs()
+		choice, err := tui.RunSetup(os.Stdin, os.Stdout, findSDServer(), tui.FindModels(dirs), dirs)
+		if errors.Is(err, tui.ErrQuit) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "setup:", err)
+			return 1
+		}
+		if choice.Fake {
+			cfg.engine = "fake"
+		} else {
+			cfg.model = choice.ModelPath
+		}
+	}
+	if err := finishConfig(&cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "dreambridge:", err)
+		return 2
+	}
+
+	// Logging: the dashboard owns the screen, so logs go to its log panel
+	// and to a file; in plain mode they go to stderr.
+	var logOut io.Writer = os.Stderr
+	var state *tui.State
+	logPath := ""
+	if useTUI {
+		state = tui.NewState()
+		logOut = state
+		if f, path, err := openLogFile(); err == nil {
+			defer f.Close()
+			logOut, logPath = io.MultiWriter(state, f), path
+		}
+	}
+	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{ReplaceAttr: shortTime}))
+
+	err := serve(cfg, log, logOut, state, logPath)
+	if err != nil {
+		log.Error("exiting", "err", err)
+		if state != nil {
+			// The dashboard is gone; show the end of the log on the normal screen.
+			fmt.Fprintln(os.Stderr, "dreambridge stopped with an error:", err)
+			fmt.Fprintln(os.Stderr, "\nLast log lines:")
+			for _, l := range state.LastLogs(15) {
+				fmt.Fprintln(os.Stderr, "  "+l)
+			}
+			if logPath != "" {
+				fmt.Fprintln(os.Stderr, "\nFull log:", logPath)
+			}
+		}
+		if interactive {
+			// Keep a double-clicked console window open long enough to read.
+			fmt.Fprint(os.Stderr, "\nPress Enter to close.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		return 1
+	}
+	return 0
+}
+
+// finishConfig fills in defaults that depend on other settings.
+func finishConfig(c *config) error {
+	if c.model != "" && !c.set["engine"] {
+		c.engine = "sdserver"
+	}
+	if c.engine == "sdserver" && c.model != "" && c.sdServerBin == "" {
+		if c.sdServerBin = findSDServer(); c.sdServerBin == "" {
+			return errors.New(`sd-server not found: put the stable-diffusion.cpp files in a "sdcpp" folder next to dreambridge, or pass -sd-server-bin`)
+		}
+	}
+	if c.engine != "fake" && c.engine != "sdserver" {
+		return fmt.Errorf("unknown engine %q (want fake or sdserver)", c.engine)
+	}
+	if c.localOnly {
+		c.host = "127.0.0.1"
+	}
+
+	// Catalog entry shown by /models.
 	if c.modelID == "" {
 		c.modelID = c.engine
+		if c.model != "" {
+			c.modelID = strings.TrimSuffix(filepath.Base(c.model), filepath.Ext(c.model))
+		}
 	}
 	if c.modelName == "" {
 		c.modelName = c.modelID
 	}
-	if c.listenAll {
-		c.host = "0.0.0.0"
+	name := strings.ToLower(filepath.Base(c.model))
+	if strings.Contains(name, "sdxs") {
+		// SDXS is a one-step model; other settings give broken images.
+		if !c.set["default-steps"] {
+			c.steps = 1
+		}
+		if !c.set["default-cfg"] {
+			c.cfg = 1
+		}
 	}
-	return c
+	if strings.Contains(name, "sdxl") && !c.set["sdxl"] && !c.set["model-size"] {
+		c.isSDXL, c.modelSize = true, 1024
+	}
+	return nil
 }
 
-func run(cfg config, log *slog.Logger) error {
+func serve(cfg config, log *slog.Logger, logOut io.Writer, state *tui.State, logPath string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -124,7 +229,7 @@ func run(cfg config, log *slog.Logger) error {
 		eng = sd
 		if cfg.sdServerBin != "" {
 			var err error
-			if proc, err = startSDServer(cfg, log); err != nil {
+			if proc, err = startSDServer(cfg, logOut, log); err != nil {
 				return err
 			}
 			defer proc.stop(log)
@@ -134,11 +239,13 @@ func run(cfg config, log *slog.Logger) error {
 			// Not fatal: sd-server may be started later. /health reports it.
 			log.Warn("sd-server is not ready yet", "err", err)
 		}
-	default:
-		return fmt.Errorf("unknown engine %q (want fake or sdserver)", cfg.engine)
 	}
 
-	gen := &server.Generation{Engine: eng, Log: log}
+	var events server.Events
+	if state != nil {
+		events = state
+	}
+	gen := &server.Generation{Engine: eng, Log: log, Events: events}
 	servers := []*http.Server{{Addr: net.JoinHostPort(cfg.host, fmt.Sprint(cfg.port)), Handler: gen.Handler()}}
 	if cfg.controlPort != 0 {
 		device, _ := os.Hostname()
@@ -153,6 +260,7 @@ func run(cfg config, log *slog.Logger) error {
 			Device:    device,
 			Version:   "dreambridge " + version,
 			Log:       log,
+			Events:    events,
 		}
 		servers = append(servers, &http.Server{Addr: net.JoinHostPort(cfg.host, fmt.Sprint(cfg.controlPort)), Handler: ctl.Handler()})
 	}
@@ -161,24 +269,51 @@ func run(cfg config, log *slog.Logger) error {
 	for _, s := range servers {
 		ln, err := net.Listen("tcp", s.Addr)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w (is another dreambridge or Local Dream backend running?)", err)
 		}
 		log.Info("listening", "addr", s.Addr, "engine", eng.Name())
 		go func() { errc <- s.Serve(ln) }()
+	}
+	addrs := tui.LANAddrs()
+	if cfg.localOnly || (cfg.host != "" && cfg.host != "0.0.0.0") {
+		addrs = nil
+	}
+	for _, a := range append(addrs, "localhost") {
+		log.Info("connect to", "control", fmt.Sprintf("http://%s:%d", a, cfg.controlPort), "generation", fmt.Sprintf("http://%s:%d", a, cfg.port))
+	}
+
+	if state != nil {
+		model := cfg.modelName
+		if cfg.model != "" {
+			model = filepath.Base(cfg.model) // the full path is in the log
+		}
+		dash := &tui.Dashboard{
+			Out:    os.Stdout,
+			State:  state,
+			Health: eng.Health,
+			Info: tui.Info{
+				Version: version, Engine: eng.Name(), Model: model,
+				ControlPort: cfg.controlPort, GenPort: cfg.port,
+				LocalOnly: cfg.localOnly, Addrs: addrs, LogPath: logPath,
+			},
+		}
+		dash.Start()
+		defer dash.Stop()
 	}
 
 	var procExited <-chan struct{} // nil, so never ready, without a child
 	if proc != nil {
 		procExited = proc.exited
 	}
+	var runErr error
 	select {
 	case <-ctx.Done():
 		log.Info("shutting down")
 	case <-procExited:
-		return fmt.Errorf("sd-server exited: %v", proc.err)
+		runErr = fmt.Errorf("sd-server exited: %v", proc.err)
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			runErr = err
 		}
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -186,78 +321,28 @@ func run(cfg config, log *slog.Logger) error {
 	for _, s := range servers {
 		_ = s.Shutdown(shutdownCtx)
 	}
-	return nil
+	return runErr
 }
 
-// child is a started sd-server process. exited is closed once it has exited.
-type child struct {
-	cmd    *exec.Cmd
-	exited chan struct{}
-	err    error
+// openLogFile creates the log file for this run in the user's cache folder.
+func openLogFile() (*os.File, string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	dir = filepath.Join(dir, "dreambridge")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, "", err
+	}
+	path := filepath.Join(dir, "dreambridge.log")
+	f, err := os.Create(path)
+	return f, path, err
 }
 
-// startSDServer launches sd-server, listening on the host and port of -sd-url.
-func startSDServer(cfg config, log *slog.Logger) (*child, error) {
-	u, err := url.Parse(cfg.sdURL)
-	if err != nil || u.Port() == "" {
-		return nil, fmt.Errorf("-sd-url must include a port to start sd-server, got %q", cfg.sdURL)
+// shortTime prints log times as 15:04:05, which fits the dashboard.
+func shortTime(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey && len(groups) == 0 {
+		return slog.String("time", a.Value.Time().Format("15:04:05"))
 	}
-	args := append([]string{"--listen-ip", u.Hostname(), "--listen-port", u.Port()}, cfg.sdArgs...)
-	cmd := exec.Command(cfg.sdServerBin, args...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	log.Info("starting sd-server", "bin", cfg.sdServerBin, "args", strings.Join(args, " "))
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start sd-server: %w", err)
-	}
-	c := &child{cmd: cmd, exited: make(chan struct{})}
-	go func() {
-		c.err = cmd.Wait()
-		close(c.exited)
-	}()
-	return c, nil
-}
-
-// waitHealthy logs once sd-server answers with a model, and reminds every
-// minute while it does not. Loading a large model and compiling GPU shaders
-// can take a few minutes; with no model at all it never becomes ready.
-func waitHealthy(ctx context.Context, sd *engine.SDServer, c *child, log *slog.Logger) {
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
-	start := time.Now()
-	lastWarn := start
-	for {
-		select {
-		case <-c.exited:
-			return
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			err := sd.Health(ctx)
-			if err == nil {
-				log.Info("sd-server is ready", "after", time.Since(start).Round(time.Second))
-				return
-			}
-			if time.Since(lastWarn) >= time.Minute {
-				log.Warn("sd-server still not ready", "err", err)
-				lastWarn = time.Now()
-			}
-		}
-	}
-}
-
-// stop asks sd-server to exit and kills it if it has not exited in time.
-func (c *child) stop(log *slog.Logger) {
-	select {
-	case <-c.exited:
-		return
-	default:
-	}
-	log.Info("stopping sd-server")
-	_ = interruptProcess(c.cmd.Process)
-	select {
-	case <-c.exited:
-	case <-time.After(10 * time.Second):
-		_ = c.cmd.Process.Kill()
-		<-c.exited
-	}
+	return a
 }

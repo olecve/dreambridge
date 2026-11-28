@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/tui"
+)
+
+// child is a started sd-server process. exited is closed once it has exited.
+type child struct {
+	cmd    *exec.Cmd
+	exited chan struct{}
+	err    error
+}
+
+// startSDServer launches sd-server, listening on the host and port of
+// -sd-url. Its output goes to out.
+func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) {
+	u, err := url.Parse(cfg.sdURL)
+	if err != nil || u.Port() == "" {
+		return nil, fmt.Errorf("-sd-url must include a port to start sd-server, got %q", cfg.sdURL)
+	}
+	args := []string{"--listen-ip", u.Hostname(), "--listen-port", u.Port()}
+	if cfg.model != "" {
+		args = append(args, "-m", cfg.model)
+	}
+	args = append(args, cfg.sdArgs...)
+	cmd := exec.Command(cfg.sdServerBin, args...)
+	cmd.Stdout, cmd.Stderr = out, out
+	log.Info("starting sd-server", "bin", cfg.sdServerBin, "args", strings.Join(args, " "))
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start sd-server: %w", err)
+	}
+	c := &child{cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		c.err = cmd.Wait()
+		close(c.exited)
+	}()
+	return c, nil
+}
+
+// waitHealthy logs once sd-server answers with a model, and reminds every
+// minute while it does not. Loading a large model and compiling GPU shaders
+// can take a few minutes; with no model at all it never becomes ready.
+func waitHealthy(ctx context.Context, sd *engine.SDServer, c *child, log *slog.Logger) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	start := time.Now()
+	lastWarn := start
+	for {
+		select {
+		case <-c.exited:
+			return
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			err := sd.Health(ctx)
+			if err == nil {
+				log.Info("sd-server is ready", "after", time.Since(start).Round(time.Second))
+				return
+			}
+			if time.Since(lastWarn) >= time.Minute {
+				log.Warn("sd-server still not ready", "err", err)
+				lastWarn = time.Now()
+			}
+		}
+	}
+}
+
+// stop asks sd-server to exit and kills it if it has not exited in time.
+func (c *child) stop(log *slog.Logger) {
+	select {
+	case <-c.exited:
+		return
+	default:
+	}
+	log.Info("stopping sd-server")
+	_ = interruptProcess(c.cmd.Process)
+	select {
+	case <-c.exited:
+	case <-time.After(10 * time.Second):
+		_ = c.cmd.Process.Kill()
+		<-c.exited
+	}
+}
+
+// baseDirs are where dreambridge looks for sd-server and models: next to the
+// executable, its parent (for dist/dreambridge in a source checkout), and the
+// working directory.
+func baseDirs() []string {
+	var dirs []string
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			dir := filepath.Dir(exe)
+			dirs = append(dirs, dir, filepath.Dir(dir))
+		}
+	}
+	if wd, err := os.Getwd(); err == nil {
+		dirs = append(dirs, wd)
+	}
+	return dedupe(dirs)
+}
+
+// findSDServer looks for an sd-server binary in the usual places: the
+// "sdcpp" folder of a release package, or a source build in third_party.
+func findSDServer() string {
+	name := "sd-server"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	var candidates []string
+	for _, d := range baseDirs() {
+		candidates = append(candidates,
+			filepath.Join(d, "sdcpp", name),
+			filepath.Join(d, name),
+			filepath.Join(d, "third_party", "stable-diffusion.cpp", "build", "bin", name),
+			filepath.Join(d, "third_party", "sdcpp", name),
+		)
+	}
+	return tui.FindFile(candidates)
+}
+
+// modelDirs are the existing folders where the setup menu looks for models.
+func modelDirs() []string {
+	var dirs []string
+	for _, d := range baseDirs() {
+		dirs = append(dirs, filepath.Join(d, "models"))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, "models"))
+	}
+	var existing []string
+	for _, d := range dedupe(dirs) {
+		if st, err := os.Stat(d); err == nil && st.IsDir() {
+			existing = append(existing, d)
+		}
+	}
+	return existing
+}
+
+func dedupe(list []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range list {
+		if abs, err := filepath.Abs(s); err == nil {
+			s = abs
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
