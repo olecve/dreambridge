@@ -204,12 +204,14 @@ func run(cfg config) int {
 		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
 	}
 	rt.SetMode(cfg.mode)
-	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode), LogPath: logPath})
-	defer removeMarker()
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 1
 	}
+	// After Listen: a second start on the same ports fails above, and must
+	// not replace the marker of the dreambridge that runs.
+	writeMarker(runMarker{PID: os.Getpid(), Started: time.Now(), Mode: string(cfg.mode), LogPath: logPath})
+	defer removeMarker()
 	defer rt.Close()
 	rt.StartMonitor()
 
