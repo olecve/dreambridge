@@ -37,6 +37,7 @@ type RunSummary struct {
 	// EndKnown is false for logs of versions before v0.0.6, which do not
 	// always log their end: such a run is neither clean nor a crash.
 	EndKnown bool
+	Engine   string // last engine in use: "sdserver" or "fake"
 	Model    string // last model in use
 	Mode     string // its GPU mode
 	Done     int    // generations finished
@@ -120,6 +121,7 @@ func summarizeRun(path string, current bool) RunSummary {
 		case "dreambridge stopped", "shutting down":
 			r.Clean = true
 		case "model in use":
+			r.Engine = kv["engine"]
 			r.Model = baseName(kv["model"])
 			if r.Model == "" {
 				r.Model = kv["engine"]
@@ -176,7 +178,10 @@ func findings(runs []RunSummary) []Finding {
 			continue
 		}
 		finished++
-		gentle := r.Mode == "igpu" || r.Mode == "cpu"
+		// Only runs with a model on sd-server say anything about the GPU.
+		ranModel := r.Engine == "sdserver" && r.Model != ""
+		gentle := ranModel && (r.Mode == "igpu" || r.Mode == "cpu")
+		dedicated := ranModel && !gentle
 		if r.Clean {
 			if gentle {
 				cleanGentle++
@@ -184,7 +189,7 @@ func findings(runs []RunSummary) []Finding {
 			continue
 		}
 		abrupt++
-		if !gentle {
+		if dedicated {
 			abruptGPU++
 		}
 	}
@@ -211,16 +216,19 @@ func findings(runs []RunSummary) []Finding {
 		default:
 			text = fmt.Sprintf("The run of %s (%s, %s mode) ended abruptly while no generation was running.", when, model, mode)
 		}
-		out = append(out, Finding{SevProblem, text,
-			"If the whole computer restarted, the GPU's load likely hit a power, heat or driver problem. Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."})
+		hint := "If the whole computer restarted, the GPU's load may have hit a power, heat or driver problem. Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."
+		if r.Engine != "sdserver" || r.Model == "" {
+			hint = "No model ran on sd-server, so the GPU was not in use: dreambridge was killed, or the computer restarted for another reason."
+		}
+		out = append(out, Finding{SevProblem, text, hint})
 		out = append(out, monitorFindings(r.LastMonitor, "before that crash")...)
 		break
 	}
 	if abrupt >= 2 {
 		f := Finding{Severity: SevProblem, Text: fmt.Sprintf("%d of the last %d runs ended abruptly.", abrupt, finished)}
 		if abruptGPU == abrupt && cleanGentle > 0 {
-			f.Text += " All of them used the dedicated GPU (normal or safe mode); runs on the integrated GPU or CPU only ended cleanly."
-			f.Hint = "The dedicated GPU under load is the trigger: check the BIOS, the GPU driver, power settings (for example a Silent mode), or have the laptop checked. Meanwhile use the integrated GPU or CPU only."
+			f.Text += " All of them ran a model on the dedicated GPU (normal or safe mode), while runs on the integrated GPU or CPU only ended cleanly."
+			f.Hint = "This suggests the dedicated GPU under load is involved: check the BIOS, the GPU driver and power settings (for example a Silent mode), or have the computer checked. Meanwhile the integrated GPU or CPU only may work."
 		}
 		out = append(out, f)
 	}

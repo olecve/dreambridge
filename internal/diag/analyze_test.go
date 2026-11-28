@@ -53,7 +53,7 @@ func TestAnalyzeLogs(t *testing.T) {
 	text := a.Text()
 	for _, want := range []string{
 		"PROBLEM: The run of Nov 28 15:24 (sd15.safetensors, normal mode) ended abruptly during a generation, at step 5 of 20.",
-		"PROBLEM: 2 of the last 3 runs ended abruptly. All of them used the dedicated GPU",
+		"PROBLEM: 2 of the last 3 runs ended abruptly. All of them ran a model on the dedicated GPU",
 		"stopped inside a generation (step 5 of 20)",
 		"ended cleanly",
 		"running now",
@@ -162,5 +162,22 @@ func TestOlderLogsHaveUnknownEnds(t *testing.T) {
 	}
 	if r := a.Runs[0]; !r.EndKnown || !r.Clean {
 		t.Errorf("a logged shutdown is known: %+v", r)
+	}
+}
+
+func TestGPUPatternNeedsModelRuns(t *testing.T) {
+	dir := t.TempDir()
+	// Two abrupt ends without a model on sd-server (fake engine, killed
+	// before a model loaded), and one clean CPU-only run.
+	writeLog(t, dir, "dreambridge-20261128-100000.log", started,
+		`time=10:00:01 level=INFO msg="model in use" engine=fake model="" mode=normal`)
+	writeLog(t, dir, "dreambridge-20261128-110000.log", started)
+	writeLog(t, dir, "dreambridge-20261128-120000.log", started,
+		`time=12:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=cpu`,
+		`time=12:00:09 level=INFO msg="dreambridge stopped"`)
+	for _, f := range AnalyzeLogs(dir, "").Findings {
+		if strings.Contains(f.Text, "dedicated GPU") {
+			t.Fatalf("GPU pattern without GPU runs: %+v", f)
+		}
 	}
 }

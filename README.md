@@ -373,8 +373,9 @@ dreambridge reads the logs of its last 10 runs and points out what looks suspici
   log without it ended abruptly. Logs of v0.0.5 and older do not always log their end; their runs show as "end
   unknown" and are not counted;
 - the **last readings** before that crash: a hot GPU (85 °C or more), GPU memory or RAM 95 % full, or battery power;
-- a **pattern**, for example "3 of the last 4 runs ended abruptly. All of them used the dedicated GPU; runs on the
-  integrated GPU or CPU only ended cleanly";
+- a **pattern**, for example "3 of the last 4 runs ended abruptly. All of them ran a model on the dedicated GPU, while
+  runs on the integrated GPU or CPU only ended cleanly". Only runs with a model on `sd-server` count; this shows a
+  correlation, not a proven cause;
 - **errors** from the logs, with their likely cause.
 
 Where to see it:
