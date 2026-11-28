@@ -20,6 +20,8 @@ func (m model) View() tea.View {
 		content = ""
 	case m.modeMenu:
 		content = m.viewModeMenu()
+	case m.loras != nil:
+		content = m.viewLoRAMenu()
 	case m.screen == screenPicker:
 		content = m.viewPicker()
 	default:
@@ -140,7 +142,7 @@ func (m model) viewPicker() string {
 	case m.input != inputNone:
 		footer = keyBar(w, "enter", "ok", "esc", "cancel", "ctrl+u", "clear")
 	default:
-		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "r", "rescan"}
+		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
 		if m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}
@@ -241,6 +243,9 @@ func (m model) runTop(s snapshot, st Status, fails []diag.Failure) []string {
 		lines = append(lines, l)
 	}
 	lines = append(lines, m.gpuLines()...)
+	if l := loraSummary(m.opt.Backend.LoRAs()); l != "" {
+		lines = append(lines, boldStyle.Render("LoRAs ")+okStyle.Render(l))
+	}
 	if w := m.batteryWarning(st); w != "" {
 		lines = append(lines, w)
 	}
@@ -586,7 +591,7 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	pairs := []string{"t", "test image", "s", "GPU mode", "d", "report", "o", "outputs", "m", "change model", "l", full}
+	pairs := []string{"t", "test image", "s", "GPU mode", "w", "LoRAs", "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}

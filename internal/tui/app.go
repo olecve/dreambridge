@@ -95,6 +95,7 @@ type model struct {
 	power        sysstat.Power
 	gpus         []sysstat.GPU
 	modeMenu     bool          // the GPU mode menu is open
+	loras        *loraMenu     // the LoRA menu, while it is open
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
 	showAnalysis bool          // the analysis view instead of the dashboard
@@ -296,6 +297,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.modeMenu {
 			return m.modeMenuKey(msg)
 		}
+		if m.loras != nil {
+			return m.loraMenuKey(msg)
+		}
 		if m.screen == screenPicker {
 			return m.pickerKey(msg)
 		}
@@ -387,6 +391,8 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.buildItems("")
 		m.note = ""
+	case "w":
+		return m.openLoRAMenu(), nil
 	case "s":
 		return m.openModeMenu(), nil
 	case "esc":
@@ -581,6 +587,8 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
+	case "w":
+		return m.openLoRAMenu(), nil
 	case "s":
 		return m.openModeMenu(), nil
 	case "l":

@@ -981,3 +981,51 @@ func TestPickerHidesUpscalersWithoutSDServer(t *testing.T) {
 		t.Fatalf("upscalers without sd-server:\n%s", text)
 	}
 }
+
+func TestLoRAMenuTurnsLoRAsOnAndSetsTheirWeight(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	os.MkdirAll(filepath.Join(opt.DownloadDir, LoRAsDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "pixel.safetensors"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "zx.safetensors"), []byte("x"), 0o644)
+	m := send(newModel(opt), size, key("w"))
+	if text := screenText(m); !strings.Contains(text, "LoRAs") || !strings.Contains(text, "[ ] pixel") || !strings.Contains(text, "[ ] zx") {
+		t.Fatalf("menu:\n%s", text)
+	}
+	m = send(m, key("space"))                                        // pixel on at 0.8
+	m = send(m, key("right"))                                        // 0.9
+	m = send(m, key("down"), key("space"), key("left"), key("left")) // zx on, 0.6
+	got := b.LoRAs()
+	if len(got) != 2 || got[0] != (LoRA{"pixel.safetensors", 0.9}) || got[1] != (LoRA{"zx.safetensors", 0.6}) {
+		t.Fatalf("loras %+v", got)
+	}
+	if text := screenText(m); !strings.Contains(text, "weight 0.9") || !strings.Contains(text, "weight 0.6") {
+		t.Fatalf("menu:\n%s", text)
+	}
+	m = send(m, key("space")) // zx off
+	if got := b.LoRAs(); len(got) != 1 || got[0].Rel != "pixel.safetensors" {
+		t.Fatalf("after turning zx off: %+v", got)
+	}
+	m = send(m, key("esc"))
+	if m.loras != nil {
+		t.Fatal("esc should close the menu")
+	}
+}
+
+func TestLoRAMenuExplainsWhereLoRAsGo(t *testing.T) {
+	m := send(newModel(testOptions(t, &fakeBackend{})), size, key("w"))
+	if text := screenText(m); !strings.Contains(text, "No LoRAs installed") {
+		t.Fatalf("menu:\n%s", text)
+	}
+}
+
+func TestDashboardShowsActiveLoRAs(t *testing.T) {
+	b := &fakeBackend{}
+	b.loras = []LoRA{{Rel: "pixel/pixel-art-xl.safetensors", Weight: 0.8}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	if text := screenText(m); !strings.Contains(text, "LoRAs pixel-art-xl 0.8") {
+		t.Fatalf("dashboard:\n%s", text)
+	}
+}

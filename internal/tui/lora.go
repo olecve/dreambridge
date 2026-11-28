@@ -1,0 +1,149 @@
+package tui
+
+import (
+	"fmt"
+	"math"
+	"path/filepath"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// The LoRA menu (w): Local Dream's API has no LoRA field, so the LoRAs a
+// generation uses are chosen here, with a weight each.
+
+// loraMenu is the LoRA menu's state while it is open.
+type loraMenu struct {
+	files  []LoRAFile // installed LoRAs, read when the menu opens
+	dir    string     // their folder
+	cursor int
+}
+
+// loraWeightStep is how much ← and → change a weight.
+const loraWeightStep = 0.1
+
+func (m model) loraDirs() []string {
+	dirs := append([]string(nil), m.opt.ModelDirs...)
+	if m.opt.DownloadDir != "" {
+		dirs = append(dirs, m.opt.DownloadDir)
+	}
+	return dirs
+}
+
+// openLoRAMenu reads the installed LoRAs and opens the menu.
+func (m model) openLoRAMenu() model {
+	dir, files := FindLoRAs(m.loraDirs())
+	m.loras = &loraMenu{files: files, dir: dir}
+	return m
+}
+
+// activeLoRA returns the weight of an active LoRA, and whether it is active.
+func activeLoRA(active []LoRA, rel string) (float64, bool) {
+	for _, l := range active {
+		if l.Rel == rel {
+			return l.Weight, true
+		}
+	}
+	return 0, false
+}
+
+func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	lm := m.loras
+	active := m.opt.Backend.LoRAs()
+	set := func(rel string, weight float64, on bool) {
+		var next []LoRA
+		for _, l := range active {
+			if l.Rel != rel {
+				next = append(next, l)
+			}
+		}
+		if on {
+			next = append(next, LoRA{Rel: rel, Weight: weight})
+		}
+		m.opt.Backend.SetLoRAs(next)
+	}
+	switch msg.String() {
+	case "esc", "w", "q", "enter":
+		m.loras = nil
+		return m, nil
+	case "up", "k":
+		if lm.cursor > 0 {
+			lm.cursor--
+		}
+	case "down", "j", "tab":
+		if lm.cursor < len(lm.files)-1 {
+			lm.cursor++
+		}
+	case "space", "x":
+		if len(lm.files) > 0 {
+			rel := lm.files[lm.cursor].Rel
+			w, on := activeLoRA(active, rel)
+			if !on {
+				w = 0.8 // a usual starting weight
+			}
+			set(rel, w, !on)
+		}
+	case "left", "h", "right", "l":
+		if len(lm.files) > 0 {
+			rel := lm.files[lm.cursor].Rel
+			w, on := activeLoRA(active, rel)
+			if !on {
+				return m, nil
+			}
+			step := loraWeightStep
+			if s := msg.String(); s == "left" || s == "h" {
+				step = -step
+			}
+			w = math.Round((w+step)*10) / 10
+			set(rel, math.Max(-2, math.Min(2, w)), true)
+		}
+	}
+	return m, nil
+}
+
+func (m model) viewLoRAMenu() string {
+	lm := m.loras
+	active := m.opt.Backend.LoRAs()
+	lines := []string{
+		titleStyle.Render("dreambridge") + "  " + boldStyle.Render("LoRAs") + dimStyle.Render("  (applied to every generation, from the next one)"),
+		"",
+	}
+	if len(lm.files) == 0 {
+		where := "a \"loras\" folder inside your models folder"
+		if len(m.opt.ModelDirs) > 0 {
+			where = filepath.Join(m.opt.ModelDirs[0], LoRAsDir)
+		}
+		lines = append(lines,
+			"No LoRAs installed. Put LoRA files (.safetensors) in "+where+",",
+			"or download one from the LoRAs group in the model picker.")
+	}
+	for i, f := range lm.files {
+		box, weight := "[ ]", ""
+		if w, on := activeLoRA(active, f.Rel); on {
+			box, weight = okStyle.Render("[x]"), fmt.Sprintf("weight %.1f", w)
+		}
+		row := fmt.Sprintf("%s %-44s %8s  %s", box, strings.TrimSuffix(f.Rel, filepath.Ext(f.Rel)), humanSize(f.Size), weight)
+		if i == lm.cursor {
+			row = cursorStyle.Render("› ") + row
+		} else {
+			row = "  " + row
+		}
+		lines = append(lines, fit(row, m.width))
+	}
+	lines = append(lines, "",
+		dimStyle.Render("A LoRA must match the model's family: SD 1.5 LoRAs for SD 1.5 models, SDXL LoRAs for SDXL."),
+		dimStyle.Render("Many need a trigger word in the prompt; see the LoRA's page."))
+	return m.frame(lines, keyBar(m.width, "↑↓", "move", "space", "on/off", "←→", "weight", "esc", "close"))
+}
+
+// loraSummary describes the active LoRAs for the dashboard, or "".
+func loraSummary(active []LoRA) string {
+	if len(active) == 0 {
+		return ""
+	}
+	parts := make([]string, len(active))
+	for i, l := range active {
+		parts[i] = fmt.Sprintf("%s %.1f", strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel)), l.Weight)
+	}
+	return strings.Join(parts, ", ")
+}
