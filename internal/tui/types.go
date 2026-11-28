@@ -81,6 +81,9 @@ type Options struct {
 	ModelDirs   []string // folders searched for models
 	DownloadDir string   // where downloads are saved; "" turns downloading off
 	Download    DownloadFunc
+	// DownloadUpscaler downloads into the "upscalers" folder of
+	// DownloadDir; nil hides the upscaler downloads.
+	DownloadUpscaler DownloadFunc
 
 	// Start, if set, is started right away and the picker is skipped.
 	Start *Choice

@@ -44,14 +44,16 @@ const (
 	itemLink
 	itemPath
 	itemFake
+	itemUpscaler        // an installed upscaler
+	itemUpscalerCatalog // an upscaler to download
 )
 
 // item is one row of the model picker.
 type item struct {
 	kind  itemKind
-	path  string // itemLocal
+	path  string // itemLocal, itemUpscaler
 	size  int64
-	cat   CatalogModel // itemCatalog
+	cat   CatalogModel // itemCatalog, itemUpscalerCatalog
 	ready bool         // itemLocal: false when sd-server is missing
 }
 
@@ -271,6 +273,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.err != nil {
 			m.note, m.noteErr = "Download failed: "+msg.err.Error(), true
 			m.buildItems("")
+		} else if filepath.Base(filepath.Dir(msg.path)) == UpscalersDir {
+			m.note, m.noteErr = "Saved "+msg.path+". "+upscalerNote, false
+			m.buildItems(msg.path)
 		} else {
 			m.note, m.noteErr = "Saved "+msg.path+". Press Enter to start it.", false
 			m.buildItems(msg.path)
@@ -318,6 +323,21 @@ func (m *model) buildItems(selectPath string) {
 		}
 		items = append(items, item{kind: itemLink})
 	}
+	// Upscalers: clients choose one when they upscale; the picker shows what
+	// is installed and offers the ones sd-server can run.
+	if m.opt.SDServer != "" {
+		for _, f := range FindUpscalers(dirs) {
+			items = append(items, item{kind: itemUpscaler, path: f.Path, size: f.Size})
+		}
+		if m.canDownloadUpscalers() {
+			for _, c := range UpscalerCatalog {
+				if _, err := os.Stat(filepath.Join(m.opt.DownloadDir, UpscalersDir, c.File)); err == nil {
+					continue // listed as installed
+				}
+				items = append(items, item{kind: itemUpscalerCatalog, cat: c})
+			}
+		}
+	}
 	if m.opt.SDServer != "" {
 		items = append(items, item{kind: itemPath})
 	}
@@ -343,6 +363,10 @@ func (m *model) buildItems(selectPath string) {
 }
 
 func (m model) canDownload() bool { return m.opt.DownloadDir != "" && m.opt.Download != nil }
+
+func (m model) canDownloadUpscalers() bool {
+	return m.opt.DownloadDir != "" && m.opt.DownloadUpscaler != nil
+}
 
 func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
@@ -392,7 +416,11 @@ func (m model) choose() (tea.Model, tea.Cmd) {
 		}
 		return m.start(Choice{ModelPath: it.path})
 	case itemCatalog:
-		return m.startDownload(it.cat.URL, it.cat.File, it.cat.Name)
+		return m.startDownload(m.opt.Download, it.cat.URL, it.cat.File, it.cat.Name)
+	case itemUpscaler:
+		m.note, m.noteErr = upscalerNote, false
+	case itemUpscalerCatalog:
+		return m.startDownload(m.opt.DownloadUpscaler, it.cat.URL, it.cat.File, it.cat.Name)
 	case itemLink:
 		m.input, m.inputText = inputLink, ""
 	case itemPath:
@@ -415,7 +443,7 @@ func (m model) inputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if kind == inputLink {
-			return m.startDownload(text, "", text)
+			return m.startDownload(m.opt.Download, text, "", text)
 		}
 		if st, err := os.Stat(text); err != nil || st.IsDir() {
 			m.note, m.noteErr = "Not a file: "+text, true
@@ -444,14 +472,16 @@ func (m model) start(c Choice) (tea.Model, tea.Cmd) {
 	return m, m.use(c)
 }
 
-func (m model) startDownload(rawURL, fileName, name string) (tea.Model, tea.Cmd) {
+// upscalerNote explains how an installed upscaler is used.
+const upscalerNote = "Clients pick an upscaler when they upscale an image (Local Dream lists them). New ones are offered from the next model start."
+
+func (m model) startDownload(fetch DownloadFunc, rawURL, fileName, name string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	events := make(chan tea.Msg, 16)
 	m.dl = &download{name: name, total: -1, start: time.Now(), cancel: cancel, events: events}
 	m.note = ""
-	download := m.opt.Download
 	go func() {
-		path, err := download(ctx, rawURL, fileName, func(done, total int64) {
+		path, err := fetch(ctx, rawURL, fileName, func(done, total int64) {
 			select {
 			case events <- dlProgressMsg{done, total}:
 			default: // the UI is behind; the next update carries the new numbers

@@ -51,3 +51,9 @@ var Catalog = []CatalogModel{
 		GPUNeed: 15 * gib / 2, // 6617 MiB of weights, 1024x1024
 	},
 }
+
+// UpscalerCatalog are upscalers the picker offers to download into the
+// models folder's "upscalers" folder. sd-server runs 4x ESRGAN (and MoSR)
+// models; check that a new entry loads in a real sd-server first, since
+// RealESRGAN x2plus and the UltraSharpV2 models do not.
+var UpscalerCatalog = []CatalogModel{}

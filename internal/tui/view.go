@@ -82,6 +82,8 @@ func (m model) viewPicker() string {
 			h = "Models on this computer"
 		case itemCatalog, itemLink:
 			h = "Download"
+		case itemUpscaler, itemUpscalerCatalog:
+			h = "Upscalers"
 		default:
 			h = "Other"
 		}
@@ -168,6 +170,10 @@ func (m model) itemLine(it item, selected bool, width int) string {
 		} else if known {
 			mark = warnStyle.Render("too big for this GPU") + dimStyle.Render(" · ")
 		}
+	case itemUpscaler:
+		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "installed; clients choose it when they upscale"
+	case itemUpscalerCatalog:
+		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
 	case itemLink:
 		label = "⬇ Paste a link…"
 		note = "Hugging Face, Civitai or a direct link"

@@ -919,3 +919,52 @@ func TestFitWarningShowsUnderAModeNote(t *testing.T) {
 		t.Fatalf("the note hides the warning:\n%s", text)
 	}
 }
+
+func TestPickerListsUpscalersApart(t *testing.T) {
+	saved := UpscalerCatalog
+	t.Cleanup(func() { UpscalerCatalog = saved })
+	UpscalerCatalog = []CatalogModel{
+		{Name: "Anime x4", File: "anime.pth", URL: "https://example.com/anime.pth", Size: 18 << 20, Note: "anime"},
+		{Name: "Installed x4", File: "have.pth", URL: "https://example.com/have.pth", Size: 1},
+	}
+	opt := testOptions(t, &fakeBackend{})
+	up := filepath.Join(opt.DownloadDir, UpscalersDir)
+	os.MkdirAll(up, 0o755)
+	os.WriteFile(filepath.Join(up, "have.pth"), []byte("x"), 0o644)
+	var gotURL string
+	opt.DownloadUpscaler = func(_ context.Context, url, name string, _ func(int64, int64)) (string, error) {
+		gotURL = url
+		return filepath.Join(up, name), nil
+	}
+	m := send(newModel(opt), size)
+	text := screenText(m)
+	for _, want := range []string{"Upscalers", "have", "installed; clients choose it when they upscale", "⬇ Anime x4"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "⬇ Installed x4") {
+		t.Errorf("an installed upscaler is offered for download:\n%s", text)
+	}
+	// Choosing the download fetches it into the upscalers folder.
+	for i, it := range m.items {
+		if it.kind == itemUpscalerCatalog {
+			m.cursor = i
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if gotURL != "https://example.com/anime.pth" || !strings.Contains(m.note, "Clients pick an upscaler") {
+		t.Fatalf("url %q, note %q", gotURL, m.note)
+	}
+}
+
+func TestPickerHidesUpscalersWithoutSDServer(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.SDServer = ""
+	os.MkdirAll(filepath.Join(opt.DownloadDir, UpscalersDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, UpscalersDir, "have.pth"), []byte("x"), 0o644)
+	if text := screenText(send(newModel(opt), size)); strings.Contains(text, "Upscalers") {
+		t.Fatalf("upscalers without sd-server:\n%s", text)
+	}
+}
