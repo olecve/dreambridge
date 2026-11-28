@@ -454,3 +454,17 @@ func TestQueuedUpscaleRejectedAfterModelSwitch(t *testing.T) {
 		t.Fatalf("queued upscale got %d, want 409", code)
 	}
 }
+
+func TestAcquireNeverSucceedsForACancelledRequest(t *testing.T) {
+	g := &Generation{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 200; i++ { // both select cases are ready; without the check about half succeed
+		if err := g.acquire(ctx); err == nil {
+			t.Fatalf("attempt %d: acquire succeeded for a cancelled request", i)
+		}
+	}
+	if err := g.acquire(context.Background()); err != nil {
+		t.Fatalf("the slot was not given back: %v", err)
+	}
+}

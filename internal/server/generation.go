@@ -78,10 +78,16 @@ func (g *Generation) acquire(ctx context.Context) error {
 	g.slotOnce.Do(func() { g.slot = make(chan struct{}, 1) })
 	select {
 	case g.slot <- struct{}{}:
-		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	// When the slot frees up as the client hangs up, select picks either
+	// case; never start work for a request that is already gone.
+	if err := ctx.Err(); err != nil {
+		g.release()
+		return err
+	}
+	return nil
 }
 
 func (g *Generation) release() { <-g.slot }
