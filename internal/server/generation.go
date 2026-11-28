@@ -389,6 +389,11 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		id := requestID(r)
+		g.Log.Warn("upscale failed", "id", id, "err", err, "ms", duration.Milliseconds())
+		if f, ok := g.Events.(UpscaleFailures); ok && !errors.Is(err, context.Canceled) {
+			f.UpscaleFailed(id, err)
+		}
 		writeError(w, http.StatusInternalServerError, "server_error", "Server Err: "+err.Error())
 		return
 	}

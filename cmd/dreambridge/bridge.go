@@ -306,7 +306,7 @@ func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
 // from unrelated sd-server lines.
 func (r *bridge) record(kind diag.Kind, err error, model string) diag.Failure {
 	var output []string
-	if kind == diag.KindStart || kind == diag.KindCrash || kind == diag.KindGenerate {
+	if kind == diag.KindStart || kind == diag.KindCrash || kind == diag.KindGenerate || kind == diag.KindUpscale {
 		output = r.tail.Lines()
 	}
 	return r.recordWith(kind, err, model, output)
@@ -486,6 +486,15 @@ func (e *failureEvents) Request(r server.RequestInfo) {
 func (e *failureEvents) GenerateStart(prompt string, width, height, steps int) {
 	generating.Add(1)
 	e.Events.GenerateStart(prompt, width, height, steps)
+}
+
+// UpscaleFailed records a failed upscale with sd-server's output, which
+// often says why, such as an upscaler it cannot load.
+func (e *failureEvents) UpscaleFailed(id string, err error) {
+	e.b.mu.Lock()
+	model := e.b.cur.model
+	e.b.mu.Unlock()
+	e.b.record(diag.KindUpscale, fmt.Errorf("upscale %s: %w", id, err), model)
 }
 
 func (e *failureEvents) GenerateDone(t server.Timing, err error) {

@@ -42,6 +42,12 @@ type Events interface {
 	SettingsWarning(msg string)
 }
 
+// UpscaleFailures is an optional part of Events: UpscaleFailed is called
+// with the request ID when /upscale fails in the engine.
+type UpscaleFailures interface {
+	UpscaleFailed(id string, err error)
+}
+
 // Timing breaks down where a generation's time went.
 type Timing struct {
 	Queue       time.Duration // waiting for an earlier generation to finish

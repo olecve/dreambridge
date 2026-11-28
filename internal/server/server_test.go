@@ -597,3 +597,40 @@ func TestPauseStopsARunningUpscale(t *testing.T) {
 		t.Fatalf("stopped upscale: HTTP %d", code)
 	}
 }
+
+type upscaleFailureRecorder struct {
+	NoEvents
+	mu  sync.Mutex
+	ids []string
+}
+
+func (u *upscaleFailureRecorder) UpscaleFailed(id string, err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.ids = append(u.ids, id+": "+err.Error())
+}
+
+type brokenUpscaler struct{ *engine.Fake }
+
+func (brokenUpscaler) Upscale(context.Context, image.Image, string) (image.Image, error) {
+	return nil, errors.New("upscaler loading failed")
+}
+
+func TestUpscaleFailuresReachEvents(t *testing.T) {
+	rec := &upscaleFailureRecorder{}
+	srv := newGenWith(t, &Generation{Engine: brokenUpscaler{&engine.Fake{}}, Log: quiet, Events: rec})
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/upscale", bytes.NewReader(make([]byte, 2*2*3)))
+	req.Header.Set("X-Image-Width", "2")
+	req.Header.Set("X-Image-Height", "2")
+	req.Header.Set("X-Upscaler-Path", "x")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if resp.StatusCode != 500 || len(rec.ids) != 1 || !strings.HasPrefix(rec.ids[0], "r") || !strings.Contains(rec.ids[0], "upscaler loading failed") {
+		t.Fatalf("HTTP %d, failures %v", resp.StatusCode, rec.ids)
+	}
+}

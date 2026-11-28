@@ -373,3 +373,13 @@ func TestUpscalerTokensAreASCII(t *testing.T) {
 		}
 	}
 }
+
+func TestUpscaleFailureIsRecordedWithItsHint(t *testing.T) {
+	b := testBridge(t)
+	b.tail.Write([]byte("[E] unsupported image upscaler weights: 'x2plus.pth'\n"))
+	(&failureEvents{Events: server.NoEvents{}, b: b}).UpscaleFailed("r5", errors.New("sd-server upscale failed: upscaler loading failed"))
+	f := b.Failures()
+	if len(f) != 1 || f[0].Kind != diag.KindUpscale || !strings.Contains(f[0].Error, "r5") || !strings.Contains(f[0].Hint, "cannot use this upscaler") {
+		t.Fatalf("failures %+v", f)
+	}
+}

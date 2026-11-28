@@ -18,6 +18,7 @@ const (
 	KindStart    Kind = "start"            // sd-server could not be started
 	KindCrash    Kind = "crash"            // sd-server exited by itself
 	KindGenerate Kind = "generate"         // a generation failed
+	KindUpscale  Kind = "upscale"          // an upscale failed
 	KindDownload Kind = "download"         // a model download failed
 	KindSave     Kind = "save"             // a copy of a generated image was not saved
 	KindUnclean  Kind = "unclean shutdown" // the previous run ended abruptly
