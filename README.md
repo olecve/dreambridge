@@ -494,8 +494,9 @@ SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entr
   Mac's VRAM; two thirds of the RAM on Apple Silicon, about what Metal gives one program), the dedicated memory on
   Windows, and the `amdgpu` driver on Linux. A model's need is its weights, read from the file's tensor table, plus
   working memory: about 1 GB for SDXS, 2.5 GB for SD 1.5, 7.5 GB for SDXL. There are no marks when the memory is not
-  known (a PC with only an integrated GPU, which also uses shared memory, or with two dedicated GPUs, where only sd-server knows which one it uses), in CPU only mode, or in integrated GPU mode. The diagnostics
-  report shows the value as `gpu memory for models`.
+  known (a PC with only an integrated GPU, which also uses shared memory, or with two dedicated GPUs, where only
+  sd-server knows which one it uses), in CPU only mode, or in integrated GPU mode. The diagnostics report shows the
+  value as `gpu memory for models`.
 
 ### Good starting points
 
