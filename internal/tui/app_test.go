@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -595,6 +597,16 @@ func TestFailuresViewScrolls(t *testing.T) {
 	}
 	if lines := strings.Split(m.View().Content, "\n"); len(lines) != 24 {
 		t.Fatalf("%d lines, want 24", len(lines))
+	}
+	// Up after End moves the view at once, one line up from the last page.
+	above := regexp.MustCompile(`↑ (\d+) lines above`)
+	atEnd := above.FindStringSubmatch(screenText(m))
+	afterUp := above.FindStringSubmatch(screenText(send(m, key("up"))))
+	if atEnd == nil || afterUp == nil {
+		t.Fatalf("no scroll marks:\n%s", screenText(m))
+	}
+	if n, _ := strconv.Atoi(atEnd[1]); afterUp[1] != strconv.Itoa(n-1) {
+		t.Fatalf("up after End: %s lines above, was %s", afterUp[1], atEnd[1])
 	}
 }
 

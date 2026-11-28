@@ -468,48 +468,32 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	page := max(m.height/2, 1)
-	if m.showAnalysis {
-		switch key {
-		case "up", "k":
-			m.anaScroll = max(m.anaScroll-1, 0)
-			return m, nil
-		case "down", "j":
-			m.anaScroll++
-			return m, nil
-		case "pgup":
-			m.anaScroll = max(m.anaScroll-page, 0)
-			return m, nil
-		case "pgdown":
-			m.anaScroll += page
-			return m, nil
-		case "home", "g":
-			m.anaScroll = 0
-			return m, nil
-		case "end", "G":
-			m.anaScroll = 1 << 30
-			return m, nil
+	if m.showAnalysis || m.showFails {
+		// The scroll keys move through the view; End goes to its last page.
+		off := &m.failScroll
+		body := func() []string { return m.failureLines(m.opt.Backend.Failures(), m.width) }
+		if m.showAnalysis {
+			off, body = &m.anaScroll, func() []string { return m.analysisLines(m.width) }
 		}
-	}
-	if m.showFails {
-		// In the failures view the scroll keys move through the failures.
+		moved := true
 		switch key {
 		case "up", "k":
-			m.failScroll = max(m.failScroll-1, 0)
-			return m, nil
+			*off--
 		case "down", "j":
-			m.failScroll++
-			return m, nil
+			*off++
 		case "pgup":
-			m.failScroll = max(m.failScroll-page, 0)
-			return m, nil
+			*off -= page
 		case "pgdown":
-			m.failScroll += page
-			return m, nil
+			*off += page
 		case "home", "g":
-			m.failScroll = 0
-			return m, nil
+			*off = 0
 		case "end", "G":
-			m.failScroll = 1 << 30 // clamped when drawn
+			*off = 1 << 30
+		default:
+			moved = false
+		}
+		if moved {
+			*off = max(min(*off, m.scrollMax(body())), 0)
 			return m, nil
 		}
 	}

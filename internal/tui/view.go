@@ -181,13 +181,18 @@ func (m model) downloadLines(width int) []string {
 
 // --- Dashboard -----------------------------------------------------------------
 
-func (m model) viewRun() string {
-	w := m.width
-	s := m.opt.State.snapshot()
+// runState is the state the dashboard shows.
+func (m model) runState() (snapshot, Status) {
 	st := m.status
 	if st.GenPort == 0 {
 		st = m.opt.Backend.Status()
 	}
+	return m.opt.State.snapshot(), st
+}
+
+// runTop is the dashboard's top: status, readings and warnings. It stays
+// above the log and the failures and analysis views.
+func (m model) runTop(s snapshot, st Status, fails []diag.Failure) []string {
 
 	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
 		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
@@ -215,7 +220,6 @@ func (m model) viewRun() string {
 	} else if s.healthKnown && s.healthErr != nil && !m.starting {
 		lines = append(lines, warnStyle.Render("Not ready: "+s.healthErr.Error()))
 	}
-	fails := m.opt.Backend.Failures()
 	if len(fails) > 0 && !m.showFails {
 		f := fails[len(fails)-1]
 		lines = append(lines, errStyle.Render(fmt.Sprintf("⚠ %s %s: %s", f.Time.Format("15:04:05"), f.Kind, f.Error))+dimStyle.Render("  (f: details)"))
@@ -226,6 +230,22 @@ func (m model) viewRun() string {
 	if top := m.topFinding(); top != "" && !m.showFails && !m.showAnalysis {
 		lines = append(lines, top)
 	}
+	return lines
+}
+
+// scrollMax is how far a scrolled view of body can scroll below runTop.
+func (m model) scrollMax(body []string) int {
+	s, st := m.runState()
+	top := m.runTop(s, st, m.opt.Backend.Failures())
+	room := max(m.height-len(top)-len(m.runFooter(m.width)), 1)
+	return max(len(body)-room, 0)
+}
+
+func (m model) viewRun() string {
+	w := m.width
+	s, st := m.runState()
+	fails := m.opt.Backend.Failures()
+	lines := m.runTop(s, st, fails)
 	if m.showAnalysis {
 		footer := m.runFooter(w)
 		body := m.analysisLines(w)
