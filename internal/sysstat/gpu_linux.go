@@ -12,6 +12,8 @@ var drmDir = "/sys/class/drm"
 
 type gpuState struct{}
 
+func (gpuState) close() {}
+
 // read uses the amdgpu driver's sysfs files: load, memory, temperature and
 // power. Other drivers expose less; whatever exists is shown.
 func (gpuState) read() []GPU {

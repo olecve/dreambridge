@@ -15,6 +15,7 @@ import (
 var (
 	pdh                             = syscall.NewLazyDLL("pdh.dll")
 	procPdhOpenQueryW               = pdh.NewProc("PdhOpenQueryW")
+	procPdhCloseQuery               = pdh.NewProc("PdhCloseQuery")
 	procPdhAddEnglishCounterW       = pdh.NewProc("PdhAddEnglishCounterW")
 	procPdhCollectQueryData         = pdh.NewProc("PdhCollectQueryData")
 	procPdhGetFormattedCounterArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
@@ -60,6 +61,7 @@ func (s *gpuState) open() bool {
 		return r == 0
 	}
 	if !add(`\GPU Engine(*)\Utilization Percentage`, &s.engines) {
+		s.close()
 		s.failed = true // older Windows, or no GPU counters
 		return false
 	}
@@ -67,6 +69,14 @@ func (s *gpuState) open() bool {
 	procPdhCollectQueryData.Call(s.query) // rates need a first sample
 	s.opened = true
 	return true
+}
+
+// close frees the counter query and its counters.
+func (s *gpuState) close() {
+	if s.query != 0 {
+		procPdhCloseQuery.Call(s.query)
+	}
+	s.query, s.engines, s.memory, s.opened = 0, 0, 0, false
 }
 
 func (s *gpuState) read() []GPU {

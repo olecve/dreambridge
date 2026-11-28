@@ -88,6 +88,7 @@ func SystemSection(ctx context.Context) Section {
 		lines = append(lines, "power: unknown (desktop, or not readable)")
 	}
 	var gs sysstat.GPUSampler
+	defer gs.Close()
 	gs.Read() // load is measured between two readings
 	time.Sleep(500 * time.Millisecond)
 	for _, g := range gs.Read() {

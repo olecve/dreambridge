@@ -4,4 +4,6 @@ package sysstat
 
 type gpuState struct{}
 
+func (gpuState) close() {}
+
 func (gpuState) read() []GPU { return nil }

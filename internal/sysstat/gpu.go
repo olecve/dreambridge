@@ -27,5 +27,9 @@ type GPUSampler struct {
 // when the system offers none.
 func (s *GPUSampler) Read() []GPU { return s.state.read() }
 
+// Close frees what the sampler holds (on Windows, its counter query). A
+// sampler that lives as long as the program need not be closed.
+func (s *GPUSampler) Close() { s.state.close() }
+
 // newGPU returns a GPU with every value unknown.
 func newGPU(name string) GPU { return GPU{Name: name, Busy: -1, TempC: -1, PowerW: -1} }

@@ -7,6 +7,8 @@ import (
 
 type gpuState struct{}
 
+func (gpuState) close() {}
+
 var (
 	ioregModel = regexp.MustCompile(`"model" = "([^"]+)"`)
 	ioregBusy  = regexp.MustCompile(`"Device Utilization %"=(\d+)`)
