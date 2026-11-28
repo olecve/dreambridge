@@ -132,6 +132,8 @@ var rules = []rule{
 		"This sd-server binary is built for another CPU or system, for example the Apple Silicon build on an Intel Mac. Use the package for this computer."},
 	{regexp.MustCompile(`(?i)0xc0000135|\.dll was not found|dll.*(missing|not found)|library not loaded|cannot open shared object`),
 		"A library sd-server needs is missing. Keep all files from the stable-diffusion.cpp package (the .dll files on Windows) next to sd-server, and update the graphics driver."},
+	{regexp.MustCompile(`(?i)device[ _-]?lost|errordevicelost|vk_error_device_lost|gpu hang|tdr`),
+		"The graphics driver stopped responding and was reset (Windows does this when the GPU is busy with one task for about 2 seconds; a driver or power problem does it too). Turn on safe mode (s), update the graphics driver, and plug in the charger."},
 	{regexp.MustCompile(`(?i)vulkan.*(no devices|not found|failed|error)|no vulkan|ggml_vulkan: no`),
 		"Vulkan could not use the GPU. Update the graphics driver, or check that the GPU supports Vulkan."},
 	{regexp.MustCompile(`(?i)metal.*(failed|error|not supported)`),

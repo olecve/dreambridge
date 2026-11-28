@@ -21,6 +21,8 @@ func TestExplain(t *testing.T) {
 		{"sd-server exited: signal: killed", nil, "killed"},
 		{"download failed: HTTP 401: this file needs a login", nil, "needs an account"},
 		{"something new", []string{"all good"}, ""},
+		{"sd-server exited: exit status 1", []string{"ggml_vulkan: vk::Queue::submit: ErrorDeviceLost"}, "driver stopped responding"},
+		{"sd-server error (HTTP 500): VK_ERROR_DEVICE_LOST", nil, "driver stopped responding"},
 		{"sd-server exited: exit status 0xc00000fd", nil, ""}, // a stack overflow, not memory
 		{"sd-server exited: exit status -1073741801", nil, "ran out of memory"},
 		{"dreambridge did not shut down cleanly last time (started Nov 28 12:31, model m, safe mode off)", nil, "Safe mode"},
