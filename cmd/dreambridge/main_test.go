@@ -245,3 +245,14 @@ func TestSaveImagesFlagKeepsThePicker(t *testing.T) {
 		t.Fatal("-model chooses the model")
 	}
 }
+
+func TestLightningModelsGetFewSteps(t *testing.T) {
+	c := withModel(baseConfig(), tui.Choice{ModelPath: "/models/DreamShaperXL_Lightning-SFW.safetensors"})
+	if c.steps != 6 || c.cfg != 2 || !c.isSDXL || c.modelSize != 1024 {
+		t.Fatalf("config %+v", c)
+	}
+	c = withModel(baseConfig(), tui.Choice{ModelPath: "/models/PixelartSpritesheet_V.1.ckpt"})
+	if c.steps != defaultSteps || c.isSDXL {
+		t.Fatalf("a pixel art model is not SDXL or Lightning: %+v", c)
+	}
+}

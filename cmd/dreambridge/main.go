@@ -419,6 +419,15 @@ func withModel(c config, choice tui.Choice) config {
 			c.cfg = 1
 		}
 	}
+	if strings.Contains(name, "lightning") {
+		// Lightning models are distilled for a few steps at low CFG.
+		if !c.set["default-steps"] {
+			c.steps = 6
+		}
+		if !c.set["default-cfg"] {
+			c.cfg = 2
+		}
+	}
 	// "sdxl", "sd_xl_base", "cyberrealisticXL"... but not "sdxs".
 	if strings.Contains(name, "xl") && !c.set["sdxl"] && !c.set["model-size"] {
 		c.isSDXL, c.modelSize = true, 1024
