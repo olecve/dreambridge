@@ -64,18 +64,19 @@ func ModelMemory() (name string, bytes uint64) { return modelMemory() }
 // Intel's Arc cards have a model number; the integrated Arc does not.
 var integratedName = regexp.MustCompile(`(?i)intel.*(uhd|iris|hd graphics|arc\(tm\) graphics$)|radeon\(tm\) graphics$|radeon graphics$|radeon \d{3}m\b|vega \d+ graphics`)
 
-// biggestGPU returns the dedicated GPU with the most memory, at least
-// minDedicated: sd-server's default device is the dedicated GPU.
-func biggestGPU(gs []GPU) (string, uint64) {
-	var name string
-	var best uint64
+// defaultGPU returns the dedicated GPU (at least minDedicated) that
+// sd-server runs on by default. ggml picks the first dedicated GPU in its
+// own device order, which only sd-server can list, so with two or more
+// dedicated GPUs the default is not known.
+func defaultGPU(gs []GPU) (string, uint64) {
+	var found []GPU
 	for _, g := range gs {
-		if integratedName.MatchString(g.Name) {
-			continue
-		}
-		if g.MemTotal >= minDedicated && g.MemTotal > best {
-			name, best = g.Name, g.MemTotal
+		if !integratedName.MatchString(g.Name) && g.MemTotal >= minDedicated {
+			found = append(found, g)
 		}
 	}
-	return name, best
+	if len(found) != 1 {
+		return "", 0
+	}
+	return found[0].Name, found[0].MemTotal
 }

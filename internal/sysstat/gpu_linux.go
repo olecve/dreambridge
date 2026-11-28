@@ -61,4 +61,4 @@ func gpuName(dev, fallback string) string {
 
 // modelMemory reads the dedicated memory of the amdgpu cards; other
 // drivers do not report it here.
-func modelMemory() (string, uint64) { return biggestGPU(gpuState{}.read()) }
+func modelMemory() (string, uint64) { return defaultGPU(gpuState{}.read()) }

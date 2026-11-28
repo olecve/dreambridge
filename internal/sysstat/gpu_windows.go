@@ -235,5 +235,5 @@ func modelMemory() (string, uint64) {
 	for _, a := range listAdapters() {
 		gs = append(gs, GPU{Name: a.name, MemTotal: a.dedicated})
 	}
-	return biggestGPU(gs)
+	return defaultGPU(gs)
 }
