@@ -392,3 +392,38 @@ func TestChosenLoRAsReachSDServer(t *testing.T) {
 		t.Fatalf("active loras %+v: a LoRA no longer in the folder must be left out", got)
 	}
 }
+
+// TestLoRAFolderExistsBeforeTheFirstLoRA: a model started before any LoRA
+// is downloaded still gets the folder the picker downloads into.
+func TestLoRAFolderExistsBeforeTheFirstLoRA(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(models, 0o755)
+	os.WriteFile(filepath.Join(models, "m.gguf"), []byte("x"), 0o644)
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	if err := b.Use(tui.Choice{ModelPath: filepath.Join(models, "m.gguf")}); err != nil {
+		t.Fatal(err)
+	}
+	var args string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && args == ""; time.Sleep(50 * time.Millisecond) {
+		data, _ := os.ReadFile(argsFile)
+		args = strings.TrimSpace(string(data))
+	}
+	loras := filepath.Join(models, "loras")
+	if !strings.Contains(args, "--lora-model-dir "+loras) {
+		t.Fatalf("args %q", args)
+	}
+	// The first LoRA arrives while the model runs: it applies at once.
+	os.WriteFile(filepath.Join(loras, "pixel.safetensors"), []byte("x"), 0o644)
+	b.SetLoRAs([]tui.LoRA{{Rel: "pixel.safetensors", Weight: 0.8}})
+	if got := b.activeLoRAs(loras); len(got) != 1 {
+		t.Fatalf("active %+v", got)
+	}
+}

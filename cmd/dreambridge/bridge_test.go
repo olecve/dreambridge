@@ -42,6 +42,8 @@ func testBridge(t *testing.T) *bridge {
 	c.scheduler = "dpm"
 	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
 	b.outputsDir = t.TempDir()
+	models := t.TempDir() // never the user's models folder: model starts create loras/ there
+	b.dirs = func() []string { return []string{models} }
 	if err := b.Listen(); err != nil {
 		t.Fatal(err)
 	}

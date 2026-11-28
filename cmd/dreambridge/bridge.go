@@ -222,7 +222,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.sdServerBin != "" && c.model != "" {
-			if dir, _ := tui.FindLoRAs(r.dirs()); dir != "" {
+			if dir := r.loraFolder(); dir != "" {
 				c.loraDir = dir
 				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir) }
 			}
@@ -985,4 +985,24 @@ func describeLoRAs(loras []tui.LoRA) string {
 		parts[i] = fmt.Sprintf("%s %g", l.Rel, l.Weight)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// loraFolder is the LoRA folder sd-server gets: the first models folder's
+// "loras" folder that exists, or else a new one in the download folder,
+// where the picker saves LoRAs. Creating it up front means a LoRA
+// downloaded while a model runs works without restarting sd-server.
+func (r *bridge) loraFolder() string {
+	dirs := r.dirs()
+	if dir, _ := tui.FindLoRAs(append(dirs, downloadDir(dirs))); dir != "" {
+		return dir
+	}
+	dir, err := filepath.Abs(filepath.Join(downloadDir(dirs), tui.LoRAsDir))
+	if err != nil {
+		return ""
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.log.Warn("cannot create the LoRA folder", "dir", dir, "err", err)
+		return ""
+	}
+	return dir
 }
