@@ -250,6 +250,13 @@ func listAdapters() []dxgiAdapter {
 // comCall calls entry n of a COM object's function table. obj comes from
 // Windows as a number; it is read as a pointer through its own address,
 // which keeps the conversion within unsafe.Pointer's rules.
+//
+// Callers pass output buffers as uintptr(unsafe.Pointer(&x)). Like
+// LazyProc.Call, the directive below moves such x to the heap and keeps
+// it alive for the call; without it, x could stay on the stack, which Go
+// may move while Windows writes to the old address.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, n int, args ...uintptr) uintptr {
 	p := *(*unsafe.Pointer)(unsafe.Pointer(&obj))
 	vtbl := *(*unsafe.Pointer)(p)
