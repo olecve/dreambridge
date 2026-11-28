@@ -58,7 +58,8 @@ type bridge struct {
 	choice    *tui.Choice // the model in use, for restarts
 	mode      tui.GPUMode // GPU mode for the next start
 	igpu      gpuDevice   // the integrated GPU, once detected
-	listening []string    // bound addresses, set by Listen
+	igpuOnce  sync.Once
+	listening []string // bound addresses, set by Listen
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -325,8 +326,10 @@ func (r *bridge) Mode() tui.GPUMode {
 	return r.mode
 }
 
-// detectIGPU finds the integrated GPU in the background, so the UI can offer
-// its mode. Without sd-server or an integrated GPU, the mode is not offered.
+// DetectIGPU finds the integrated GPU in the background, once, so the UI can
+// offer its mode. Without sd-server or an integrated GPU, it is not offered.
+func (r *bridge) DetectIGPU() { r.igpuOnce.Do(func() { go r.detectIGPU() }) }
+
 func (r *bridge) detectIGPU() {
 	bin := r.base.sdServerBin
 	if bin == "" {

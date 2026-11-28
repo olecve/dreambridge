@@ -302,7 +302,7 @@ an outdated driver, an undervolt, or too much heat. The GPU mode sets how much `
 |---|---|---|
 | **normal** | – | Everything on the GPU: fastest |
 | **safe** | `--vae-tiling --backend vae=cpu` | The last step of each image, decoding it (the VAE, the biggest single burst of GPU work), runs on the CPU in tiles |
-| **integrated GPU** | `--backend vulkanN` (the built-in GPU, found with `sd-server --list-devices`) | Runs on the computer's built-in GPU instead of the dedicated one: far less power, still much faster than the CPU. Offered only when the computer has one |
+| **integrated GPU** | `--backend vulkanN` (the built-in GPU, found with `sd-server --list-devices`) | Runs on the computer's built-in GPU instead of the dedicated one: far less power, still much faster than the CPU. Offered only when the computer has one. In CPU only mode, dreambridge looks for it only when you open the GPU mode menu, since the check loads the GPU driver |
 | **CPU only** | `--backend cpu --vae-tiling` | The GPU is not used at all. Slow (minutes per SD 1.5 image), but it works when the GPU crashes the computer, and it shows whether the GPU is the cause |
 
 - `s` opens a menu with the four modes and what each does; pick one with the arrow keys and Enter. From the model

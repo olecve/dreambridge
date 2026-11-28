@@ -38,6 +38,7 @@ type fakeBackend struct {
 	engine   string // "" means sd-server
 	pid      int
 	igpu     string // integrated GPU name, "" for none
+	detects  int    // DetectIGPU calls
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -69,6 +70,12 @@ func (b *fakeBackend) Report(_ context.Context, extra []diag.Section) (string, e
 	b.reportSections = extra
 	return "/out/dreambridge-report.txt", nil
 }
+func (b *fakeBackend) DetectIGPU() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.detects++
+}
+
 func (b *fakeBackend) SetMode(m GPUMode) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -619,6 +626,9 @@ func TestGPUModeMenu(t *testing.T) {
 	// for the next start.
 	b := &fakeBackend{igpu: "AMD Radeon(TM) Graphics"}
 	m := send(newModel(testOptions(t, b)), size, key("s"))
+	if b.detects != 1 {
+		t.Fatalf("opening the menu must look for the integrated GPU, %d calls", b.detects)
+	}
 	text := screenText(m)
 	for _, want := range []string{"Choose the GPU mode", "› normal", "safe mode", "integrated GPU AMD Radeon(TM) Graphics:", "CPU only", "✓ selected"} {
 		if !strings.Contains(text, want) {

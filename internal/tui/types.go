@@ -60,6 +60,9 @@ type Backend interface {
 	// the model in use again, to apply it now.
 	SetMode(GPUMode)
 	Restart() error
+	// DetectIGPU looks for an integrated GPU in the background, once; the
+	// integrated GPU mode is offered when Status().IGPU is set.
+	DetectIGPU()
 }
 
 // DownloadFunc downloads rawURL into the models folder and returns the

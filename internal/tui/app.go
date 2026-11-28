@@ -637,6 +637,7 @@ func modeNote(m GPUMode, when string) string {
 // openModeMenu opens the GPU mode menu on the mode for the next start.
 func (m model) openModeMenu() model {
 	m.modeMenu = true
+	m.opt.Backend.DetectIGPU() // not done at start in CPU only mode
 	next := m.opt.Backend.Status().ModeNext
 	m.modeCursor = 0
 	for i, mode := range AllModes {
