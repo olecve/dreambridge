@@ -14,6 +14,7 @@ func TestExplain(t *testing.T) {
 	}{
 		{"sd-server error (HTTP 500): ", []string{"ggml_vulkan: Device memory allocation of size 2147483648 failed.", "ErrorOutOfDeviceMemory"}, "ran out of memory"},
 		{"CUDA error: out of memory", nil, "ran out of memory"},
+		{"sd-server error (HTTP 500): line 59, column 14: unet segment 1/22 (unet.input_blocks.1) failed during weight preparation: execution engine cannot make enough memory available on MTL0: need 1610.44 MB device / 1098.44 MB budget, available 1521.99 MB device / unlimited budget", nil, "does not fit in the GPU's memory"},
 		{"sd-server error (HTTP 400): cannot read model family from 'models/x.gguf'", nil, "could not load this model"},
 		{"start sd-server: fork/exec ./sdcpp/sd-server: bad CPU type in executable", nil, "another CPU"},
 		{"sd-server exited: exit status 0xc0000135", nil, "library sd-server needs is missing"},
