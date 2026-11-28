@@ -41,7 +41,7 @@ func TestParseSystemEvents(t *testing.T) {
 		text  string
 	}
 	byID := map[string]want{
-		"Microsoft-Windows-Kernel-Power 41 0":              {EventPowerLoss, true, "the power was cut or the computer hard-reset"},
+		"Microsoft-Windows-Kernel-Power 41 0":              {EventUncleanRestart, true, "no stop code was recorded: a power cut, a hard reset, a hang"},
 		"Microsoft-Windows-Kernel-Power 41 278":            {EventBlueScreen, true, "stop code 0x116): VIDEO_TDR_FAILURE"},
 		"Microsoft-Windows-WER-SystemErrorReporting 1001 ": {EventBlueScreen, true, "stop code 0x124): WHEA_UNCORRECTABLE_ERROR"},
 		"Microsoft-Windows-WHEA-Logger 18 ":                {EventHardware, true, "a fatal hardware error (ErrorSource 3, ErrorType Bus/Interconnect Error)"},
@@ -195,7 +195,7 @@ func TestEventPatterns(t *testing.T) {
 	// Different causes are listed, not blamed.
 	runs[1] = crash(at(26, 10), power(at(26, 11)))
 	fs = fmt.Sprint(eventFindings(runs, nil))
-	if !strings.Contains(fs, "point at different causes: 1 a hardware error (WHEA); 1 a power cut") {
+	if !strings.Contains(fs, "point at different causes: a hardware error (WHEA): 1; unclean restarts without a recorded stop code") {
 		t.Errorf("mixed causes: %s", fs)
 	}
 	// One recorded crash is no pattern.
@@ -214,7 +214,7 @@ func TestCrashCause(t *testing.T) {
 		want string
 	}{
 		{nil, ""},
-		{[]SystemEvent{bs("0")}, causePower},
+		{[]SystemEvent{bs("0")}, causeUnclean},
 		{[]SystemEvent{bs("278")}, causeDriver},            // 0x116
 		{[]SystemEvent{bs("292")}, causeHardware},          // 0x124
 		{[]SystemEvent{bs("80")}, causeBlueScreen},         // 0x50

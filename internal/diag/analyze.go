@@ -119,7 +119,7 @@ func AnalyzeLogsWith(dir, current string, events []SystemEvent, now time.Time) A
 // crash, not when it happens: those mark the restart that followed.
 func bootEvent(e SystemEvent) bool {
 	switch e.Kind() {
-	case EventPowerLoss, EventBlueScreen, EventUnexpected:
+	case EventUncleanRestart, EventBlueScreen, EventUnexpected:
 		return true
 	case EventHardware:
 		return e.Fatal()
@@ -173,7 +173,7 @@ func minTime(a, b time.Time) time.Time {
 }
 
 // strongestEvent is the record that says most about a crash: a blue
-// screen, then a fatal hardware error, a power cut, a driver reset.
+// screen, then a fatal hardware error, an unclean restart, a driver reset.
 func strongestEvent(evs []SystemEvent) (SystemEvent, bool) {
 	rank := func(e SystemEvent) int {
 		switch {
@@ -181,7 +181,7 @@ func strongestEvent(evs []SystemEvent) (SystemEvent, bool) {
 			return 5
 		case e.Kind() == EventHardware && e.Fatal():
 			return 4
-		case e.Kind() == EventPowerLoss:
+		case e.Kind() == EventUncleanRestart:
 			return 3
 		case e.Kind() == EventDriverReset:
 			return 2

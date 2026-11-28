@@ -385,7 +385,7 @@ records why in its System event log, and dreambridge reads those records of the 
 
 | Record | What it means |
 |---|---|
-| Kernel-Power 41 | Windows restarted without shutting down. Without a blue screen: the power was cut or the computer hard-reset |
+| Kernel-Power 41 | Windows restarted without shutting down. Without a stop code: a power cut, a hard reset, a hang, or a blue screen Windows could not save |
 | Blue screen (BugCheck 1001, or 41 with a stop code) | Named by its stop code, for example `VIDEO_TDR_FAILURE` (the GPU driver) or `WHEA_UNCORRECTABLE_ERROR` (hardware) |
 | WHEA-Logger | The CPU, GPU or PCIe bus reported a hardware error: often unstable power, heat or an undervolt |
 | Display 4101 | The GPU driver stopped responding and Windows reset it |
@@ -396,7 +396,7 @@ finding about the crash says what Windows logged and what to try. A list of all 
 also those without dreambridge (for example during a game), follows the runs.
 
 Across crashes, the analysis says when the records of every recorded crash point at the same cause (a hardware error,
-the GPU driver, another blue screen, or a power cut), and counts unexpected restarts while dreambridge was not running:
+the GPU driver, another blue screen, or unclean restarts without a stop code), and counts unexpected restarts while dreambridge was not running:
 if those happen too, the computer is the problem, not dreambridge's load.
 
 Where to see it:

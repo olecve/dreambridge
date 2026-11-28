@@ -17,7 +17,7 @@ import (
 )
 
 // Windows records why the computer crashed or restarted in its System event
-// log. These records tell a power cut from a blue screen, a hardware error
+// log. These records tell an unclean restart from a blue screen, a hardware error
 // or a GPU driver reset, which dreambridge's own log cannot.
 
 // SystemEvent is one crash-related record from the Windows System log.
@@ -34,12 +34,12 @@ type SystemEvent struct {
 type EventKind int
 
 const (
-	EventOther       EventKind = iota
-	EventPowerLoss             // Kernel-Power 41 without a blue screen
-	EventBlueScreen            // a bug check (blue screen)
-	EventHardware              // WHEA-Logger: the CPU, GPU or bus reported an error
-	EventDriverReset           // Display 4101: the GPU driver stopped responding
-	EventUnexpected            // EventLog 6008: the previous shutdown was unexpected
+	EventOther          EventKind = iota
+	EventUncleanRestart           // Kernel-Power 41 without a recorded stop code
+	EventBlueScreen               // a bug check (blue screen)
+	EventHardware                 // WHEA-Logger: the CPU, GPU or bus reported an error
+	EventDriverReset              // Display 4101: the GPU driver stopped responding
+	EventUnexpected               // EventLog 6008: the previous shutdown was unexpected
 )
 
 const (
@@ -57,7 +57,7 @@ func (e SystemEvent) Kind() EventKind {
 		if e.bugCheckCode() != 0 {
 			return EventBlueScreen
 		}
-		return EventPowerLoss
+		return EventUncleanRestart
 	case e.Provider == providerBugCheck && e.ID == 1001:
 		return EventBlueScreen
 	case e.Provider == providerWHEA:
@@ -74,7 +74,7 @@ func (e SystemEvent) Kind() EventKind {
 // corrected hardware error, for example, is logged but not fatal.
 func (e SystemEvent) Fatal() bool {
 	switch e.Kind() {
-	case EventPowerLoss, EventBlueScreen, EventUnexpected:
+	case EventUncleanRestart, EventBlueScreen, EventUnexpected:
 		return true
 	case EventHardware:
 		return e.Level <= 2 // critical or error; warnings are corrected errors
@@ -122,8 +122,8 @@ var bugChecks = map[uint64]string{
 // Describe says what the event means, in one sentence.
 func (e SystemEvent) Describe() string {
 	switch e.Kind() {
-	case EventPowerLoss:
-		return "Kernel-Power 41: Windows restarted without shutting down and without a blue screen: the power was cut or the computer hard-reset."
+	case EventUncleanRestart:
+		return "Kernel-Power 41: Windows restarted without shutting down cleanly, and no stop code was recorded: a power cut, a hard reset, a hang, or a blue screen Windows could not save."
 	case EventBlueScreen:
 		code := e.bugCheckCode()
 		name := bugChecks[code]
@@ -168,8 +168,8 @@ func (e SystemEvent) Line() string {
 // Hint says what to try, given what the event shows.
 func (e SystemEvent) Hint() string {
 	switch e.Kind() {
-	case EventPowerLoss:
-		return "A sudden power cut under load usually means the power supply or battery cannot deliver the GPU's peak draw, or the laptop's power protection tripped: try a lower-power mode (for example Silent), remove any undervolt or overclock, and use the charger."
+	case EventUncleanRestart:
+		return "If the computer switched off or restarted at once, power or heat is likely: try a lower-power mode (for example Silent), remove any undervolt or overclock, and use the charger. To catch a blue screen that may have flashed by, turn off \"Automatically restart\" (System, Advanced system settings, Startup and Recovery) and read its stop code next time."
 	case EventBlueScreen:
 		switch e.bugCheckCode() {
 		case 0x116, 0x117, 0x10e, 0x119:
@@ -294,7 +294,7 @@ const (
 	causeHardware   = "a hardware error (WHEA)"
 	causeDriver     = "the GPU driver (a driver reset or a VIDEO_ blue screen)"
 	causeBlueScreen = "a blue screen"
-	causePower      = "a power cut: a restart without a blue screen or hardware error"
+	causeUnclean    = "unclean restarts without a recorded stop code (a power cut, a hard reset, a hang, or an unsaved blue screen)"
 )
 
 // crashCause is what a crashed run's records point at, or "" without
@@ -324,8 +324,8 @@ func crashCause(evs []SystemEvent) string {
 		return causeBlueScreen
 	case has(func(e SystemEvent) bool { return e.Kind() == EventDriverReset }):
 		return causeDriver
-	case has(func(e SystemEvent) bool { return e.Kind() == EventPowerLoss }):
-		return causePower
+	case has(func(e SystemEvent) bool { return e.Kind() == EventUncleanRestart }):
+		return causeUnclean
 	}
 	return ""
 }
@@ -334,7 +334,7 @@ var causeHints = map[string]string{
 	causeHardware:   "Hardware errors under load usually mean unstable power, heat or an undervolt: remove any undervolt or overclock, try a lower-power mode (for example Silent), check temperatures, and if it persists have the computer checked.",
 	causeDriver:     "The GPU driver is the common factor: do a clean driver reinstall (AMD Cleanup Utility or DDU), or try an older driver or the laptop maker's own.",
 	causeBlueScreen: "The stop codes and the minidumps in C:\\Windows\\Minidump name the cause; a driver update or a clean reinstall often helps.",
-	causePower:      "Power cuts under load usually mean the power supply or battery cannot deliver the peak draw, or the laptop's power protection trips: try a lower-power mode (for example Silent), remove any undervolt, use the charger, and if it persists have the computer checked.",
+	causeUnclean:    "If the computer switches off or restarts at once, power or heat is likely: try a lower-power mode (for example Silent), remove any undervolt, use the charger, and if it persists have the computer checked. Turning off \"Automatically restart\" (System, Advanced system settings, Startup and Recovery) shows a blue screen's stop code if there is one.",
 }
 
 // eventFindings looks for patterns in the crash records: one cause in every
@@ -365,9 +365,9 @@ func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
 		}
 		if len(out) == 0 {
 			var parts []string
-			for _, c := range []string{causeHardware, causeDriver, causeBlueScreen, causePower} {
+			for _, c := range []string{causeHardware, causeDriver, causeBlueScreen, causeUnclean} {
 				if counts[c] > 0 {
-					parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
+					parts = append(parts, fmt.Sprintf("%s: %d", c, counts[c]))
 				}
 			}
 			out = append(out, Finding{SevWarn, fmt.Sprintf("Windows' records of %d crashes point at different causes: %s.", recorded, strings.Join(parts, "; ")), ""})
@@ -376,7 +376,7 @@ func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
 	// Restarts that no run explains: the problem is not only dreambridge's.
 	outside := 0
 	for _, e := range events {
-		if (e.Kind() == EventPowerLoss || e.Kind() == EventBlueScreen) && !matched[e.Time] {
+		if (e.Kind() == EventUncleanRestart || e.Kind() == EventBlueScreen) && !matched[e.Time] {
 			outside++
 		}
 	}
