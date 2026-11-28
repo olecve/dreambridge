@@ -195,7 +195,19 @@ func (m model) viewRun() string {
 		}
 	}
 	if m.showFails {
-		return m.frame(append(lines, m.failureLines(fails, w)...), m.runFooter(w)...)
+		footer := m.runFooter(w)
+		body := m.failureLines(fails, w)
+		room := max(m.height-len(lines)-len(footer), 1)
+		maxScroll := max(len(body)-room, 0)
+		off := min(m.failScroll, maxScroll)
+		body = body[off:]
+		if len(body) > room {
+			body = append(body[:room-1], warnStyle.Render(fmt.Sprintf("  ↓ %d more lines (↓ PgDn End)", len(body)-room+1)))
+		}
+		if off > 0 && len(body) > 0 {
+			body[0] = warnStyle.Render(fmt.Sprintf("  ↑ %d lines above (↑ PgUp Home)", off))
+		}
+		return m.frame(append(lines, body...), footer...)
 	}
 
 	if !m.logFull {

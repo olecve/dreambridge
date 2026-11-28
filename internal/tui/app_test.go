@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -538,5 +539,28 @@ func TestStoppedDownloadIsNotAFailure(t *testing.T) {
 	m = send(m, cmd())
 	if len(b.Failures()) != 0 || !strings.Contains(m.note, "Download stopped") || m.noteErr {
 		t.Fatalf("failures %+v, note %q (error %v)", b.Failures(), m.note, m.noteErr)
+	}
+}
+
+func TestFailuresViewScrolls(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	for i := 0; i < 8; i++ {
+		b.fails = append(b.fails, diag.Failure{Time: time.Now(), Kind: diag.KindGenerate, Error: fmt.Sprintf("failure number %d", i),
+			Output: []string{"a", "b", "c", "d", "e", "f"}})
+	}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 100, Height: 24}, startedMsg{}, key("f"))
+	text := screenText(m)
+	if !strings.Contains(text, "failure number 7") || strings.Contains(text, "failure number 0") || !strings.Contains(text, "more lines") {
+		t.Fatalf("first page:\n%s", text)
+	}
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	text = screenText(m)
+	if !strings.Contains(text, "failure number 0") || !strings.Contains(text, "lines above") {
+		t.Fatalf("after End:\n%s", text)
+	}
+	if lines := strings.Split(m.View().Content, "\n"); len(lines) != 24 {
+		t.Fatalf("%d lines, want 24", len(lines))
 	}
 }

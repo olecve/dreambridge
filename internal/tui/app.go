@@ -91,6 +91,7 @@ type model struct {
 	stats       *sysstat.Sample // latest reading, nil before the first
 	statsErr    string
 	showFails   bool // the failures view instead of the dashboard
+	failScroll  int  // lines scrolled down in the failures view
 }
 
 // Messages.
@@ -441,6 +442,29 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	page := max(m.height/2, 1)
+	if m.showFails {
+		// In the failures view the scroll keys move through the failures.
+		switch key {
+		case "up", "k":
+			m.failScroll = max(m.failScroll-1, 0)
+			return m, nil
+		case "down", "j":
+			m.failScroll++
+			return m, nil
+		case "pgup":
+			m.failScroll = max(m.failScroll-page, 0)
+			return m, nil
+		case "pgdown":
+			m.failScroll += page
+			return m, nil
+		case "home", "g":
+			m.failScroll = 0
+			return m, nil
+		case "end", "G":
+			m.failScroll = 1 << 30 // clamped when drawn
+			return m, nil
+		}
+	}
 	switch key {
 	case "q":
 		m.confirmQuit = true
@@ -488,7 +512,7 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "l":
 		m.logFull, m.showFails = !m.logFull, false
 	case "f":
-		m.showFails, m.logFull = !m.showFails, false
+		m.showFails, m.logFull, m.failScroll = !m.showFails, false, 0
 	case "esc":
 		m.showFails, m.logFull = false, false
 	case "up", "k":
