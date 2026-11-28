@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -27,8 +29,11 @@ func (r *recorder) all() string {
 	return strings.Join(r.events, "\n")
 }
 
-func (r *recorder) Request(ip, method, path string, status int, _ time.Duration) {
-	r.add("request %s %s %s %d", ip, method, path, status)
+func (r *recorder) Request(i RequestInfo) {
+	r.add("request %s %s %s %d %s", i.RemoteIP, i.Method, i.Path, i.Status, i.Outcome)
+	if !strings.HasPrefix(i.ID, "r") {
+		r.add("bad id %q", i.ID)
+	}
 }
 func (r *recorder) ModelSelected(id string, w, h int, err error) {
 	r.add("select %s %dx%d %v", id, w, h, err)
@@ -64,5 +69,32 @@ func TestControlReportsSelect(t *testing.T) {
 	post(t, srv.URL+"/select", `{"model_id":"fake","width":768,"height":512}`)
 	if got := rec.all(); !strings.Contains(got, "select fake 768x512 <nil>") || !strings.Contains(got, "POST /select 200") {
 		t.Fatalf("events:\n%s", got)
+	}
+}
+
+func TestRequestOutcomesAndLogs(t *testing.T) {
+	rec := &recorder{}
+	var logs strings.Builder
+	g := &Generation{Engine: failingEngine{&engine.Fake{}}, Log: slog.New(slog.NewTextHandler(&logs, nil)), Events: rec}
+	srv := newGenWith(t, g)
+
+	// Fails after the stream started: status 200, outcome failed.
+	readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"secret prompt words","steps":1}`).Body)
+	// Rejected before the stream: logged with the reason.
+	post(t, srv.URL+"/generate", `{"prompt":"x","width":100}`)
+
+	got := rec.all()
+	if !strings.Contains(got, "POST /generate 200 failed: unexpected EOF") || !strings.Contains(got, "POST /generate 400") {
+		t.Fatalf("events:\n%s", got)
+	}
+	if strings.Contains(got, "bad id") {
+		t.Fatalf("request without an id:\n%s", got)
+	}
+	l := logs.String()
+	if !strings.Contains(l, `msg="generate rejected"`) || !strings.Contains(l, "multiples of 8") || !regexp.MustCompile(`id=r\d+`).MatchString(l) {
+		t.Fatalf("log:\n%s", l)
+	}
+	if strings.Contains(l, "secret prompt words") {
+		t.Fatalf("the prompt was logged:\n%s", l)
 	}
 }

@@ -1,16 +1,32 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
+
+// RequestInfo describes one finished HTTP request.
+type RequestInfo struct {
+	ID       string // "r42", also in the request's log lines
+	RemoteIP string
+	Method   string
+	Path     string
+	Status   int
+	// Outcome is set when the request failed after the status was sent, for
+	// example a generation that ended with an error event: "failed: …".
+	Outcome string
+	Took    time.Duration
+}
 
 // Events receives what happens on the server, for example to show it in a
 // terminal dashboard. Implementations must be safe for concurrent use.
 type Events interface {
 	// Request is called after each HTTP request, except CORS preflights.
-	Request(remoteIP, method, path string, status int, took time.Duration)
+	Request(RequestInfo)
 	// ModelSelected is called when a client selects a model on the control port.
 	ModelSelected(modelID string, width, height int, err error)
 	// GenerateStart is called when a generation starts running.
@@ -24,11 +40,11 @@ type Events interface {
 // NoEvents ignores all events.
 type NoEvents struct{}
 
-func (NoEvents) Request(string, string, string, int, time.Duration) {}
-func (NoEvents) ModelSelected(string, int, int, error)              {}
-func (NoEvents) GenerateStart(string, int, int, int)                {}
-func (NoEvents) GenerateProgress(int, int)                          {}
-func (NoEvents) GenerateDone(time.Duration, int64, error)           {}
+func (NoEvents) Request(RequestInfo)                      {}
+func (NoEvents) ModelSelected(string, int, int, error)    {}
+func (NoEvents) GenerateStart(string, int, int, int)      {}
+func (NoEvents) GenerateProgress(int, int)                {}
+func (NoEvents) GenerateDone(time.Duration, int64, error) {}
 
 func eventsOrNoop(e Events) Events {
 	if e == nil {
@@ -37,13 +53,28 @@ func eventsOrNoop(e Events) Events {
 	return e
 }
 
-// withRequestEvents reports every non-preflight request to ev.
+var requestCounter atomic.Uint64
+
+type requestIDKey struct{}
+
+// requestID returns the ID withRequestEvents gave r, or "-".
+func requestID(r *http.Request) string {
+	if id, ok := r.Context().Value(requestIDKey{}).(string); ok {
+		return id
+	}
+	return "-"
+}
+
+// withRequestEvents gives every request an ID and reports every
+// non-preflight request to ev when it ends.
 func withRequestEvents(ev Events, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
 			return
 		}
+		id := fmt.Sprintf("r%d", requestCounter.Add(1))
+		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
@@ -51,8 +82,18 @@ func withRequestEvents(ev Events, next http.Handler) http.Handler {
 		if err != nil {
 			ip = r.RemoteAddr
 		}
-		ev.Request(ip, r.Method, r.URL.Path, rec.status, time.Since(start))
+		ev.Request(RequestInfo{
+			ID: id, RemoteIP: ip, Method: r.Method, Path: r.URL.Path,
+			Status: rec.status, Outcome: rec.outcome, Took: time.Since(start),
+		})
 	})
+}
+
+// setOutcome records how a request ended after its status was sent.
+func setOutcome(w http.ResponseWriter, outcome string) {
+	if rec, ok := w.(*statusRecorder); ok {
+		rec.outcome = outcome
+	}
 }
 
 // statusRecorder remembers the response status. It forwards Flush and Unwrap,
@@ -61,6 +102,7 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status      int
 	wroteHeader bool
+	outcome     string
 }
 
 func (s *statusRecorder) WriteHeader(code int) {

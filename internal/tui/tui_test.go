@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olecve/dreambridge/internal/server"
 )
 
 var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07`)
@@ -45,11 +47,14 @@ func TestStateLogsAreCapped(t *testing.T) {
 
 func TestRequestSkipsHealthPolling(t *testing.T) {
 	s := fixedState()
-	s.Request("10.0.0.2", "GET", "/health", 200, time.Millisecond)
-	s.Request("10.0.0.2", "GET", "/status", 200, time.Millisecond)
-	s.Request("10.0.0.2", "GET", "/health", 503, time.Millisecond)
-	s.Request("10.0.0.2", "POST", "/generate", 200, 2*time.Second)
-	s.Request("::1", "POST", "/select", 200, time.Millisecond)
+	req := func(ip, method, path string, status int, took time.Duration) {
+		s.Request(server.RequestInfo{ID: "r1", RemoteIP: ip, Method: method, Path: path, Status: status, Took: took})
+	}
+	req("10.0.0.2", "GET", "/health", 200, time.Millisecond)
+	req("10.0.0.2", "GET", "/status", 200, time.Millisecond)
+	req("10.0.0.2", "GET", "/health", 503, time.Millisecond)
+	req("10.0.0.2", "POST", "/generate", 200, 2*time.Second)
+	req("::1", "POST", "/select", 200, time.Millisecond)
 	snap := s.snapshot()
 	if len(snap.requests) != 3 || !strings.Contains(snap.requests[2], "localhost") {
 		t.Fatalf("loopback not shown as localhost: %q", snap.requests)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/olecve/dreambridge/internal/server"
 )
 
 const (
@@ -64,17 +66,21 @@ func (s *State) SetHealth(err error) {
 	s.healthErr, s.healthKnown = err, true
 }
 
-func (s *State) Request(remoteIP, method, path string, status int, took time.Duration) {
+func (s *State) Request(r server.RequestInfo) {
 	// /health and /status are polled several times a second; showing them
 	// would push the interesting requests off the screen.
-	if (path == "/health" || path == "/status") && status < 400 {
+	if (r.Path == "/health" || r.Path == "/status") && r.Status < 400 {
 		return
 	}
-	if remoteIP == "::1" || remoteIP == "127.0.0.1" {
-		remoteIP = "localhost"
+	ip := r.RemoteIP
+	if ip == "::1" || ip == "127.0.0.1" {
+		ip = "localhost"
 	}
-	line := fmt.Sprintf("%s  %-15s %-4s %-10s %d  %s",
-		s.clock(), remoteIP, method, path, status, roundDur(took))
+	line := fmt.Sprintf("%s  %-5s %-15s %-4s %-10s %d  %s",
+		s.clock(), r.ID, ip, r.Method, r.Path, r.Status, roundDur(r.Took))
+	if r.Outcome != "" {
+		line += "  " + r.Outcome
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.requests = appendCapped(s.requests, line, maxRequestLines)

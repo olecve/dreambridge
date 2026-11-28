@@ -138,10 +138,12 @@ func (c *Control) selectModel(w http.ResponseWriter, r *http.Request) {
 		Height  int    `json:"height"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		c.Log.Warn("select rejected", "id", requestID(r), "reason", "invalid JSON: "+err.Error())
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
 		return
 	}
-	if body.ModelID != c.model().ID && body.ModelID != upscalerModelID {
+	if want := c.model().ID; body.ModelID != want && body.ModelID != upscalerModelID {
+		c.Log.Warn("select rejected", "id", requestID(r), "reason", "unknown model", "model", body.ModelID, "serving", want)
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
 		return
 	}

@@ -118,18 +118,21 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request_error", "Read body: "+err.Error())
 		return
 	}
+	id := requestID(r)
 	req, err := parseGenerate(data, parseOptions{FixedCanvas: g.FixedCanvas != nil && g.FixedCanvas()})
 	if err != nil {
 		var je errJSON
+		msg := "Invalid Arg: " + err.Error()
 		if errors.As(err, &je) {
-			writeError(w, http.StatusBadRequest, "request_error", "Invalid JSON: "+err.Error())
-		} else {
-			writeError(w, http.StatusBadRequest, "request_error", "Invalid Arg: "+err.Error())
+			msg = "Invalid JSON: " + err.Error()
 		}
+		g.Log.Warn("generate rejected", "id", id, "reason", msg)
+		writeError(w, http.StatusBadRequest, "request_error", msg)
 		return
 	}
+	// Prompts and images stay out of the log; settings are enough to debug.
 	g.Log.Info("generate",
-		"prompt", req.Prompt, "steps", req.Steps, "cfg", req.CFG, "seed", req.Seed,
+		"id", id, "steps", req.Steps, "cfg", req.CFG, "seed", req.Seed,
 		"size", fmt.Sprintf("%dx%d", req.Width, req.Height), "scheduler", req.Scheduler,
 		"img2img", req.InitImage != nil, "mask", req.Mask != nil)
 
@@ -155,6 +158,8 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	// Reject requests that got the lock while a switch is pending, or after
 	// one: they were sent for the old model.
 	if paused || engine.RevisionOf(g.Engine) != rev {
+		g.Log.Warn("generate rejected", "id", id, "reason", errModelChanged)
+		setOutcome(w, "failed: model changed")
 		_ = sse.send("error", map[string]any{"type": "error", "message": errModelChanged.Error()})
 		return
 	}
@@ -191,7 +196,8 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		}
 		g.curMu.Unlock()
 		ev.GenerateDone(time.Since(start), 0, err)
-		g.Log.Warn("generation failed", "err", err)
+		g.Log.Warn("generation failed", "id", id, "err", err)
+		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
@@ -204,7 +210,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev.GenerateDone(elapsed, res.FirstStepMs, nil)
-	g.Log.Info("generation done", "ms", elapsed.Milliseconds(), "first_step_ms", res.FirstStepMs)
+	g.Log.Info("generation done", "id", id, "ms", elapsed.Milliseconds(), "first_step_ms", res.FirstStepMs)
 	_ = sse.send("complete", map[string]any{
 		"type":               "complete",
 		"image":              enc,

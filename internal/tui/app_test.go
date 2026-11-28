@@ -14,6 +14,8 @@ import (
 
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
+
+	"github.com/olecve/dreambridge/internal/server"
 )
 
 // fakeBackend records what the UI asks for.
@@ -284,7 +286,7 @@ func TestDashboardShowsGenerationAndLogs(t *testing.T) {
 	opt.State.SetHealth(nil)
 	opt.State.GenerateStart("a red fox", 512, 512, 20)
 	opt.State.GenerateProgress(10, 20)
-	opt.State.Request("10.0.0.5", "POST", "/generate", 200, time.Second)
+	opt.State.Request(server.RequestInfo{ID: "r1", RemoteIP: "10.0.0.5", Method: "POST", Path: "/generate", Status: 200, Took: time.Second})
 	m := send(newModel(opt), size, startedMsg{})
 	text := screenText(m)
 	for _, want := range []string{"● generating", "10/20", `"a red fox"`, "10.0.0.5", "log line"} {
