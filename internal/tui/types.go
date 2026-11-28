@@ -47,6 +47,9 @@ type Backend interface {
 	Failures() []diag.Failure
 	// RecordFailure adds a failure seen by the UI, such as a download.
 	RecordFailure(diag.Kind, error)
+	// Report writes a diagnostics report with extra sections and returns
+	// its path.
+	Report(context.Context, []diag.Section) (string, error)
 }
 
 // DownloadFunc downloads rawURL into the models folder and returns the

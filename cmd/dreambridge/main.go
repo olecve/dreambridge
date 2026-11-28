@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/sysstat"
 	"github.com/olecve/dreambridge/internal/tui"
@@ -55,6 +56,7 @@ type config struct {
 	controlPort int
 	plain       bool
 	selfTest    bool
+	report      bool
 
 	fakeStepDelay time.Duration
 
@@ -84,6 +86,7 @@ func parseFlags() config {
 	flag.StringVar(&c.engine, "engine", "fake", "engine: fake or sdserver (default sdserver when -model is given)")
 	flag.StringVar(&c.model, "model", "", "model file for sd-server; starts sd-server automatically")
 	flag.BoolVar(&c.selfTest, "test", false, "generate one test image into the outputs folder, print the result and exit")
+	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
 	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
 	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
 	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")
@@ -116,6 +119,9 @@ func parseFlags() config {
 }
 
 func run(cfg config) int {
+	if cfg.report {
+		return writeOfflineReport()
+	}
 	if err := finishConfig(&cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 2
@@ -218,6 +224,33 @@ func runSelfTest(ctx context.Context, rt *bridge, log *slog.Logger) int {
 		fmt.Printf("Warning: %s\n", res.Warning)
 		return 1
 	}
+	return 0
+}
+
+// writeOfflineReport writes a report without starting anything, for when
+// dreambridge itself does not start: the system, sd-server, and the log of
+// the last run.
+func writeOfflineReport() int {
+	logs, _ := filepath.Glob(filepath.Join(logDir(), "dreambridge-*.log"))
+	sort.Strings(logs)
+	last := ""
+	if len(logs) > 0 {
+		last = logs[len(logs)-1]
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	path, err := diag.WriteReport(ctx, outputsDir(), diag.ReportInput{
+		Version: version, SDServer: findSDServer(), LogPath: last,
+		Sections: []diag.Section{{Title: "Folders", Lines: []string{
+			"models: " + strings.Join(modelDirs(), ", "), "logs: " + logDir(), "outputs: " + outputsDir(),
+		}}},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dreambridge: cannot write the report:", err)
+		return 1
+	}
+	fmt.Println("Report written:", path)
+	fmt.Println("Send this file when asking for help. Tokens and your home folder path are masked.")
 	return 0
 }
 

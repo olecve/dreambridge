@@ -29,6 +29,8 @@ type fakeBackend struct {
 	testRes selftest.Result
 	testErr error
 	fails   []diag.Failure
+
+	reportSections []diag.Section
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -53,6 +55,12 @@ func (b *fakeBackend) RecordFailure(k diag.Kind, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.fails = append(b.fails, diag.Failure{Kind: k, Error: err.Error(), Hint: diag.Explain(err.Error(), nil)})
+}
+func (b *fakeBackend) Report(_ context.Context, extra []diag.Section) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reportSections = extra
+	return "/out/dreambridge-report.txt", nil
 }
 func (b *fakeBackend) Status() Status {
 	return Status{Engine: "sd-server", Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
@@ -484,5 +492,25 @@ func TestDashboardShowsSettingsWarning(t *testing.T) {
 	opt.State.SettingsWarning("this is a one-step model (SDXS): use 1 step and CFG 1")
 	if text := screenText(send(newModel(opt), size, startedMsg{})); !strings.Contains(text, "Note") || !strings.Contains(text, "one-step model (SDXS)") {
 		t.Fatalf("warning not shown:\n%s", text)
+	}
+}
+
+func TestDashboardWritesReport(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	opt.State.Request(server.RequestInfo{ID: "r9", RemoteIP: "192.168.1.31", Method: "POST", Path: "/generate", Status: 200})
+	m := send(newModel(opt), size, startedMsg{})
+	next, cmd := m.Update(key("d"))
+	m = run(t, next.(model), cmd)
+	if !strings.Contains(screenText(m), "report saved (send this file when asking for help): /out/dreambridge-report.txt") {
+		t.Fatalf("no notice:\n%s", screenText(m))
+	}
+	var titles []string
+	for _, s := range b.reportSections {
+		titles = append(titles, s.Title)
+	}
+	if strings.Join(titles, ",") != "Dashboard,Other devices,Recent requests" || len(b.reportSections[1].Lines) != 1 {
+		t.Fatalf("sections %+v", b.reportSections)
 	}
 }

@@ -103,6 +103,10 @@ type (
 		res selftest.Result
 		err error
 	}
+	reportMsg struct {
+		path string
+		err  error
+	}
 	dlProgressMsg struct{ done, total int64 }
 	dlDoneMsg     struct {
 		path string
@@ -198,6 +202,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.status = m.opt.Backend.Status()
 		return m, m.checkHealth()
+	case reportMsg:
+		if msg.err != nil {
+			m.notice, m.noticeErr = "report failed: "+msg.err.Error(), true
+		} else {
+			m.notice, m.noticeErr = "report saved (send this file when asking for help): "+msg.path, false
+		}
+		return m, nil
 	case testDoneMsg:
 		m.testing = false
 		switch {
@@ -443,6 +454,15 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			res, err := backend.SelfTest(ctx)
 			return testDoneMsg{res, err}
 		}
+	case "d":
+		m.notice, m.noticeErr = "writing a diagnostics report…", false
+		backend, extra := m.opt.Backend, m.reportSections()
+		return m, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			path, err := backend.Report(ctx, extra)
+			return reportMsg{path, err}
+		}
 	case "o":
 		dir := m.status.OutputsDir
 		if dir == "" {
@@ -478,4 +498,44 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.logScroll = 0
 	}
 	return m, nil
+}
+
+// reportSections adds what only the UI knows to a diagnostics report.
+func (m model) reportSections() []diag.Section {
+	s := m.opt.State.snapshot()
+	dash := []string{fmt.Sprintf("generations: %d done, %d failed", s.done, s.failed)}
+	if !s.lastDone.IsZero() {
+		t := s.lastTiming
+		last := fmt.Sprintf("last: %s, %d steps, %s (queue %s, engine %s, encode %s, send %s)",
+			s.lastSize, s.lastSteps, roundDur(s.lastTook), roundDur(t.Queue), roundDur(t.Engine), roundDur(t.Encode), roundDur(t.Send))
+		if s.lastErr != "" {
+			last += ", failed: " + s.lastErr
+		}
+		dash = append(dash, last)
+	}
+	if s.selected != "" {
+		dash = append(dash, "client selected: "+s.selected)
+	}
+	if s.warning != "" {
+		dash = append(dash, "settings warning: "+s.warning)
+	}
+	if m.stats != nil {
+		dash = append(dash, fmt.Sprintf("cpu %.0f%%, memory %s / %s, sd-server %s", m.stats.CPU, gb(m.stats.MemUsed), gb(m.stats.MemTotal), gb(m.stats.ProcRSS)))
+	}
+	var devices []string
+	for _, c := range s.clients {
+		devices = append(devices, fmt.Sprintf("%s: control %s, generation %s", c.ip, fmtTime(c.control), fmtTime(c.generation)))
+	}
+	return []diag.Section{
+		{Title: "Dashboard", Lines: dash},
+		{Title: "Other devices", Lines: devices},
+		{Title: "Recent requests", Lines: lastN(s.requests, 30)},
+	}
+}
+
+func fmtTime(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	return t.Format("15:04:05")
 }

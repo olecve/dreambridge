@@ -412,7 +412,7 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	pairs := []string{"t", "test image", "o", "outputs", "m", "change model", "l", full}
+	pairs := []string{"t", "test image", "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}

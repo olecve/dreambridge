@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/tui"
 )
@@ -166,5 +167,23 @@ func TestBridgeHostsAndListening(t *testing.T) {
 	b.base.host = ""
 	if h := b.hosts(); h[len(h)-1] != "localhost" {
 		t.Fatalf("all interfaces: %v", h)
+	}
+}
+
+func TestBridgeReport(t *testing.T) {
+	b := testBridge(t)
+	b.Use(tui.Choice{Fake: true})
+	b.RecordFailure("download", errors.New("HTTP 401: this file needs a login"))
+	path, err := b.Report(context.Background(), []diag.Section{{Title: "Dashboard", Lines: []string{"generations: 0 done"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	text := string(data)
+	for _, want := range []string{"== System ==", "== Model ==", "engine: fake", "health: ready", "== Network ==",
+		"connect to: localhost", "== Dashboard ==", "download: HTTP 401", "likely cause: The file needs an account"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("report missing %q", want)
+		}
 	}
 }

@@ -255,6 +255,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 | Key | Action |
 |---|---|
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
+| `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
 | `o` | Open the `outputs` folder |
 | `m` | Back to the model picker, to switch models. The ports stay open, so clients do not need to reconnect |
 | `l` | Show the log full screen, or the dashboard again |
@@ -299,6 +300,24 @@ Last sd-server output:
   ...
   [W] unknown format models/model.gguf --- model_loader.cpp:240
 ```
+
+### Diagnostics report
+
+When something does not work, a report collects everything needed to find out why, in one text file:
+
+- dreambridge's version, the OS, CPU and memory, and the **GPU and driver** (from `system_profiler` on macOS,
+  `Win32_VideoController` on Windows, `lspci` on Linux);
+- the `sd-server` path and version, the model file and size, its settings and the engine's health;
+- the network addresses, listening ports and the devices that connected;
+- recent requests and the last generation's timing;
+- recent failures with their likely cause and `sd-server`'s output;
+- the last 200 lines of the log.
+
+Your home folder is shown as `~`, and anything that looks like a token or key is masked. Prompts are never logged.
+
+- In the dashboard, press `d`. The file is `outputs/dreambridge-report-<time>.txt`.
+- If dreambridge itself does not start, run `dreambridge -report`. It writes the system and `sd-server` parts and
+  the log of the last run.
 
 ### Test that it works
 
@@ -473,6 +492,7 @@ Run `dreambridge -h` for the full list.
 | (none) | | In a terminal: the model picker, then the dashboard |
 | `-model` | – | Model file. Starts `sd-server` with it; sets `-engine sdserver` |
 | `-test` | off | Generate one test image into `outputs/`, print the result and exit (see [Test that it works](#test-that-it-works)) |
+| `-report` | off | Write a diagnostics report into `outputs/` and exit, without starting anything (see [Diagnostics report](#diagnostics-report)) |
 | `-engine` | `fake` | `fake` or `sdserver` |
 | `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |
 | `-host` | all interfaces | Listen address |

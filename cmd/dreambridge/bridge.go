@@ -207,6 +207,50 @@ func (r *bridge) record(kind diag.Kind, err error, model string) diag.Failure {
 	return f
 }
 
+// Report writes a diagnostics report into the outputs folder: the system,
+// sd-server, the model and its settings, the network, failures and the end
+// of this run's log, plus extra sections from the UI.
+func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, error) {
+	r.mu.Lock()
+	c := r.cur
+	r.mu.Unlock()
+	st := r.Status()
+	model := []string{"engine: " + c.engine}
+	if c.model != "" {
+		size := "?"
+		if fi, err := os.Stat(c.model); err == nil {
+			size = fmt.Sprintf("%.2f GB", float64(fi.Size())/(1<<30))
+		}
+		model = append(model, "file: "+c.model+" ("+size+")")
+	}
+	model = append(model,
+		fmt.Sprintf("catalog: id %s, size %d, sdxl %v, default steps %d, cfg %g, scheduler %s", c.modelID, c.modelSize, c.isSDXL, c.steps, c.cfg, c.scheduler),
+		"sd-server url: "+c.sdURL)
+	if len(c.sdArgs) > 0 {
+		model = append(model, "sd-server extra arguments: "+strings.Join(c.sdArgs, " "))
+	}
+	health := "ready"
+	if err := r.Health(ctx); err != nil {
+		health = err.Error()
+	}
+	network := []string{
+		"connect to: " + strings.Join(st.Hosts, ", "),
+		"listening on: " + strings.Join(st.Listening, ", "),
+		fmt.Sprintf("generation port %d, control port %d, local only %v", st.GenPort, st.ControlPort, st.LocalOnly),
+	}
+	bin := c.sdServerBin
+	if bin == "" {
+		bin = findSDServer()
+	}
+	sections := append([]diag.Section{
+		{Title: "Model", Lines: append(model, "health: "+health)},
+		{Title: "Network", Lines: network},
+	}, extra...)
+	return diag.WriteReport(ctx, r.outputsDir, diag.ReportInput{
+		Version: version, SDServer: bin, Sections: sections, Failures: r.Failures(), LogPath: r.logPath,
+	})
+}
+
 // Failures returns recent failures, oldest first.
 func (r *bridge) Failures() []diag.Failure { return r.failures.List() }
 
