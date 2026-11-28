@@ -131,6 +131,8 @@ var rules = []rule{
 		"The model does not fit in the GPU's memory. GPUs with little memory, like the integrated GPU of an Intel Mac, hit this with SD 1.5 models. Use a smaller model, such as the SDXS-512 test model from the download list, or choose CPU only (s), which works but is slow."},
 	{regexp.MustCompile(`(?i)out ?of ?(device )?memory|outofdevicememory|failed to allocate|cudamalloc failed|insufficient memory|not enough memory|alloc.*fail|0xc0000017|exit status -1073741801`),
 		"The GPU (or the computer) ran out of memory. Try a smaller image size, a smaller or quantized (.gguf) model, or start sd-server with --vae-tiling (dreambridge -model file -- --vae-tiling)."},
+	{regexp.MustCompile(`(?i)unsupported image upscaler weights|upscaler loading failed`),
+		"sd-server cannot use this upscaler. It runs 4x ESRGAN models, such as RealESRGAN x4plus and its anime 6B version, and MoSR models; others, for example RealESRGAN x2plus or the UltraSharpV2 models, do not load. Pick another upscaler, or download one from the picker's Upscalers list."},
 	{regexp.MustCompile(`(?i)bad cpu type|exec format error|not a valid win32 application|%1 is not a valid`),
 		"This sd-server binary is built for another CPU or system, for example the Apple Silicon build on an Intel Mac. Use the package for this computer."},
 	{regexp.MustCompile(`(?i)0xc0000135|\.dll was not found|dll.*(missing|not found)|library not loaded|cannot open shared object`),
