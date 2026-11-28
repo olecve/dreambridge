@@ -457,9 +457,9 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 - An invalid request gets HTTP 400 with `{"error":{"message":"...","type":"request_error"}}` before any stream starts.
 - `raw` means base64 of packed RGB bytes, `width × height × 3`.
 - Closing the connection cancels the generation, and `dreambridge` interrupts `sd-server`.
-- `aspect_ratio` (for example `16:9`) is applied for SDXL models the way Local Dream does it: the longest side is
-  1024, the other is scaled and aligned down to a multiple of 8 (16:9 gives 1024×576). For other models it is ignored,
-  as in Local Dream.
+- For SDXL models the size works the way Local Dream does it: the canvas is always 1024×1024, whatever `width`,
+  `height` or `size` say, and `aspect_ratio` (for example `16:9`) shapes it: the longest side stays 1024, the other
+  is scaled and aligned down to a multiple of 8 (16:9 gives 1024×576). For other models `aspect_ratio` is ignored.
 - `ultrafix` and `reference_images` are not supported yet and return 400. Other unknown fields are ignored.
 
 ### Other routes

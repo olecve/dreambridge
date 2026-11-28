@@ -468,3 +468,19 @@ func TestAcquireNeverSucceedsForACancelledRequest(t *testing.T) {
 		t.Fatalf("the slot was not given back: %v", err)
 	}
 }
+
+func TestSDXLAlwaysUsesTheFixedCanvas(t *testing.T) {
+	srv := newGenWith(t, &Generation{Engine: &engine.Fake{}, Log: quiet, FixedCanvas: func() bool { return true }})
+	for body, want := range map[string][2]float64{
+		`{"prompt":"x","steps":1,"size":512,"aspect_ratio":"1:1"}`:                {1024, 1024},
+		`{"prompt":"x","steps":1,"width":512,"height":768}`:                       {1024, 1024},
+		`{"prompt":"x","steps":1,"size":512,"aspect_ratio":"bad"}`:                {1024, 1024},
+		`{"prompt":"x","steps":1,"width":640,"height":640,"aspect_ratio":"9:16"}`: {576, 1024},
+	} {
+		evs := readEvents(t, post(t, srv.URL+"/generate", body).Body)
+		done := evs[len(evs)-1].data
+		if done["width"] != want[0] || done["height"] != want[1] {
+			t.Errorf("%s: %v×%v, want %v×%v", body, done["width"], done["height"], want[0], want[1])
+		}
+	}
+}

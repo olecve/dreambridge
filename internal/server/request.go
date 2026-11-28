@@ -110,6 +110,9 @@ func parseGenerate(data []byte, opts parseOptions) (parsedRequest, error) {
 		r.Width, r.Height = *b.Size, *b.Size
 	}
 	if opts.FixedCanvas {
+		// Like Local Dream (RequestParser.hpp): SDXL always renders a 1024
+		// canvas, whatever width, height or size say; aspect_ratio shapes it.
+		r.Width, r.Height = 1024, 1024
 		if w, h, ok := aspectTargetSize(b.AspectRatio, 1024); ok {
 			r.Width, r.Height = w, h
 		}
