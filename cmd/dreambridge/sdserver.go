@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/download"
 	"github.com/olecve/dreambridge/internal/engine"
 	"github.com/olecve/dreambridge/internal/tui"
 )
@@ -147,6 +148,32 @@ func modelDirs() []string {
 		}
 	}
 	return existing
+}
+
+// downloadDir is where the setup menu saves downloads: the first existing
+// models folder, or a new "models" folder next to dreambridge.
+func downloadDir(existing []string) string {
+	if len(existing) > 0 {
+		return existing[0]
+	}
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			return filepath.Join(filepath.Dir(exe), "models")
+		}
+	}
+	return "models"
+}
+
+// downloadInto returns the setup menu's download function, saving into dir.
+func downloadInto(dir string) tui.DownloadFunc {
+	d := &download.Downloader{Tokens: download.TokensFromEnv()}
+	return func(ctx context.Context, rawURL, fileName string, progress func(done, total int64)) (string, error) {
+		link, err := download.Normalize(rawURL)
+		if err != nil {
+			return "", err
+		}
+		return d.Fetch(ctx, download.Request{URL: link, Dir: dir, FileName: fileName}, progress)
+	}
 }
 
 func dedupe(list []string) []string {

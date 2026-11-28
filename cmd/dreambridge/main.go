@@ -112,7 +112,13 @@ func run(cfg config) int {
 	interactive := useTUI && tui.IsTerminal(os.Stdin) && len(cfg.set) == 0 && len(cfg.sdArgs) == 0
 	if interactive {
 		dirs := modelDirs()
-		choice, err := tui.RunSetup(os.Stdin, os.Stdout, findSDServer(), tui.FindModels(dirs), dirs)
+		dlDir := downloadDir(dirs)
+		choice, err := tui.RunSetup(os.Stdin, os.Stdout, tui.SetupOptions{
+			SDServer:    findSDServer(),
+			ModelDirs:   dirs,
+			DownloadDir: dlDir,
+			Download:    downloadInto(dlDir),
+		})
 		if errors.Is(err, tui.ErrQuit) {
 			return 0
 		}
@@ -207,7 +213,8 @@ func finishConfig(c *config) error {
 			c.cfg = 1
 		}
 	}
-	if strings.Contains(name, "sdxl") && !c.set["sdxl"] && !c.set["model-size"] {
+	// "sdxl", "sd_xl_base", "cyberrealisticXL"... but not "sdxs".
+	if strings.Contains(name, "xl") && !c.set["sdxl"] && !c.set["model-size"] {
 		c.isSDXL, c.modelSize = true, 1024
 	}
 	return nil

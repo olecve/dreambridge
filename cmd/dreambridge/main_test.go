@@ -43,11 +43,19 @@ func TestFinishConfigSDXSDefaults(t *testing.T) {
 }
 
 func TestFinishConfigSDXL(t *testing.T) {
-	c := baseConfig()
-	c.model, c.sdServerBin = "juggernaut-sdxl.safetensors", "x"
-	finishConfig(&c)
-	if !c.isSDXL || c.modelSize != 1024 {
-		t.Fatalf("sdxl %v size %d", c.isSDXL, c.modelSize)
+	for name, want := range map[string]bool{
+		"juggernaut-sdxl.safetensors":           true,
+		"sd_xl_base_1.0.safetensors":            true,
+		"cyberrealisticXL_v10.safetensors":      true,
+		"sdxs-512-q8.gguf":                      false,
+		"CyberRealistic_FINAL_FP16.safetensors": false,
+	} {
+		c := baseConfig()
+		c.model, c.sdServerBin = name, "x"
+		finishConfig(&c)
+		if c.isSDXL != want || (want && c.modelSize != 1024) {
+			t.Errorf("%s: sdxl %v size %d, want sdxl %v", name, c.isSDXL, c.modelSize, want)
+		}
 	}
 }
 
