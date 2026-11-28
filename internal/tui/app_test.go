@@ -693,7 +693,7 @@ func TestAnalysisScreen(t *testing.T) {
 				{Severity: diag.SevProblem, Text: "The run of Nov 1 ended abruptly.", Hint: "Try the GPU mode menu."},
 				{Severity: diag.SevWarn, Text: "Error: out of memory"},
 			},
-			Runs: []diag.RunSummary{{Started: time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local), Model: "m.gguf", LastMonitor: "gpu0=\"90C\""}},
+			Runs: []diag.RunSummary{{Started: time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local), Model: "m.gguf", EndKnown: true, LastMonitor: "gpu0=\"90C\""}},
 		}
 	}
 	m := newModel(opt)

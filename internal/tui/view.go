@@ -643,11 +643,13 @@ func (m model) analysisLines(w int) []string {
 		switch {
 		case r.Current:
 			style = dimStyle
+		case !r.EndKnown:
+			style = dimStyle
 		case !r.Clean:
 			style = errStyle
 		}
 		lines = append(lines, style.Render("  "+r.Line()))
-		if r.LastMonitor != "" && !r.Clean && !r.Current {
+		if r.LastMonitor != "" && !r.Clean && !r.Current && r.EndKnown {
 			lines = append(lines, dimStyle.Render("    last readings: "+r.LastMonitor))
 		}
 	}

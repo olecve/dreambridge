@@ -30,10 +30,13 @@ type Finding struct {
 
 // RunSummary describes one run of dreambridge from its log file.
 type RunSummary struct {
-	Path     string
-	Started  time.Time
-	Current  bool   // the run that is going on now
-	Clean    bool   // ended with "dreambridge stopped" or "shutting down"
+	Path    string
+	Started time.Time
+	Current bool // the run that is going on now
+	Clean   bool // ended with "dreambridge stopped" or "shutting down"
+	// EndKnown is false for logs of versions before v0.0.6, which do not
+	// always log their end: such a run is neither clean nor a crash.
+	EndKnown bool
 	Model    string // last model in use
 	Mode     string // its GPU mode
 	Done     int    // generations finished
@@ -112,6 +115,8 @@ func summarizeRun(path string, current bool) RunSummary {
 		}
 		kv := fields(line)
 		switch kv["msg"] {
+		case "dreambridge started":
+			r.EndKnown = true
 		case "dreambridge stopped", "shutting down":
 			r.Clean = true
 		case "model in use":
@@ -149,6 +154,9 @@ func summarizeRun(path string, current bool) RunSummary {
 			}
 		}
 	}
+	if r.Clean {
+		r.EndKnown = true // older versions logged "shutting down" in plain mode
+	}
 	for i := len(order) - 1; i >= 0; i-- { // the newest one still going
 		if step, ok := active[order[i]]; ok {
 			r.InGeneration, r.LastStep = true, step
@@ -164,7 +172,7 @@ func findings(runs []RunSummary) []Finding {
 	var abrupt, abruptGPU, cleanGentle int
 	finished := 0
 	for _, r := range runs {
-		if r.Current {
+		if r.Current || !r.EndKnown {
 			continue
 		}
 		finished++
@@ -182,7 +190,7 @@ func findings(runs []RunSummary) []Finding {
 	}
 	// The newest run that ended abruptly: how far it got, and the readings.
 	for _, r := range runs {
-		if r.Current || r.Clean {
+		if r.Current || r.Clean || !r.EndKnown {
 			continue
 		}
 		when := r.Started.Format("Jan 2 15:04")
@@ -286,7 +294,7 @@ func (a Analysis) Text() string {
 	b.WriteString("\nRuns (newest first):\n")
 	for _, r := range a.Runs {
 		b.WriteString("  " + r.Line() + "\n")
-		if r.LastMonitor != "" && !r.Clean && !r.Current {
+		if r.LastMonitor != "" && !r.Clean && !r.Current && r.EndKnown {
 			b.WriteString("    last readings: " + r.LastMonitor + "\n")
 		}
 	}
@@ -301,6 +309,8 @@ func (r RunSummary) Line() string {
 		end = "running now"
 	case r.Clean:
 		end = "ended cleanly"
+	case !r.EndKnown:
+		end = "end unknown"
 	}
 	model, mode := r.Model, r.Mode
 	if model == "" {
@@ -310,7 +320,7 @@ func (r RunSummary) Line() string {
 		mode = "normal"
 	}
 	s := fmt.Sprintf("%s  %-14s %s, %s mode, %d done, %d failed", r.Started.Format("Jan 2 15:04"), end, model, mode, r.Done, r.Failed)
-	if r.InGeneration && !r.Clean && !r.Current {
+	if r.InGeneration && !r.Clean && !r.Current && r.EndKnown {
 		where := r.LastStep
 		if where == "" {
 			where = "at its start"

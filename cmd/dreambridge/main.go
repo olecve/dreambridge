@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -176,7 +177,9 @@ func run(cfg config) int {
 		fmt.Fprintln(os.Stderr, "dreambridge: no log file:", err)
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{ReplaceAttr: shortTime}))
-	// Marks a clean end in the log, so the log check tells it from a crash.
+	// "started" says this log ends with "dreambridge stopped" when the run
+	// ends normally; the log check tells a crash from older logs by it.
+	log.Info("dreambridge started", "version", version, "os", runtime.GOOS+"/"+runtime.GOARCH)
 	defer log.Info("dreambridge stopped")
 
 	var events server.Events

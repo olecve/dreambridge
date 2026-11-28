@@ -14,20 +14,25 @@ func writeLog(t *testing.T, dir, name string, lines ...string) string {
 	return p
 }
 
+const started = `time=00:00:00 level=INFO msg="dreambridge started" version=v0.0.6`
+
 func TestAnalyzeLogs(t *testing.T) {
 	dir := t.TempDir()
 	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		started,
 		`time=14:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=igpu`,
 		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
 		`time=14:00:10 level=INFO msg="generation started" id=r1 queue_ms=0`,
 		`time=14:00:40 level=INFO msg="generation done" id=r1 total_ms=30000`,
 		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
 	writeLog(t, dir, "dreambridge-20261128-150000.log",
+		started,
 		`time=15:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
 		`time=15:00:05 level=INFO msg=monitor cpu=20% memory=10.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`,
 		`time=15:00:06 level=INFO msg=generate id=r1 steps=20`,
 		`time=15:00:06 level=INFO msg="generation started" id=r1 queue_ms=0`)
 	writeLog(t, dir, "dreambridge-20261128-152450.log",
+		started,
 		`time=15:24:51 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
 		`time=15:25:00 level=INFO msg=generate id=r1 steps=20`,
 		`time=15:25:00 level=INFO msg="generation started" id=r1 queue_ms=0`,
@@ -82,6 +87,7 @@ func TestMonitorFindings(t *testing.T) {
 func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
 	dir := t.TempDir()
 	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		started,
 		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
 		`time=14:00:10 level=INFO msg="generation started" id=r1 queue_ms=0`,
 		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
@@ -113,6 +119,7 @@ func TestAnalyzeQueuedRequests(t *testing.T) {
 	// r2 queues behind r1. r1 finishes, r2 starts and the log ends at its
 	// first step. r3 gave up in the queue and never started.
 	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		started,
 		`time=14:00:10 level=INFO msg=generate id=r1`,
 		`time=14:00:10 level=INFO msg="generation started" id=r1`,
 		`time=14:00:11 level=INFO msg=generate id=r2`,
@@ -125,11 +132,35 @@ func TestAnalyzeQueuedRequests(t *testing.T) {
 		t.Fatalf("run %+v", r)
 	}
 	writeLog(t, dir, "dreambridge-20261128-150000.log",
+		started,
 		`time=15:00:10 level=INFO msg=generate id=r1`,
 		`time=15:00:11 level=INFO msg=generate id=r2`,
 		`time=15:00:12 level=INFO msg="generation started" id=r1`,
 		`time=15:00:13 level=INFO msg="generation done" id=r1`)
 	if r := AnalyzeLogs(dir, "").Runs[0]; r.InGeneration {
 		t.Fatalf("a request that never left the queue counts as running: %+v", r)
+	}
+}
+
+func TestOlderLogsHaveUnknownEnds(t *testing.T) {
+	dir := t.TempDir()
+	// v0.0.5 logs: a normal quit from the terminal UI logged no end.
+	for _, name := range []string{"dreambridge-20261127-100000.log", "dreambridge-20261127-110000.log"} {
+		writeLog(t, dir, name,
+			`time=10:00:01 level=INFO msg="model in use" engine=sdserver model=m.gguf mode=normal`,
+			`time=10:00:02 level=INFO msg=generate id=r1`)
+	}
+	writeLog(t, dir, "dreambridge-20261127-120000.log", `time=12:00:01 level=INFO msg="shutting down"`)
+	a := AnalyzeLogs(dir, "")
+	for _, f := range a.Findings {
+		if f.Severity == SevProblem {
+			t.Errorf("older logs reported as crashes: %+v", f)
+		}
+	}
+	if r := a.Runs[1]; r.EndKnown || !strings.Contains(r.Line(), "end unknown") {
+		t.Errorf("run %+v: %s", r, r.Line())
+	}
+	if r := a.Runs[0]; !r.EndKnown || !r.Clean {
+		t.Errorf("a logged shutdown is known: %+v", r)
 	}
 }
