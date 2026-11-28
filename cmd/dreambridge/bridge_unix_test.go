@@ -307,3 +307,54 @@ func TestFailedImageCopyIsRecorded(t *testing.T) {
 		t.Fatalf("failures %+v", f)
 	}
 }
+
+// TestUpscalersAreOfferedWithTheirFolder starts sd-server over the models
+// folder that holds the upscalers, and lists them in the control catalog.
+func TestUpscalersAreOfferedWithTheirFolder(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(filepath.Join(models, "upscalers"), 0o755)
+	os.WriteFile(filepath.Join(models, "m.gguf"), []byte("x"), 0o644)
+	up := filepath.Join(models, "upscalers", "RealESRGAN_x4plus.pth")
+	os.WriteFile(up, []byte("x"), 0o644)
+	argsFile := filepath.Join(dir, "args")
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\necho \"$@\" > '"+argsFile+"'\nexec sleep 30\n"), 0o755)
+
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	if err := b.Use(tui.Choice{ModelPath: filepath.Join(models, "m.gguf")}); err != nil {
+		t.Fatal(err)
+	}
+	var args string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && args == ""; time.Sleep(50 * time.Millisecond) {
+		data, _ := os.ReadFile(argsFile)
+		args = strings.TrimSpace(string(data))
+	}
+	if !strings.Contains(args, "--model-dir "+models) {
+		t.Fatalf("args %q, want --model-dir %s", args, models)
+	}
+	if !b.sw.CanUpscale() {
+		t.Fatal("upscaling should be on")
+	}
+	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(b.base.controlPort) + "/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var cat struct {
+		Upscalers []struct{ ID, Path string } `json:"upscalers"`
+		Models    []struct{ ID string }       `json:"models"`
+	}
+	json.NewDecoder(resp.Body).Decode(&cat)
+	if len(cat.Upscalers) != 1 || cat.Upscalers[0].ID != "RealESRGAN_x4plus" || cat.Upscalers[0].Path != up {
+		t.Fatalf("upscalers %+v", cat.Upscalers)
+	}
+	for _, m := range cat.Models {
+		if m.ID == "RealESRGAN_x4plus" {
+			t.Fatal("an upscaler is listed as a model")
+		}
+	}
+}

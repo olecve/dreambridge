@@ -45,6 +45,9 @@ func startSDServer(cfg config, out io.Writer, log *slog.Logger) (*child, error) 
 	if cfg.model != "" {
 		args = append(args, "-m", cfg.model)
 	}
+	for _, dir := range upscalerRoots(cfg.upscalers) {
+		args = append(args, "--model-dir", dir)
+	}
 	switch cfg.mode {
 	case tui.ModeSafe:
 		args = append(args, safeModeArgs...)
@@ -227,4 +230,19 @@ func dedupe(list []string) []string {
 		}
 	}
 	return out
+}
+
+// upscalerRoots are the models folders that hold the upscaler files: the
+// parents of their "upscalers" folders, once each.
+func upscalerRoots(files []string) []string {
+	var roots []string
+	seen := map[string]bool{}
+	for _, f := range files {
+		root := filepath.Dir(filepath.Dir(f))
+		if !seen[root] {
+			seen[root] = true
+			roots = append(roots, root)
+		}
+	}
+	return roots
 }

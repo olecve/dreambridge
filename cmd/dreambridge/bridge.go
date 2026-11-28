@@ -219,6 +219,18 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.sdServerBin != "" && c.model != "" {
+			// Upscaling needs our own sd-server, started over the files.
+			for _, f := range tui.FindUpscalers(r.dirs()) {
+				c.upscalers = append(c.upscalers, f.Path)
+			}
+			if len(c.upscalers) > 0 {
+				offered := map[string]bool{}
+				for _, p := range c.upscalers {
+					offered[p] = true
+					upscalers = append(upscalers, server.Upscaler{ID: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)), Path: p})
+				}
+				sd.UpscalerAllowed = func(p string) bool { return offered[p] }
+			}
 			r.tail.Reset()
 			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail), r.log)
 			if err != nil {

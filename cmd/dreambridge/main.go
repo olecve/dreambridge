@@ -71,6 +71,9 @@ type config struct {
 	sdURL       string
 	sdServerBin string
 	sdArgs      []string
+	// upscalers are the upscaler files offered with this model; sd-server
+	// gets --model-dir over them, since DGL jobs load models only there.
+	upscalers []string
 
 	modelID   string
 	modelName string
