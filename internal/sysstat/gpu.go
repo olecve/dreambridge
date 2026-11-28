@@ -1,5 +1,7 @@
 package sysstat
 
+import "regexp"
+
 // GPU is one graphics adapter's readings. Unknown values are -1 (or 0 for
 // memory), since not every system reports everything.
 type GPU struct {
@@ -56,12 +58,21 @@ const minDedicated = 1 << 30
 // It may run a system tool, so call it off the UI goroutine.
 func ModelMemory() (name string, bytes uint64) { return modelMemory() }
 
-// biggestGPU returns the GPU with the most dedicated memory, at least
+// integratedName matches integrated GPUs, which Windows and Linux report
+// with their memory reserve as dedicated memory. The reserve can be set to
+// 2 GB or more, but the GPU also uses shared memory, so it is no limit.
+// Intel's Arc cards have a model number; the integrated Arc does not.
+var integratedName = regexp.MustCompile(`(?i)intel.*(uhd|iris|hd graphics|arc\(tm\) graphics$)|radeon\(tm\) graphics$|radeon graphics$|radeon \d{3}m\b|vega \d+ graphics`)
+
+// biggestGPU returns the dedicated GPU with the most memory, at least
 // minDedicated: sd-server's default device is the dedicated GPU.
 func biggestGPU(gs []GPU) (string, uint64) {
 	var name string
 	var best uint64
 	for _, g := range gs {
+		if integratedName.MatchString(g.Name) {
+			continue
+		}
 		if g.MemTotal >= minDedicated && g.MemTotal > best {
 			name, best = g.Name, g.MemTotal
 		}
