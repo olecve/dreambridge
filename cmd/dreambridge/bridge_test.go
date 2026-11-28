@@ -343,7 +343,8 @@ func TestUpscalerBackendFollowsTheMode(t *testing.T) {
 		{tui.ModeCPU, nil, "cpu"},
 		{tui.ModeIGPU, nil, "vulkan1"},
 		{tui.ModeNormal, []string{"--backend", "vulkan0"}, "vulkan0"},
-		{tui.ModeCPU, []string{"--backend=cpu"}, "cpu"},
+		{tui.ModeCPU, []string{"--backend", "cpu"}, "cpu"},
+		{tui.ModeNormal, []string{"--backend", "vulkan0", "--backend", "cpu"}, "cpu"}, // the last one wins
 		{tui.ModeNormal, []string{"--backend", "vae=cpu"}, ""},
 	} {
 		c := baseConfig()

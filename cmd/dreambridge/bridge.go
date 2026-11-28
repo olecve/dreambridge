@@ -866,20 +866,21 @@ func (r *bridge) saveFailed(id string, err error) {
 
 // upscalerBackend is the backend for the upscaler, following the GPU mode:
 // a DGL job does not inherit sd-server's --backend, so CPU only mode would
-// otherwise upscale on the GPU. A single backend in the user's own
-// --backend argument wins, as it does for sd-server.
+// otherwise upscale on the GPU. The user's own --backend argument wins, as
+// it does for sd-server, which takes the last one given (and only the
+// "--backend value" form).
 func upscalerBackend(c config) string {
+	last, found := "", false
 	for i, a := range c.sdArgs {
-		v, ok := strings.CutPrefix(a, "--backend=")
-		if !ok && a == "--backend" && i+1 < len(c.sdArgs) {
-			v, ok = c.sdArgs[i+1], true
+		if a == "--backend" && i+1 < len(c.sdArgs) {
+			last, found = c.sdArgs[i+1], true
 		}
-		if ok {
-			if strings.Contains(v, "=") {
-				return "" // per component, like vae=cpu: not one backend
-			}
-			return v
+	}
+	if found {
+		if strings.Contains(last, "=") {
+			return "" // per component, like vae=cpu: not one backend
 		}
+		return last
 	}
 	switch c.mode {
 	case tui.ModeCPU:
