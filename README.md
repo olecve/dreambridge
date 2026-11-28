@@ -522,7 +522,13 @@ A LoRA is a small add-on file (usually 10–300 MB) that teaches a model a style
 pixel art, without replacing the model. It is applied on top of the model at a chosen weight.
 
 - **Where they go:** a `loras` folder inside a models folder, for example `models/loras/` (subfolders are fine). The
-  picker lists them in their own **LoRAs** group and offers some to download, starting with Pixel Art XL.
+  picker lists them in their own **LoRAs** group and offers some to download, each named with its model family:
+
+  | For | LoRAs to download (trigger words in the prompt) |
+  |---|---|
+  | SDXL models (CyberRealistic XL, DreamShaper XL, SDXL base) | Pixel Art XL (`pixel art`), Pixel Art Redmond (`Pixel Art, PixArFK`), Stickers (`Stickers, sticker`), 3D Render (`3D Render Style, 3DRenderAF`), Clay Animation (`Clay Animation, Clay`), Toy (`FnkRedmAF`), Icons (`icredm`) |
+  | SD 1.5 models (SD 1.5, CyberRealistic, the pixel art models, Openjourney) | Pixel Art (`Pixel Art`), Stickers (`Stickers`), Clay Animation (`Clay Animation`), Icons (`icons`), Storybook (`KidsRedmAF`) |
+
 - **Choosing them:** the Local Dream app has no LoRA setting, so press `w` (in the picker or on the dashboard). Space
   turns a LoRA on (at weight 0.8) or off; ← and → change its weight in steps of 0.1. Active LoRAs apply to every
   generation from the next one, and the dashboard shows them. They stay chosen while dreambridge runs, also across
