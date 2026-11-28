@@ -124,7 +124,10 @@ var UpscalerCatalog = []CatalogModel{
 }
 
 // LoRACatalog are LoRAs the picker offers to download into the models
-// folder's "loras" folder. Each works only with its model family.
+// folder's "loras" folder. Each works only with its model family, named in
+// brackets: SDXL ones for SDXL base, CyberRealistic XL and DreamShaper XL;
+// SD 1.5 ones for SD 1.5, CyberRealistic, the pixel art models and
+// Openjourney. Sizes checked with curl; all are public on Hugging Face.
 var LoRACatalog = []CatalogModel{
 	{
 		Name: "Pixel Art XL (LoRA for SDXL)",
@@ -132,5 +135,82 @@ var LoRACatalog = []CatalogModel{
 		URL:  "https://huggingface.co/nerijs/pixel-art-xl/resolve/main/pixel-art-xl.safetensors",
 		Size: 170543052,
 		Note: `SDXL models only; put "pixel art" in the prompt, then downscale 8x (nearest) for pixel-perfect art`,
+	},
+	{
+		Name: "Pixel Art Redmond (LoRA for SDXL)",
+		File: "PixelArtRedmond-Lite64.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/PixelArtRedmond/resolve/main/PixelArtRedmond-Lite64.safetensors",
+		Size: 170540052,
+		Note: `SDXL models; "Pixel Art, PixArFK" in the prompt`,
+	},
+	{
+		Name: "Stickers Redmond (LoRA for SDXL)",
+		File: "StickersRedmond.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/StickersRedmond/resolve/main/StickersRedmond.safetensors",
+		Size: 170540036,
+		Note: `SDXL models; die-cut stickers; "Stickers, sticker" in the prompt`,
+	},
+	{
+		Name: "3D Render Redmond (LoRA for SDXL)",
+		File: "3DRedmond-3DRenderStyle-3DRenderAF.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/3DRedmond-V1/resolve/main/3DRedmond-3DRenderStyle-3DRenderAF.safetensors",
+		Size: 170540036,
+		Note: `SDXL models; 3D render look; "3D Render Style, 3DRenderAF" in the prompt`,
+	},
+	{
+		Name: "Clay Animation Redmond (LoRA for SDXL)",
+		File: "ClayAnimationRedm.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/ClayAnimationRedmond/resolve/main/ClayAnimationRedm.safetensors",
+		Size: 170540036,
+		Note: `SDXL models; claymation; "Clay Animation, Clay" in the prompt`,
+	},
+	{
+		Name: "Toy Redmond (LoRA for SDXL)",
+		File: "ToyRedmond-FnkRedmAF.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/ToyRedmond-ToyLoraForSDXL10/resolve/main/ToyRedmond-FnkRedmAF.safetensors",
+		Size: 681232508,
+		Note: `SDXL models; vinyl toy figures; "FnkRedmAF" in the prompt`,
+	},
+	{
+		Name: "Icons Redmond (LoRA for SDXL)",
+		File: "IconsRedmondV2-Icons.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/IconsRedmond-IconsLoraForSDXL-V2/resolve/main/IconsRedmondV2-Icons.safetensors",
+		Size: 170540036,
+		Note: `SDXL models; app and game icons; "icredm" in the prompt`,
+	},
+	{
+		Name: "Pixel Art Redmond (LoRA for SD 1.5)",
+		File: "PixelArtRedmond15V-PixelArt-PIXARFK.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/pixelartredmond-1-5v-pixel-art-loras-for-sd-1-5/resolve/main/PixelArtRedmond15V-PixelArt-PIXARFK.safetensors",
+		Size: 27216848,
+		Note: `SD 1.5 models; "Pixel Art" in the prompt`,
+	},
+	{
+		Name: "Stickers Redmond (LoRA for SD 1.5)",
+		File: "StickersRedmond15Version-Stickers-Sticker.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/stickers-redmond-1-5-version-stickers-lora-for-sd-1-5/resolve/main/StickersRedmond15Version-Stickers-Sticker.safetensors",
+		Size: 37862512,
+		Note: `SD 1.5 models; "Stickers" in the prompt`,
+	},
+	{
+		Name: "Clay Animation Redmond (LoRA for SD 1.5)",
+		File: "ClayAnimationRedmond15-ClayAnimation-Clay.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/clayanimationredmond-1-5-version-clay-animation-lora-for-sd-1-5/resolve/main/ClayAnimationRedmond15-ClayAnimation-Clay.safetensors",
+		Size: 37862512,
+		Note: `SD 1.5 models; "Clay Animation" in the prompt`,
+	},
+	{
+		Name: "Icons Redmond (LoRA for SD 1.5)",
+		File: "IconsRedmond15V-Icons.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/icons-redmond-1-5v-app-icons-lora-for-sd-liberteredmond-sd-1-5/resolve/main/IconsRedmond15V-Icons.safetensors",
+		Size: 27216848,
+		Note: `SD 1.5 models; app and game icons; "icons" in the prompt`,
+	},
+	{
+		Name: "Storybook Redmond (LoRA for SD 1.5)",
+		File: "StoryBookRedmond15-KidsRedmAF-KidsBook.safetensors",
+		URL:  "https://huggingface.co/artificialguybr/storybookredmond-1-5-version-storybook-kids-lora-style-for-sd-1-5/resolve/main/StoryBookRedmond15-KidsRedmAF-KidsBook.safetensors",
+		Size: 27216856,
+		Note: `SD 1.5 models; children's book illustration; "KidsRedmAF" in the prompt`,
 	},
 }

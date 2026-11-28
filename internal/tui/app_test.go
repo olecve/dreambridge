@@ -1050,6 +1050,7 @@ func TestPickerListsLoRAsApart(t *testing.T) {
 	for i, it := range m.items {
 		if it.kind == itemLoRACatalog {
 			m.cursor = i
+			break // the first LoRA to download
 		}
 	}
 	next, cmd := m.Update(key("enter"))
