@@ -56,4 +56,26 @@ var Catalog = []CatalogModel{
 // models folder's "upscalers" folder. sd-server runs 4x ESRGAN (and MoSR)
 // models; check that a new entry loads in a real sd-server first, since
 // RealESRGAN x2plus and the UltraSharpV2 models do not.
-var UpscalerCatalog = []CatalogModel{}
+var UpscalerCatalog = []CatalogModel{
+	{
+		Name: "RealESRGAN x4plus anime 6B",
+		File: "RealESRGAN_x4plus_anime_6B.pth",
+		URL:  "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
+		Size: 17938799,
+		Note: "4x, anime and illustrations; Local Dream's anime upscaler",
+	},
+	{
+		Name: "4x-UltraSharp",
+		File: "4x-UltraSharp.pth",
+		URL:  "https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth",
+		Size: 66961958,
+		Note: "4x, sharp detail for photos and art; an earlier version of Local Dream's realistic one",
+	},
+	{
+		Name: "RealESRGAN x4plus",
+		File: "RealESRGAN_x4plus.pth",
+		URL:  "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
+		Size: 67040989,
+		Note: "4x, general photos",
+	},
+}

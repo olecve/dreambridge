@@ -131,3 +131,14 @@ func TestUpscalersAreListedApartFromModels(t *testing.T) {
 		t.Fatalf("upscalers %+v", ups)
 	}
 }
+
+func TestUpscalerCatalogEntriesAreComplete(t *testing.T) {
+	if len(UpscalerCatalog) == 0 {
+		t.Fatal("no upscalers to download")
+	}
+	for _, c := range UpscalerCatalog {
+		if c.Name == "" || c.URL == "" || c.Size <= 0 || filepath.Ext(c.File) != ".pth" && filepath.Ext(c.File) != ".safetensors" {
+			t.Errorf("incomplete upscaler entry: %+v", c)
+		}
+	}
+}
