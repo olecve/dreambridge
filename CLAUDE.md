@@ -61,7 +61,8 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 - **Tests:** every package has tests. HTTP behavior is tested through `httptest` with real requests.
   The `sdserver` engine is tested against a mock A1111 server, so no model is needed. Keep tests model-free.
 - **Catalog entries** in `internal/tui/catalog.go` must be public, ungated files that `sd-server` loads. Check the URL
-  and exact size with `curl -sIL` before adding one.
+  and exact size with `curl -sIL` before adding one. Set `GPUNeed` from the file's tensor table (the GGUF or
+  safetensors header, read with a range request) plus working memory, not from a guess based on the file name.
 - **No model files in the repo.** `third_party/`, `dist/`, `models/`, `*.gguf`, `*.safetensors` are ignored.
 
 ## Commits

@@ -107,3 +107,11 @@ func TestFindFile(t *testing.T) {
 }
 
 // fakeDownload saves a small file into dir and records what it was asked for.
+
+func TestCatalogEntriesAreComplete(t *testing.T) {
+	for _, c := range Catalog {
+		if c.Name == "" || c.File == "" || c.URL == "" || c.Size <= 0 || c.GPUNeed <= 0 {
+			t.Errorf("incomplete catalog entry: %+v", c)
+		}
+	}
+}
