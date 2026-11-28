@@ -1,0 +1,283 @@
+package diag
+
+import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"os/exec"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+// Windows records why the computer crashed or restarted in its System event
+// log. These records tell a power cut from a blue screen, a hardware error
+// or a GPU driver reset, which dreambridge's own log cannot.
+
+// SystemEvent is one crash-related record from the Windows System log.
+type SystemEvent struct {
+	Time     time.Time
+	Provider string // for example "Microsoft-Windows-Kernel-Power"
+	ID       int
+	Level    int               // 1 critical, 2 error, 3 warning, 4 information
+	Data     map[string]string // named event data
+	Values   []string          // unnamed event data, in order
+}
+
+// EventKind groups system events by what they say about a crash.
+type EventKind int
+
+const (
+	EventOther       EventKind = iota
+	EventPowerLoss             // Kernel-Power 41 without a blue screen
+	EventBlueScreen            // a bug check (blue screen)
+	EventHardware              // WHEA-Logger: the CPU, GPU or bus reported an error
+	EventDriverReset           // Display 4101: the GPU driver stopped responding
+	EventUnexpected            // EventLog 6008: the previous shutdown was unexpected
+)
+
+const (
+	providerKernelPower = "Microsoft-Windows-Kernel-Power"
+	providerWHEA        = "Microsoft-Windows-WHEA-Logger"
+	providerBugCheck    = "Microsoft-Windows-WER-SystemErrorReporting"
+	providerDisplay     = "Display"
+	providerEventLog    = "EventLog"
+)
+
+// Kind tells what the event says about a crash.
+func (e SystemEvent) Kind() EventKind {
+	switch {
+	case e.Provider == providerKernelPower && e.ID == 41:
+		if e.bugCheckCode() != 0 {
+			return EventBlueScreen
+		}
+		return EventPowerLoss
+	case e.Provider == providerBugCheck && e.ID == 1001,
+		strings.EqualFold(e.Provider, "BugCheck") && e.ID == 1001:
+		return EventBlueScreen
+	case e.Provider == providerWHEA:
+		return EventHardware
+	case e.Provider == providerDisplay && e.ID == 4101:
+		return EventDriverReset
+	case e.Provider == providerEventLog && e.ID == 6008:
+		return EventUnexpected
+	}
+	return EventOther
+}
+
+// Fatal reports whether the event is a crash rather than a warning: a
+// corrected hardware error, for example, is logged but not fatal.
+func (e SystemEvent) Fatal() bool {
+	switch e.Kind() {
+	case EventPowerLoss, EventBlueScreen, EventUnexpected:
+		return true
+	case EventHardware:
+		return e.Level <= 2 // critical or error; warnings are corrected errors
+	}
+	return false
+}
+
+// bugCheckCode is the blue screen's stop code, or 0. Kernel-Power 41 gives
+// it in decimal; BugCheck 1001 starts its first value with it in hex.
+func (e SystemEvent) bugCheckCode() uint64 {
+	if v := e.Data["BugcheckCode"]; v != "" {
+		n, _ := strconv.ParseUint(strings.TrimSpace(v), 0, 64)
+		return n
+	}
+	for _, v := range append([]string{e.Data["param1"]}, e.Values...) {
+		f := strings.Fields(v)
+		if len(f) > 0 && strings.HasPrefix(strings.ToLower(f[0]), "0x") {
+			n, err := strconv.ParseUint(f[0][2:], 16, 64)
+			if err == nil {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+// bugChecks names the stop codes that point at the GPU, its driver, power
+// or hardware.
+var bugChecks = map[uint64]string{
+	0x116: "VIDEO_TDR_FAILURE: the GPU driver stopped responding and could not be reset",
+	0x117: "VIDEO_TDR_TIMEOUT_DETECTED: the GPU driver stopped responding",
+	0x10e: "VIDEO_MEMORY_MANAGEMENT_INTERNAL: the GPU driver's memory management failed",
+	0x119: "VIDEO_SCHEDULER_INTERNAL_ERROR: the GPU scheduler failed",
+	0x124: "WHEA_UNCORRECTABLE_ERROR: the hardware reported a fatal error",
+	0x9f:  "DRIVER_POWER_STATE_FAILURE: a driver failed a power state change",
+	0x133: "DPC_WATCHDOG_VIOLATION: a driver did not respond in time",
+	0xd1:  "DRIVER_IRQL_NOT_LESS_OR_EQUAL: a driver accessed invalid memory",
+	0x3b:  "SYSTEM_SERVICE_EXCEPTION",
+	0x1e:  "KMODE_EXCEPTION_NOT_HANDLED",
+	0x50:  "PAGE_FAULT_IN_NONPAGED_AREA",
+	0xa:   "IRQL_NOT_LESS_OR_EQUAL",
+	0xef:  "CRITICAL_PROCESS_DIED",
+}
+
+// Describe says what the event means, in one sentence.
+func (e SystemEvent) Describe() string {
+	switch e.Kind() {
+	case EventPowerLoss:
+		return "Kernel-Power 41: Windows restarted without shutting down and without a blue screen: the power was cut or the computer hard-reset."
+	case EventBlueScreen:
+		code := e.bugCheckCode()
+		name := bugChecks[code]
+		if name == "" {
+			name = "see the minidump in C:\\Windows\\Minidump"
+		}
+		return fmt.Sprintf("Blue screen (stop code 0x%x): %s.", code, name)
+	case EventHardware:
+		s := fmt.Sprintf("WHEA-Logger %d: ", e.ID)
+		if e.Fatal() {
+			s += "a fatal hardware error"
+		} else {
+			s += "a corrected hardware error"
+		}
+		var parts []string
+		for _, k := range []string{"ErrorSource", "ErrorType", "PrimaryDeviceName", "DeviceName", "Component"} {
+			if v := strings.TrimSpace(e.Data[k]); v != "" {
+				parts = append(parts, k+" "+v)
+			}
+		}
+		if len(parts) > 0 {
+			s += " (" + strings.Join(parts, ", ") + ")"
+		}
+		return s + "."
+	case EventDriverReset:
+		driver := "the display driver"
+		if len(e.Values) > 0 && strings.TrimSpace(e.Values[0]) != "" {
+			driver = strings.TrimSpace(e.Values[0])
+		}
+		return fmt.Sprintf("Display 4101: %s stopped responding and Windows reset it.", driver)
+	case EventUnexpected:
+		return "EventLog 6008: the previous shutdown was unexpected."
+	}
+	return fmt.Sprintf("%s %d.", e.Provider, e.ID)
+}
+
+// Hint says what to try, given what the event shows.
+func (e SystemEvent) Hint() string {
+	switch e.Kind() {
+	case EventPowerLoss:
+		return "A sudden power cut under load usually means the power supply or battery cannot deliver the GPU's peak draw, or the laptop's power protection tripped: try a lower-power mode (for example Silent), remove any undervolt or overclock, and use the charger."
+	case EventBlueScreen:
+		switch e.bugCheckCode() {
+		case 0x116, 0x117, 0x10e, 0x119:
+			return "The GPU driver crashed: do a clean driver reinstall (AMD Cleanup Utility or DDU), or try an older driver or the laptop maker's own."
+		case 0x124:
+			return "A fatal hardware error: often unstable power, heat or an undervolt. Remove any undervolt or overclock, try a lower-power mode, and check temperatures."
+		}
+		return "A blue screen: the stop code and the minidump in C:\\Windows\\Minidump name the cause; a driver update or a clean reinstall often helps."
+	case EventHardware:
+		return "The CPU, GPU or PCIe bus reported an error: often unstable power, heat or an undervolt. Remove any undervolt or overclock, try a lower-power mode, and check temperatures."
+	case EventDriverReset:
+		return "The GPU took too long and Windows reset its driver: try safe mode or a smaller image, and a clean driver reinstall."
+	}
+	return ""
+}
+
+// systemEventQuery selects the crash-related records of the last days.
+func systemEventQuery(days int) string {
+	return fmt.Sprintf("*[System[(Provider[@Name='%s'] or (Provider[@Name='%s'] and EventID=41) or EventID=1001 or "+
+		"(Provider[@Name='%s'] and EventID=4101) or (Provider[@Name='%s'] and EventID=6008)) and "+
+		"TimeCreated[timediff(@SystemTime) <= %d]]]",
+		providerWHEA, providerKernelPower, providerDisplay, providerEventLog, int64(days)*24*3600*1000)
+}
+
+// ReadSystemEvents returns the crash-related records of the last days from
+// the Windows System log, newest first. On other systems, or when the log
+// cannot be read, it returns nil.
+func ReadSystemEvents(ctx context.Context, days int) ([]SystemEvent, error) {
+	if runtime.GOOS != "windows" {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "wevtutil", "qe", "System", "/q:"+systemEventQuery(days), "/f:xml", "/rd:true", "/c:200").Output()
+	if err != nil {
+		return nil, fmt.Errorf("wevtutil: %w", err)
+	}
+	return ParseSystemEvents(out)
+}
+
+// ParseSystemEvents reads wevtutil's XML output: <Event> elements one after
+// the other, without a root element. It accepts UTF-8 and UTF-16.
+func ParseSystemEvents(data []byte) ([]SystemEvent, error) {
+	data = toUTF8(data)
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	var out []SystemEvent
+	for {
+		var raw struct {
+			System struct {
+				Provider struct {
+					Name string `xml:"Name,attr"`
+				}
+				EventID     string
+				Level       int
+				TimeCreated struct {
+					SystemTime string `xml:"SystemTime,attr"`
+				}
+			}
+			EventData struct {
+				Data []struct {
+					Name  string `xml:"Name,attr"`
+					Value string `xml:",chardata"`
+				}
+			}
+		}
+		err := dec.Decode(&raw)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return out, fmt.Errorf("event log output: %w", err)
+		}
+		e := SystemEvent{Provider: raw.System.Provider.Name, Level: raw.System.Level, Data: map[string]string{}}
+		e.ID, _ = strconv.Atoi(strings.TrimSpace(raw.System.EventID))
+		e.Time, _ = time.Parse(time.RFC3339Nano, raw.System.TimeCreated.SystemTime)
+		for _, d := range raw.EventData.Data {
+			if d.Name != "" {
+				e.Data[d.Name] = d.Value
+			} else {
+				e.Values = append(e.Values, d.Value)
+			}
+		}
+		out = append(out, e)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	return out, nil
+}
+
+// toUTF8 decodes UTF-16 (with or without a byte order mark), which some
+// Windows tools write when their output is redirected.
+func toUTF8(b []byte) []byte {
+	little := bytes.HasPrefix(b, []byte{0xff, 0xfe})
+	big := bytes.HasPrefix(b, []byte{0xfe, 0xff})
+	if !little && !big && len(b) >= 4 && b[1] == 0 && b[3] == 0 {
+		little = true // no mark, but ASCII as UTF-16LE
+	}
+	if !little && !big {
+		if !utf8.Valid(b) {
+			return []byte(strings.ToValidUTF8(string(b), "?"))
+		}
+		return b
+	}
+	if bytes.HasPrefix(b, []byte{0xff, 0xfe}) || bytes.HasPrefix(b, []byte{0xfe, 0xff}) {
+		b = b[2:]
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		if little {
+			u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
+		} else {
+			u[i] = uint16(b[2*i])<<8 | uint16(b[2*i+1])
+		}
+	}
+	return []byte(string(utf16.Decode(u)))
+}
