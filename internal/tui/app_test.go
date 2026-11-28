@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/selftest"
@@ -776,5 +777,27 @@ func TestGPUModeMenuWhileLookingForIGPU(t *testing.T) {
 	text := screenText(send(newModel(testOptions(t, b)), size, key("s")))
 	if !strings.Contains(text, "looking for an integrated GPU…") || strings.Contains(text, "no integrated GPU found") {
 		t.Fatalf("menu:\n%s", text)
+	}
+}
+
+func TestAnalysisWrapsLongFindings(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	long := "The run of Nov 28 15:24 (cyberrealisticXL_v60-q8_0-with-a-long-name.gguf, normal mode) ended abruptly during a generation, at step 5 of 20."
+	opt.Analyze = func() diag.Analysis {
+		return diag.Analysis{Findings: []diag.Finding{{Severity: diag.SevProblem, Text: long, Hint: "Try the GPU mode menu (s): safe mode, the integrated GPU, or CPU only."}}}
+	}
+	m := newModel(opt)
+	m = run(t, send(m, tea.WindowSizeMsg{Width: 80, Height: 40}, startedMsg{}), m.analyze())
+	next, cmd := m.Update(key("a"))
+	m = run(t, next.(model), cmd)
+	text := strings.Join(strings.Fields(screenText(m)), " ")
+	if !strings.Contains(text, "at step 5 of 20.") || !strings.Contains(text, "or CPU only.") {
+		t.Fatalf("cut off:\n%s", screenText(m))
+	}
+	for _, l := range strings.Split(visible(m.View().Content), "\n") {
+		if ansi.StringWidth(l) > 80 {
+			t.Fatalf("line wider than 80: %q", l)
+		}
 	}
 }

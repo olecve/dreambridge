@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olecve/dreambridge/internal/diag"
 )
@@ -646,9 +648,9 @@ func (m model) analysisLines(w int) []string {
 			if f.Severity == diag.SevProblem {
 				style = errStyle
 			}
-			lines = append(lines, style.Render("  • "+f.Text))
+			lines = append(lines, wrapStyled(style, "  • ", "    ", f.Text, w)...)
 			if f.Hint != "" {
-				lines = append(lines, dimStyle.Render("    → "+f.Hint))
+				lines = append(lines, wrapStyled(dimStyle, "    → ", "      ", f.Hint, w)...)
 			}
 		}
 		lines = append(lines, "")
@@ -669,10 +671,26 @@ func (m model) analysisLines(w int) []string {
 		case !r.Clean:
 			style = errStyle
 		}
-		lines = append(lines, style.Render("  "+r.Line()))
+		lines = append(lines, wrapStyled(style, "  ", "    ", r.Line(), w)...)
 		if r.LastMonitor != "" && !r.Clean && !r.Current && r.EndKnown {
-			lines = append(lines, dimStyle.Render("    last readings: "+r.LastMonitor))
+			lines = append(lines, wrapStyled(dimStyle, "    last readings: ", "      ", r.LastMonitor, w)...)
 		}
 	}
 	return lines
+}
+
+// wrapStyled wraps text to width w: the first line starts with first, the
+// others with rest. The dashboard cuts long lines, and these must be read
+// in full.
+func wrapStyled(style lipgloss.Style, first, rest, text string, w int) []string {
+	limit := max(w-ansi.StringWidth(first), 20)
+	var out []string
+	for i, l := range strings.Split(ansi.Wrap(text, limit, ""), "\n") {
+		prefix := rest
+		if i == 0 {
+			prefix = first
+		}
+		out = append(out, style.Render(prefix+strings.TrimRight(l, " ")))
+	}
+	return out
 }
