@@ -893,3 +893,29 @@ func TestPickerHasNoMarksWhenGPUMemoryIsUnknown(t *testing.T) {
 		t.Errorf("report: %q", m.reportSections()[0].Lines)
 	}
 }
+
+func TestFitWarningShowsUnderAModeNote(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.GPUMemory = func() (string, uint64) { return "Intel Iris Plus Graphics", 1536 << 20 }
+	m := newModel(opt)
+	m = send(m, size, m.readGPUMemory()())
+
+	// Choose safe mode in the picker: it leaves a note.
+	m = send(m, key("s"))
+	for AllModes[m.modeCursor] != ModeSafe {
+		m = send(m, key("down"))
+	}
+	m = send(m, key("enter"))
+	if b.mode != ModeSafe || m.note == "" {
+		t.Fatalf("mode %q, note %q", b.mode, m.note)
+	}
+	// Move to SD 1.5 with the arrow keys.
+	for m.items[m.cursor].cat.File != "v1-5-pruned-emaonly-fp16.safetensors" {
+		m = send(m, key("down"))
+	}
+	text := screenText(m)
+	if !strings.Contains(text, m.note) || !strings.Contains(text, "Needs about 2.5 GB of GPU memory") {
+		t.Fatalf("the note hides the warning:\n%s", text)
+	}
+}

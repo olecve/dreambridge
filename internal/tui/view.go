@@ -117,7 +117,10 @@ func (m model) viewPicker() string {
 		} else {
 			lines = append(lines, okStyle.Render(m.note))
 		}
-	default:
+	}
+	// Under a note too: a note from the GPU mode menu stays while the
+	// cursor moves.
+	if m.dl == nil && m.input == inputNone {
 		if m.cursor < len(m.items) && m.items[m.cursor].kind == itemCatalog {
 			c := m.items[m.cursor].cat
 			if fits, known := m.fits(c); known && !fits {
