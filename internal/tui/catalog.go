@@ -114,3 +114,15 @@ var UpscalerCatalog = []CatalogModel{
 		Note: "4x, general photos",
 	},
 }
+
+// LoRACatalog are LoRAs the picker offers to download into the models
+// folder's "loras" folder. Each works only with its model family.
+var LoRACatalog = []CatalogModel{
+	{
+		Name: "Pixel Art XL (LoRA for SDXL)",
+		File: "pixel-art-xl.safetensors",
+		URL:  "https://huggingface.co/nerijs/pixel-art-xl/resolve/main/pixel-art-xl.safetensors",
+		Size: 170543052,
+		Note: `SDXL models only; put "pixel art" in the prompt, then downscale 8x (nearest) for pixel-perfect art`,
+	},
+}

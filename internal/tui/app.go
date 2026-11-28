@@ -46,6 +46,8 @@ const (
 	itemFake
 	itemUpscaler        // an installed upscaler
 	itemUpscalerCatalog // an upscaler to download
+	itemLoRA            // an installed LoRA
+	itemLoRACatalog     // a LoRA to download
 )
 
 // item is one row of the model picker.
@@ -274,6 +276,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.err != nil {
 			m.note, m.noteErr = "Download failed: "+msg.err.Error(), true
 			m.buildItems("")
+		} else if filepath.Base(filepath.Dir(msg.path)) == LoRAsDir {
+			m.note, m.noteErr = "Saved "+msg.path+". Turn it on with w (LoRAs); it applies from the next generation.", false
+			m.buildItems(msg.path)
 		} else if filepath.Base(filepath.Dir(msg.path)) == UpscalersDir {
 			m.note, m.noteErr = "Saved "+msg.path+". "+upscalerNote, false
 			m.buildItems(msg.path)
@@ -339,6 +344,19 @@ func (m *model) buildItems(selectPath string) {
 					continue // listed as installed
 				}
 				items = append(items, item{kind: itemUpscalerCatalog, cat: c})
+			}
+		}
+		// LoRAs: chosen with w, since clients cannot choose them.
+		_, loras := FindLoRAs(dirs)
+		for _, f := range loras {
+			items = append(items, item{kind: itemLoRA, path: f.Path, size: f.Size})
+		}
+		if m.opt.DownloadDir != "" && m.opt.DownloadLoRA != nil {
+			for _, c := range LoRACatalog {
+				if _, err := os.Stat(filepath.Join(m.opt.DownloadDir, LoRAsDir, c.File)); err == nil {
+					continue // listed as installed
+				}
+				items = append(items, item{kind: itemLoRACatalog, cat: c})
 			}
 		}
 	}
@@ -427,6 +445,10 @@ func (m model) choose() (tea.Model, tea.Cmd) {
 		m.note, m.noteErr = upscalerNote, false
 	case itemUpscalerCatalog:
 		return m.startDownload(m.opt.DownloadUpscaler, it.cat.URL, it.cat.File, it.cat.Name)
+	case itemLoRA:
+		return m.openLoRAMenu(), nil
+	case itemLoRACatalog:
+		return m.startDownload(m.opt.DownloadLoRA, it.cat.URL, it.cat.File, it.cat.Name)
 	case itemLink:
 		m.input, m.inputText = inputLink, ""
 	case itemPath:

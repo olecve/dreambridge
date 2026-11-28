@@ -96,6 +96,9 @@ type Options struct {
 	// DownloadUpscaler downloads into the "upscalers" folder of
 	// DownloadDir; nil hides the upscaler downloads.
 	DownloadUpscaler DownloadFunc
+	// DownloadLoRA downloads into the "loras" folder of DownloadDir; nil
+	// hides the LoRA downloads.
+	DownloadLoRA DownloadFunc
 
 	// Start, if set, is started right away and the picker is skipped.
 	Start *Choice

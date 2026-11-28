@@ -443,7 +443,7 @@ func TestFetchUpscalerFiles(t *testing.T) {
 	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/RealESRGAN_x4plus.pth", Dir: dir, FileName: "RealESRGAN_x4plus.pth"}, nil); !errors.Is(err, ErrNotModel) {
 		t.Fatalf("a .pth model download: %v", err)
 	}
-	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/RealESRGAN_x4plus.pth", Dir: dir, FileName: "RealESRGAN_x4plus.pth", Upscaler: true}, nil)
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/RealESRGAN_x4plus.pth", Dir: dir, FileName: "RealESRGAN_x4plus.pth", Kind: KindUpscaler}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,10 +451,21 @@ func TestFetchUpscalerFiles(t *testing.T) {
 		t.Fatalf("content %q", b)
 	}
 	// A name from the link is checked the same way.
-	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/x/4x-UltraSharp.pth", Dir: dir, Upscaler: true}, nil); err != nil {
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/x/4x-UltraSharp.pth", Dir: dir, Kind: KindUpscaler}, nil); err != nil {
 		t.Fatalf("upscaler name from the link: %v", err)
 	}
-	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/notes.txt", Dir: dir, Upscaler: true}, nil); !errors.Is(err, ErrNotUpscaler) {
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/notes.txt", Dir: dir, Kind: KindUpscaler}, nil); !errors.Is(err, ErrNotUpscaler) {
 		t.Fatalf("a .txt upscaler: %v", err)
+	}
+}
+
+func TestFetchLoRAFiles(t *testing.T) {
+	srv, _ := fileServer(t, "lora-weights", nil, false)
+	dir := t.TempDir()
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/pixel-art-xl.safetensors", Dir: dir, Kind: KindLoRA}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/x.pth", Dir: dir, Kind: KindLoRA}, nil); !errors.Is(err, ErrNotLoRA) {
+		t.Fatalf("a .pth LoRA: %v", err)
 	}
 }

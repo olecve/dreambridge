@@ -39,6 +39,8 @@ var (
 	ErrNotModel = errors.New("not a model file (.gguf, .safetensors or .ckpt)")
 	// ErrNotUpscaler means the file is not an upscaler type sd-server loads.
 	ErrNotUpscaler = errors.New("not an upscaler file (.pth, .safetensors or .gguf)")
+	// ErrNotLoRA means the file is not a LoRA type sd-server loads.
+	ErrNotLoRA = errors.New("not a LoRA file (.safetensors, .gguf, .ckpt or .sft)")
 	// ErrCivitaiVersion means a Civitai model page link has no version.
 	ErrCivitaiVersion = errors.New("this Civitai link has no version: open the version you want and copy its download link, or a link with ?modelVersionId=")
 )
@@ -87,9 +89,19 @@ type Request struct {
 	Dir string
 	// FileName overrides the name from the server or the link.
 	FileName string
-	// Upscaler accepts upscaler files (UpscalerExts) instead of models.
-	Upscaler bool
+	// Kind is the type of file expected: a model (the zero value), an
+	// upscaler (UpscalerExts) or a LoRA (LoRAExts).
+	Kind Kind
 }
+
+// Kind is the type of file a download must be.
+type Kind int
+
+const (
+	KindModel Kind = iota
+	KindUpscaler
+	KindLoRA
+)
 
 // Progress reports downloaded and total bytes. total is -1 when unknown.
 type Progress func(done, total int64)
@@ -137,7 +149,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	var have int64
 	var meta partMeta
 	if name != "" {
-		if err := checkName(name, req.Upscaler); err != nil {
+		if err := checkName(name, req.Kind); err != nil {
 			return "", err
 		}
 		dest = filepath.Join(req.Dir, name)
@@ -182,7 +194,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 
 	if name == "" {
 		name = nameFromResponse(resp)
-		if err := checkName(name, req.Upscaler); err != nil {
+		if err := checkName(name, req.Kind); err != nil {
 			return "", err
 		}
 		dest = filepath.Join(req.Dir, name)
@@ -394,19 +406,19 @@ func nameFromResponse(resp *http.Response) string {
 }
 
 // checkName rejects names that are not plain model file names.
-func checkName(name string, upscaler bool) error {
+func checkName(name string, kind Kind) error {
 	if name == "" || name == "." || name == "/" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return fmt.Errorf("bad file name %q", name)
 	}
-	ext := strings.ToLower(filepath.Ext(name))
-	if upscaler {
-		if !UpscalerExts[ext] {
-			return fmt.Errorf("%w: %s", ErrNotUpscaler, name)
-		}
-		return nil
+	exts, notKind := ModelExts, ErrNotModel
+	switch kind {
+	case KindUpscaler:
+		exts, notKind = UpscalerExts, ErrNotUpscaler
+	case KindLoRA:
+		exts, notKind = LoRAExts, ErrNotLoRA
 	}
-	if !ModelExts[ext] {
-		return fmt.Errorf("%w: %s", ErrNotModel, name)
+	if !exts[strings.ToLower(filepath.Ext(name))] {
+		return fmt.Errorf("%w: %s", notKind, name)
 	}
 	return nil
 }

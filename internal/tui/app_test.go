@@ -1029,3 +1029,41 @@ func TestDashboardShowsActiveLoRAs(t *testing.T) {
 		t.Fatalf("dashboard:\n%s", text)
 	}
 }
+
+func TestPickerListsLoRAsApart(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	os.MkdirAll(filepath.Join(opt.DownloadDir, LoRAsDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "zx.safetensors"), []byte("x"), 0o644)
+	var gotURL string
+	opt.DownloadLoRA = func(_ context.Context, url, name string, _ func(int64, int64)) (string, error) {
+		gotURL = url
+		return filepath.Join(opt.DownloadDir, LoRAsDir, name), nil
+	}
+	m := send(newModel(opt), size)
+	text := screenText(m)
+	for _, want := range []string{"LoRAs", "zx", "installed; turn on with w", "⬇ " + LoRACatalog[0].Name} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	for i, it := range m.items {
+		if it.kind == itemLoRACatalog {
+			m.cursor = i
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if gotURL != LoRACatalog[0].URL || !strings.Contains(m.note, "Turn it on with w") {
+		t.Fatalf("url %q, note %q", gotURL, m.note)
+	}
+	// Enter on an installed LoRA opens the LoRA menu.
+	for i, it := range m.items {
+		if it.kind == itemLoRA {
+			m.cursor = i
+		}
+	}
+	m = send(m, key("enter"))
+	if m.loras == nil {
+		t.Fatal("enter on a LoRA should open the LoRA menu")
+	}
+}

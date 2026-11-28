@@ -86,6 +86,8 @@ func (m model) viewPicker() string {
 			h = "Download"
 		case itemUpscaler, itemUpscalerCatalog:
 			h = "Upscalers"
+		case itemLoRA, itemLoRACatalog:
+			h = "LoRAs"
 		default:
 			h = "Other"
 		}
@@ -174,8 +176,10 @@ func (m model) itemLine(it item, selected bool, width int) string {
 		}
 	case itemUpscaler:
 		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "installed; clients choose it when they upscale"
-	case itemUpscalerCatalog:
+	case itemUpscalerCatalog, itemLoRACatalog:
 		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
+	case itemLoRA:
+		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "installed; turn on with w"
 	case itemLink:
 		label = "⬇ Paste a link…"
 		note = "Hugging Face, Civitai or a direct link"

@@ -184,3 +184,11 @@ func TestLoRAsAreListedApartFromModels(t *testing.T) {
 		t.Fatalf("folder %q, loras %+v", folder, loras)
 	}
 }
+
+func TestLoRACatalogFilesAreLoRATypes(t *testing.T) {
+	for _, c := range LoRACatalog {
+		if c.Name == "" || c.URL == "" || c.Size <= 0 || !dl.LoRAExts[strings.ToLower(filepath.Ext(c.File))] {
+			t.Errorf("bad LoRA entry: %+v", c)
+		}
+	}
+}

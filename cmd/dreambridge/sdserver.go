@@ -214,20 +214,24 @@ func downloadDir(existing []string) string {
 }
 
 // downloadInto returns the setup menu's download function, saving into dir.
-func downloadInto(dir string) tui.DownloadFunc { return fetchInto(dir, false) }
+func downloadInto(dir string) tui.DownloadFunc { return fetchInto(dir, download.KindModel) }
 
 // downloadUpscalersInto downloads upscaler files (.pth and the like) into
 // dir, the models folder's "upscalers" folder.
-func downloadUpscalersInto(dir string) tui.DownloadFunc { return fetchInto(dir, true) }
+func downloadUpscalersInto(dir string) tui.DownloadFunc { return fetchInto(dir, download.KindUpscaler) }
 
-func fetchInto(dir string, upscaler bool) tui.DownloadFunc {
+// downloadLoRAsInto downloads LoRA files into dir, the models folder's
+// "loras" folder.
+func downloadLoRAsInto(dir string) tui.DownloadFunc { return fetchInto(dir, download.KindLoRA) }
+
+func fetchInto(dir string, kind download.Kind) tui.DownloadFunc {
 	d := &download.Downloader{Tokens: download.TokensFromEnv()}
 	return func(ctx context.Context, rawURL, fileName string, progress func(done, total int64)) (string, error) {
 		link, err := download.Normalize(rawURL)
 		if err != nil {
 			return "", err
 		}
-		return d.Fetch(ctx, download.Request{URL: link, Dir: dir, FileName: fileName, Upscaler: upscaler}, progress)
+		return d.Fetch(ctx, download.Request{URL: link, Dir: dir, FileName: fileName, Kind: kind}, progress)
 	}
 }
 
