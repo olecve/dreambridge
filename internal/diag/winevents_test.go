@@ -136,9 +136,30 @@ func TestEventsMatchRuns(t *testing.T) {
 	if len(ok.Events) != 1 || ok.Events[0].Kind() != EventDriverReset {
 		t.Fatalf("clean run's events: %+v", ok.Events)
 	}
+	text := a.Text()
+	for _, want := range []string{
+		"    Windows: Nov 28 14:23:00  WHEA-Logger 18: a fatal hardware error",
+		"    Windows: Nov 28 10:15:00  Display 4101: amdkmdag stopped responding",
+		"Windows crash records of the last 14 days (newest first):",
+		"  Nov 28 18:05:00  Kernel-Power 41:",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+	if s := a.Section(); !strings.Contains(strings.Join(s.Lines, "\n"), "Windows crash records") {
+		t.Errorf("report section lacks the records")
+	}
 	f := a.Findings[0]
 	if !strings.Contains(f.Text, "at the start of a generation") || !strings.Contains(f.Text, "Windows logged: WHEA-Logger 18: a fatal hardware error") ||
 		!strings.Contains(f.Hint, "undervolt") {
 		t.Fatalf("finding %+v", f)
+	}
+}
+
+func TestEventLinesError(t *testing.T) {
+	title, lines := Analysis{EventsErr: "wevtutil: exit status 5"}.EventLines()
+	if title == "" || len(lines) != 1 || !strings.Contains(lines[0], "cannot read the event log: wevtutil: exit status 5") {
+		t.Fatalf("%q %v", title, lines)
 	}
 }

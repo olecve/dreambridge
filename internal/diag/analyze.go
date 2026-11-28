@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -520,8 +521,44 @@ func (a Analysis) Text() string {
 		if r.LastMonitor != "" && !r.Clean && !r.Current && r.EndKnown {
 			b.WriteString("    last readings: " + r.LastMonitor + "\n")
 		}
+		for _, e := range r.Events {
+			b.WriteString("    Windows: " + e.Line() + "\n")
+		}
+	}
+	if title, lines := a.EventLines(); title != "" {
+		b.WriteString("\n" + title + ":\n")
+		for _, l := range lines {
+			b.WriteString("  " + l + "\n")
+		}
 	}
 	return b.String()
+}
+
+// maxEventLines limits the list of all recent crash records.
+const maxEventLines = 20
+
+// EventLines lists the Windows crash records of the last days, also those
+// outside dreambridge's runs, with a title; or "" when there is nothing to
+// say (not Windows).
+func (a Analysis) EventLines() (title string, lines []string) {
+	title = fmt.Sprintf("Windows crash records of the last %d days (newest first)", eventDays)
+	switch {
+	case a.EventsErr != "":
+		return title, []string{"cannot read the event log: " + a.EventsErr}
+	case len(a.Events) == 0:
+		if runtime.GOOS != "windows" {
+			return "", nil
+		}
+		return title, []string{"none"}
+	}
+	for i, e := range a.Events {
+		if i == maxEventLines {
+			lines = append(lines, fmt.Sprintf("... and %d older", len(a.Events)-i))
+			break
+		}
+		lines = append(lines, e.Line())
+	}
+	return title, lines
 }
 
 // Line describes a run in one line.

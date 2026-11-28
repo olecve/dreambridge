@@ -376,7 +376,24 @@ dreambridge reads the logs of its last 10 runs and points out what looks suspici
 - a **pattern**, for example "3 of the last 4 runs ended abruptly. All of them ran a model on the dedicated GPU, while
   runs on the integrated GPU or CPU only ended cleanly". Only runs with a local model on `sd-server` count,
   and not those whose own arguments after `--` choose `--backend`; this shows a correlation, not a proven cause;
-- **errors** from the logs, with their likely cause.
+- **errors** from the logs, with their likely cause;
+- on Windows, **what Windows recorded** about the crash (see below).
+
+**Windows crash records.** When the whole computer restarts, dreambridge's log only shows that it stopped. Windows
+records why in its System event log, and dreambridge reads those records of the last 14 days with the built-in
+`wevtutil` tool (no admin rights needed):
+
+| Record | What it means |
+|---|---|
+| Kernel-Power 41 | Windows restarted without shutting down. Without a blue screen: the power was cut or the computer hard-reset |
+| Blue screen (BugCheck 1001, or 41 with a stop code) | Named by its stop code, for example `VIDEO_TDR_FAILURE` (the GPU driver) or `WHEA_UNCORRECTABLE_ERROR` (hardware) |
+| WHEA-Logger | The CPU, GPU or PCIe bus reported a hardware error: often unstable power, heat or an undervolt |
+| Display 4101 | The GPU driver stopped responding and Windows reset it |
+| EventLog 6008 | The previous shutdown was unexpected |
+
+Each run lists the records of its time, and a run that ended abruptly also those of the restart that followed. The
+finding about the crash says what Windows logged and what to try. A list of all crash records of the last 14 days,
+also those without dreambridge (for example during a game), follows the runs.
 
 Where to see it:
 

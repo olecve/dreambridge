@@ -161,6 +161,11 @@ func (e SystemEvent) Describe() string {
 	return fmt.Sprintf("%s %d.", e.Provider, e.ID)
 }
 
+// Line is the event's local time and description.
+func (e SystemEvent) Line() string {
+	return e.Time.Local().Format("Jan 2 15:04:05") + "  " + e.Describe()
+}
+
 // Hint says what to try, given what the event shows.
 func (e SystemEvent) Hint() string {
 	switch e.Kind() {

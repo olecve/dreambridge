@@ -819,3 +819,25 @@ func TestWrapStyledFitsTheWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisShowsWindowsRecords(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	power := diag.SystemEvent{Time: time.Date(2026, 11, 28, 14, 23, 0, 0, time.Local), Provider: "Microsoft-Windows-Kernel-Power", ID: 41, Level: 1,
+		Data: map[string]string{"BugcheckCode": "0"}}
+	opt.Analyze = func() diag.Analysis {
+		return diag.Analysis{
+			Runs:   []diag.RunSummary{{Started: time.Date(2026, 11, 28, 14, 0, 0, 0, time.Local), EndKnown: true, Model: "m.gguf", Events: []diag.SystemEvent{power}}},
+			Events: []diag.SystemEvent{power},
+		}
+	}
+	m := newModel(opt)
+	m = run(t, send(m, size, startedMsg{}), m.analyze())
+	next, cmd := m.Update(key("a"))
+	text := screenText(run(t, next.(model), cmd))
+	for _, want := range []string{"Windows: Nov 28 14:23:00 Kernel-Power 41:", "Windows crash records of the last 14 days"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("lacks %q:\n%s", want, text)
+		}
+	}
+}

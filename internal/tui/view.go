@@ -675,6 +675,19 @@ func (m model) analysisLines(w int) []string {
 		if r.LastMonitor != "" && !r.Clean && !r.Current && r.EndKnown {
 			lines = append(lines, wrapStyled(dimStyle, "    last readings: ", "      ", r.LastMonitor, w)...)
 		}
+		for _, e := range r.Events {
+			style := warnStyle
+			if e.Fatal() {
+				style = errStyle
+			}
+			lines = append(lines, wrapStyled(style, "    Windows: ", "      ", e.Line(), w)...)
+		}
+	}
+	if title, evs := m.analysis.EventLines(); title != "" {
+		lines = append(lines, "", boldStyle.Render(title))
+		for _, l := range evs {
+			lines = append(lines, wrapStyled(dimStyle, "  ", "    ", l, w)...)
+		}
 	}
 	return lines
 }
