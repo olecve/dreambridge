@@ -254,7 +254,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 
 | Key | Action |
 |---|---|
-| `s` | **GPU mode:** normal → safe → CPU only; restarts the model to apply it (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
+| `s` | **GPU mode** menu: normal, safe, integrated GPU, CPU only; choosing one restarts the model (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
 | `d` | Write a **diagnostics report** into the `outputs` folder (see [Diagnostics report](#diagnostics-report)) |
 | `o` | Open the `outputs` folder |
@@ -294,8 +294,9 @@ an outdated driver, an undervolt, or too much heat. The GPU mode sets how much `
 | **integrated GPU** | `--backend vulkanN` (the built-in GPU, found with `sd-server --list-devices`) | Runs on the computer's built-in GPU instead of the dedicated one: far less power, still much faster than the CPU. Offered only when the computer has one |
 | **CPU only** | `--backend cpu --vae-tiling` | The GPU is not used at all. Slow (minutes per SD 1.5 image), but it works when the GPU crashes the computer, and it shows whether the GPU is the cause |
 
-- `s` switches normal → safe → integrated GPU → CPU only → normal: in the model picker for the next model, in the
-  dashboard by restarting the model.
+- `s` opens a menu with the four modes and what each does; pick one with the arrow keys and Enter. From the model
+  picker it applies to the next model; from the dashboard the running model restarts with it. The integrated GPU is
+  shown as not available on computers without one.
 - Start in a mode with `-safe`, `-igpu` or `-cpu-only`. Your own sd-server arguments after `--` come after the mode's, so
   they can override them.
 - The dashboard header shows `safe mode` or `CPU only` while one is on.

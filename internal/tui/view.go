@@ -16,6 +16,8 @@ func (m model) View() tea.View {
 	switch {
 	case m.width == 0:
 		content = ""
+	case m.modeMenu:
+		content = m.viewModeMenu()
 	case m.screen == screenPicker:
 		content = m.viewPicker()
 	default:
@@ -61,9 +63,9 @@ func (m model) viewPicker() string {
 		if st.ModeNext == ModeIGPU && st.IGPU != "" {
 			label += " (" + st.IGPU + ")"
 		}
-		lines = append(lines, okStyle.Render("GPU mode: "+label)+dimStyle.Render("  ("+st.ModeNext.Explain()+"; s: next mode)"), "")
+		lines = append(lines, okStyle.Render("GPU mode: "+label)+dimStyle.Render("  ("+st.ModeNext.Explain()+"; s: change)"), "")
 	default:
-		lines = append(lines, dimStyle.Render("GPU mode: normal  (s: safe mode or CPU only, if the computer or the graphics driver crashes under load)"), "")
+		lines = append(lines, dimStyle.Render("GPU mode: normal  (s: change it if the computer or the graphics driver crashes under load)"), "")
 	}
 	if m.opt.SDServer == "" {
 		lines = append(lines, warnStyle.Render("sd-server not found: only the fake engine can run. Put the stable-diffusion.cpp"),
@@ -472,14 +474,53 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	next := m.status.ModeNext
-	if next == "" {
-		next = ModeNormal
-	}
-	pairs := []string{"t", "test image", "s", "mode: " + next.Next(m.status.IGPU != "").Label(), "d", "report", "o", "outputs", "m", "change model", "l", full}
+	pairs := []string{"t", "test image", "s", "GPU mode", "d", "report", "o", "outputs", "m", "change model", "l", full}
 	if len(m.opt.Backend.Failures()) > 0 {
 		pairs = append(pairs, "f", "failures")
 	}
 	pairs = append(pairs, "↑↓", "scroll log", "q", "quit")
 	return []string{keyBar(w, pairs...)}
+}
+
+// viewModeMenu lets the user pick the GPU mode.
+func (m model) viewModeMenu() string {
+	st := m.opt.Backend.Status()
+	where := "for the next model you start"
+	if m.screen == screenRun && st.Engine == "sd-server" && st.PID != 0 {
+		where = "the running model restarts with it"
+	}
+	lines := []string{
+		titleStyle.Render("dreambridge") + "  " + boldStyle.Render("Choose the GPU mode") + dimStyle.Render("  ("+where+")"),
+		"",
+	}
+	for i, mode := range AllModes {
+		label, note := mode.Label(), mode.Explain()
+		if mode == ModeIGPU && st.IGPU != "" {
+			note = st.IGPU + ": " + note
+		}
+		available := m.modeAvailable(mode)
+		if !available {
+			note = "not available on this computer (no integrated GPU found)"
+		}
+		mark := ""
+		if mode == st.ModeNext {
+			mark = okStyle.Render("  ✓ selected")
+		}
+		if m.screen == screenRun && mode == st.Mode && st.Engine == "sd-server" {
+			mark += dimStyle.Render("  (in use)")
+		}
+		row := fmt.Sprintf("%-16s %s", label, note)
+		switch {
+		case i == m.modeCursor:
+			lines = append(lines, cursorStyle.Render("› "+row)+mark)
+		case !available:
+			lines = append(lines, dimStyle.Render("  "+row))
+		default:
+			lines = append(lines, "  "+fmt.Sprintf("%-16s ", label)+dimStyle.Render(note)+mark)
+		}
+	}
+	lines = append(lines, "",
+		dimStyle.Render("If the computer crashes or restarts while generating, try safe mode, then the integrated GPU,"),
+		dimStyle.Render("then CPU only. CPU only never uses the GPU."))
+	return m.frame(lines, keyBar(m.width, "↑↓", "move", "enter", "choose", "esc", "cancel"))
 }

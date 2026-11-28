@@ -91,6 +91,8 @@ type model struct {
 	stats       *sysstat.Sample // latest reading, nil before the first
 	statsErr    string
 	power       sysstat.Power
+	modeMenu    bool // the GPU mode menu is open
+	modeCursor  int  // its selected row, an index into AllModes
 	showFails   bool // the failures view instead of the dashboard
 	failScroll  int  // lines scrolled down in the failures view
 }
@@ -264,6 +266,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Quit
 		}
+		if m.modeMenu {
+			return m.modeMenuKey(msg)
+		}
 		if m.screen == screenPicker {
 			return m.pickerKey(msg)
 		}
@@ -337,10 +342,7 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.buildItems("")
 		m.note = ""
 	case "s":
-		st := m.opt.Backend.Status()
-		next := st.ModeNext.Next(st.IGPU != "")
-		m.opt.Backend.SetMode(next)
-		m.note, m.noteErr = modeNote(next, "the next model you start"), false
+		return m.openModeMenu(), nil
 	case "esc":
 		if m.canBack {
 			m.screen = screenRun
@@ -522,17 +524,7 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
 	case "s":
-		st := m.opt.Backend.Status()
-		next := st.ModeNext.Next(st.IGPU != "")
-		m.opt.Backend.SetMode(next)
-		if m.status.Engine != "sd-server" || m.status.PID == 0 {
-			m.notice, m.noticeErr = modeNote(next, "the next sd-server model"), false
-			return m, nil
-		}
-		m.notice, m.noticeErr = modeNote(next, "now: restarting the model"), false
-		m.starting = true
-		backend := m.opt.Backend
-		return m, func() tea.Msg { return startedMsg{backend.Restart()} }
+		return m.openModeMenu(), nil
 	case "l":
 		m.logFull, m.showFails = !m.logFull, false
 	case "f":
@@ -598,4 +590,67 @@ func fmtTime(t time.Time) string {
 // modeNote explains what switching the GPU mode did.
 func modeNote(m GPUMode, when string) string {
 	return "GPU mode " + m.Label() + " for " + when + ": " + m.Explain() + "."
+}
+
+// openModeMenu opens the GPU mode menu on the mode for the next start.
+func (m model) openModeMenu() model {
+	m.modeMenu = true
+	next := m.opt.Backend.Status().ModeNext
+	m.modeCursor = 0
+	for i, mode := range AllModes {
+		if mode == next {
+			m.modeCursor = i
+		}
+	}
+	return m
+}
+
+// modeAvailable reports whether a mode can be chosen on this computer.
+func (m model) modeAvailable(mode GPUMode) bool {
+	return mode != ModeIGPU || m.opt.Backend.Status().IGPU != ""
+}
+
+func (m model) modeMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	move := func(step int) {
+		for i := 0; i < len(AllModes); i++ {
+			m.modeCursor = (m.modeCursor + step + len(AllModes)) % len(AllModes)
+			if m.modeAvailable(AllModes[m.modeCursor]) {
+				return
+			}
+		}
+	}
+	switch msg.String() {
+	case "up", "k":
+		move(-1)
+	case "down", "j", "tab":
+		move(1)
+	case "esc", "s", "q":
+		m.modeMenu = false
+	case "enter", "space":
+		mode := AllModes[m.modeCursor]
+		if !m.modeAvailable(mode) {
+			return m, nil
+		}
+		m.modeMenu = false
+		return m.chooseMode(mode)
+	}
+	return m, nil
+}
+
+// chooseMode applies a mode: for the next start from the picker, and by
+// restarting a running sd-server from the dashboard.
+func (m model) chooseMode(mode GPUMode) (tea.Model, tea.Cmd) {
+	m.opt.Backend.SetMode(mode)
+	if m.screen == screenPicker {
+		m.note, m.noteErr = modeNote(mode, "the next model you start"), false
+		return m, nil
+	}
+	if m.status.Engine != "sd-server" || m.status.PID == 0 {
+		m.notice, m.noticeErr = modeNote(mode, "the next sd-server model"), false
+		return m, nil
+	}
+	m.notice, m.noticeErr = modeNote(mode, "now: restarting the model"), false
+	m.starting = true
+	backend := m.opt.Backend
+	return m, func() tea.Msg { return startedMsg{backend.Restart()} }
 }

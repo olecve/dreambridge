@@ -591,48 +591,6 @@ func TestFailuresViewScrolls(t *testing.T) {
 	}
 }
 
-func TestGPUModeCycles(t *testing.T) {
-	// In the picker: s cycles normal → safe → CPU only → normal, for the next start.
-	b := &fakeBackend{}
-	m := send(newModel(testOptions(t, b)), size)
-	if !strings.Contains(screenText(m), "GPU mode: normal") {
-		t.Fatalf("picker:\n%s", screenText(m))
-	}
-	for _, want := range []GPUMode{ModeSafe, ModeCPU, ModeNormal} {
-		m = send(m, key("s"))
-		if b.mode != want || b.restarts != 0 {
-			t.Fatalf("after s: mode %q restarts %d, want %q", b.mode, b.restarts, want)
-		}
-		if want == ModeCPU && !strings.Contains(screenText(m), "GPU mode: CPU only") {
-			t.Fatalf("CPU only not shown:\n%s", screenText(m))
-		}
-	}
-
-	// On the dashboard with a running sd-server: s switches and restarts it.
-	b = &fakeBackend{pid: 4242}
-	opt := testOptions(t, b)
-	opt.Start = &Choice{ModelPath: "m.gguf"}
-	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
-	next, cmd := m.Update(key("s"))
-	m = run(t, next.(model), cmd)
-	if b.mode != ModeSafe || b.restarts != 1 || !strings.Contains(screenText(m), "safe mode") {
-		t.Fatalf("dashboard: mode %q restarts %d\n%s", b.mode, b.restarts, screenText(m))
-	}
-	m = send(m, tickMsg{})
-	if !strings.Contains(screenText(m), "s mode: CPU only") {
-		t.Fatalf("footer should offer CPU only next:\n%s", screenText(m))
-	}
-
-	// With the fake engine there is nothing to restart.
-	b = &fakeBackend{engine: "fake"}
-	opt = testOptions(t, b)
-	opt.Start = &Choice{Fake: true}
-	m = send(newModel(opt), size, startedMsg{}, tickMsg{})
-	if _, cmd := m.Update(key("s")); cmd != nil || b.restarts != 0 || b.mode != ModeSafe {
-		t.Fatalf("fake engine: restarts %d mode %q", b.restarts, b.mode)
-	}
-}
-
 func TestNoticeIsShown(t *testing.T) {
 	opt := testOptions(t, &fakeBackend{})
 	opt.Notice = "dreambridge did not shut down cleanly last time"
@@ -656,18 +614,52 @@ func TestBatteryWarning(t *testing.T) {
 	}
 }
 
-func TestIGPUModeOnlyWithAnIntegratedGPU(t *testing.T) {
+func TestGPUModeMenu(t *testing.T) {
+	// From the picker: s opens the menu, arrows move, enter picks the mode
+	// for the next start.
 	b := &fakeBackend{igpu: "AMD Radeon(TM) Graphics"}
-	m := send(newModel(testOptions(t, b)), size)
-	m = send(m, key("s"), key("s")) // normal → safe → integrated GPU
-	if b.mode != ModeIGPU || !strings.Contains(screenText(m), "GPU mode: integrated GPU (AMD Radeon(TM) Graphics)") {
-		t.Fatalf("mode %q\n%s", b.mode, screenText(m))
+	m := send(newModel(testOptions(t, b)), size, key("s"))
+	text := screenText(m)
+	for _, want := range []string{"Choose the GPU mode", "› normal", "safe mode", "integrated GPU AMD Radeon(TM) Graphics:", "CPU only", "✓ selected"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("menu missing %q:\n%s", want, text)
+		}
 	}
-	m = send(m, key("s"))
+	m = send(m, key("down"), key("down"), key("enter")) // normal → safe → integrated GPU
+	if m.modeMenu || b.mode != ModeIGPU || b.restarts != 0 || !strings.Contains(screenText(m), "GPU mode: integrated GPU (AMD Radeon(TM) Graphics)") {
+		t.Fatalf("mode %q restarts %d\n%s", b.mode, b.restarts, screenText(m))
+	}
+
+	// Esc closes the menu without changing anything.
+	m = send(m, key("s"), key("down"), key("esc"))
+	if m.modeMenu || b.mode != ModeIGPU {
+		t.Fatalf("esc changed the mode to %q", b.mode)
+	}
+
+	// From the dashboard with a running sd-server: choosing restarts it.
+	b = &fakeBackend{pid: 4242}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{ModelPath: "m.gguf"}
+	m = send(newModel(opt), size, startedMsg{}, tickMsg{}, key("s"))
+	if !strings.Contains(screenText(m), "the running model restarts with it") {
+		t.Fatalf("dashboard menu:\n%s", screenText(m))
+	}
+	m = send(m, key("down"))
+	next, cmd := m.Update(key("enter"))
+	m = run(t, next.(model), cmd)
+	if b.mode != ModeSafe || b.restarts != 1 || !strings.Contains(screenText(m), "safe mode") {
+		t.Fatalf("dashboard: mode %q restarts %d\n%s", b.mode, b.restarts, screenText(m))
+	}
+}
+
+func TestGPUModeMenuSkipsUnavailableIGPU(t *testing.T) {
+	b := &fakeBackend{} // no integrated GPU
+	m := send(newModel(testOptions(t, b)), size, key("s"))
+	if !strings.Contains(screenText(m), "not available on this computer") {
+		t.Fatalf("menu:\n%s", screenText(m))
+	}
+	m = send(m, key("down"), key("down"), key("enter")) // normal → safe → (skip integrated) → CPU only
 	if b.mode != ModeCPU {
-		t.Fatalf("after the integrated GPU: %q, want CPU only", b.mode)
-	}
-	if ModeSafe.Next(false) != ModeCPU {
-		t.Fatal("without an integrated GPU, safe must go straight to CPU only")
+		t.Fatalf("mode %q, want CPU only: the integrated GPU must be skipped", b.mode)
 	}
 }

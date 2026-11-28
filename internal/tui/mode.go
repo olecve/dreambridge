@@ -17,7 +17,10 @@ const (
 	ModeCPU GPUMode = "cpu"
 )
 
-// Next is the mode the s key switches to, in order of GPU load. Without an
+// AllModes lists the modes in order of GPU load, as the mode menu shows them.
+var AllModes = []GPUMode{ModeNormal, ModeSafe, ModeIGPU, ModeCPU}
+
+// Next is the following mode in order of GPU load. Without an
 // integrated GPU (hasIGPU false) that step is skipped.
 func (m GPUMode) Next(hasIGPU bool) GPUMode {
 	switch m {
