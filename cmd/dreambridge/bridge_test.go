@@ -262,10 +262,15 @@ func TestSwitchToAMissingModelIsRecorded(t *testing.T) {
 	b := testBridge(t)
 	b.base.sdServerBin = "/bin/true"
 	b.dirs = func() []string { return []string{t.TempDir()} }
+	b.tail.Write([]byte("ggml: out of memory\n")) // another model's output
 	if err := b.switchTo("gone"); err == nil {
 		t.Fatal("switching to a missing model should fail")
 	}
-	if f := b.Failures(); len(f) != 1 || f[0].Kind != diag.KindStart || f[0].Model != "gone" {
+	f := b.Failures()
+	if len(f) != 1 || f[0].Kind != diag.KindStart || f[0].Model != "gone" {
 		t.Fatalf("failures %+v", f)
+	}
+	if len(f[0].Output) != 0 || strings.Contains(f[0].Hint, "memory") {
+		t.Fatalf("the failure borrowed another model's output: %+v", f[0])
 	}
 }

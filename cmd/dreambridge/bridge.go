@@ -276,12 +276,19 @@ func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
 // latest output; others (downloads) do not, so they cannot borrow a hint
 // from unrelated sd-server lines.
 func (r *bridge) record(kind diag.Kind, err error, model string) diag.Failure {
-	f := diag.Failure{Kind: kind, Error: err.Error()}
+	var output []string
+	if kind == diag.KindStart || kind == diag.KindCrash || kind == diag.KindGenerate {
+		output = r.tail.Lines()
+	}
+	return r.recordWith(kind, err, model, output)
+}
+
+// recordWith adds a failure with the given sd-server output, which may be
+// nil for a failure sd-server had no part in.
+func (r *bridge) recordWith(kind diag.Kind, err error, model string, output []string) diag.Failure {
+	f := diag.Failure{Kind: kind, Error: err.Error(), Output: output}
 	if model != "" {
 		f.Model = filepath.Base(model)
-	}
-	if kind == diag.KindStart || kind == diag.KindCrash || kind == diag.KindGenerate {
-		f.Output = r.tail.Lines()
 	}
 	f = r.failures.Add(f)
 	r.log.Error("failure", "kind", kind, "err", err, "hint", f.Hint)
@@ -728,7 +735,9 @@ func (r *bridge) switchTo(id string) error {
 	c, ok := r.switchable()[id]
 	if !ok {
 		err := fmt.Errorf("model %q is no longer in the models folder", id)
-		r.record(diag.KindStart, err, id)
+		// No sd-server output: it belongs to another model, and could
+		// borrow a misleading hint such as running out of memory.
+		r.recordWith(diag.KindStart, err, id, nil)
 		return err
 	}
 	r.log.Info("a client switched models", "model", c.model)
