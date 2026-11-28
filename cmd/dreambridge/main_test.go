@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/olecve/dreambridge/internal/tui"
 )
@@ -182,5 +183,26 @@ func TestModeFlagsTakeNoValue(t *testing.T) {
 		if len(tc.args) == 3 && *model != "m.gguf" {
 			t.Errorf("%v: model %q", tc.args, *model)
 		}
+	}
+}
+
+func TestOpenLogFileSameSecond(t *testing.T) {
+	testLogDir = t.TempDir()
+	defer func() { testLogDir = "" }()
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.Local)
+	var paths []string
+	for i := 0; i < 3; i++ {
+		f, path, err := openLogFile(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		paths = append(paths, filepath.Base(path))
+	}
+	if strings.Join(paths, " ") != "dreambridge-20261128-150000.log dreambridge-20261128-150000-2.log dreambridge-20261128-150000-3.log" {
+		t.Fatalf("paths %v", paths)
+	}
+	if prev := previousLog(filepath.Join(testLogDir, "dreambridge-20261128-150000-3.log")); filepath.Base(prev) != "dreambridge-20261128-150000-2.log" {
+		t.Fatalf("previous %q", prev)
 	}
 }

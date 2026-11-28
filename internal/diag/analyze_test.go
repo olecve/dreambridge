@@ -181,3 +181,22 @@ func TestGPUPatternNeedsModelRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLogsOrder(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"dreambridge-20261128-150000-2.log", "dreambridge-20261128-150000.log",
+		"dreambridge-20261128-150000-10.log", "dreambridge-20261128-140000.log", "dreambridge-20261128-150001.log"} {
+		writeLog(t, dir, n)
+	}
+	var got []string
+	for _, f := range RunLogs(dir) {
+		got = append(got, filepath.Base(f))
+	}
+	want := "dreambridge-20261128-140000.log dreambridge-20261128-150000.log dreambridge-20261128-150000-2.log dreambridge-20261128-150000-10.log dreambridge-20261128-150001.log"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("order %v", got)
+	}
+	if r := AnalyzeLogs(dir, "").Runs[1]; filepath.Base(r.Path) != "dreambridge-20261128-150000-10.log" || r.Started.Format("15:04:05") != "15:00:00" {
+		t.Fatalf("newest of the same second: %+v", r)
+	}
+}

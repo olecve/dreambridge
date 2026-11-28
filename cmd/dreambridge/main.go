@@ -21,12 +21,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -296,8 +296,7 @@ func runSelfTest(ctx context.Context, rt *bridge, log *slog.Logger) int {
 // dreambridge itself does not start: the system, sd-server, and the log of
 // the last run.
 func writeOfflineReport() int {
-	logs, _ := filepath.Glob(filepath.Join(logDir(), "dreambridge-*.log"))
-	sort.Strings(logs)
+	logs := diag.RunLogs(logDir())
 	last := ""
 	if len(logs) > 0 {
 		last = logs[len(logs)-1]
@@ -498,10 +497,23 @@ func openLogFile(now time.Time) (*os.File, string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, "", err
 	}
-	path := filepath.Join(dir, "dreambridge-"+now.Format("20060102-150405")+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return nil, "", err
+	// A new file for each run, even for two starts in the same second.
+	name := "dreambridge-" + now.Format("20060102-150405")
+	var f *os.File
+	var path string
+	for n := 1; ; n++ {
+		path = filepath.Join(dir, name+".log")
+		if n > 1 {
+			path = filepath.Join(dir, fmt.Sprintf("%s-%d.log", name, n))
+		}
+		var err error
+		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) || n >= 100 {
+			return nil, "", err
+		}
 	}
 	pruneLogs(dir, keepLogs)
 	return f, path, nil
@@ -509,8 +521,7 @@ func openLogFile(now time.Time) (*os.File, string, error) {
 
 // previousLog returns the newest run log other than current, or "".
 func previousLog(current string) string {
-	logs, _ := filepath.Glob(filepath.Join(logDir(), "dreambridge-*.log"))
-	sort.Strings(logs)
+	logs := diag.RunLogs(logDir())
 	for i := len(logs) - 1; i >= 0; i-- {
 		if logs[i] != current {
 			return logs[i]
@@ -522,8 +533,7 @@ func previousLog(current string) string {
 // pruneLogs deletes all but the newest keep run logs in dir. The names sort
 // by time, so the oldest come first.
 func pruneLogs(dir string, keep int) {
-	matches, _ := filepath.Glob(filepath.Join(dir, "dreambridge-*.log"))
-	sort.Strings(matches)
+	matches := diag.RunLogs(dir)
 	for i := 0; i < len(matches)-keep; i++ {
 		_ = os.Remove(matches[i])
 	}

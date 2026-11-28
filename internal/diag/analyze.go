@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,8 +60,8 @@ type Analysis struct {
 // AnalyzeLogs reads the newest run logs in dir (up to 10). current is this
 // run's log file, which is still being written.
 func AnalyzeLogs(dir, current string) Analysis {
-	files, _ := filepath.Glob(filepath.Join(dir, "dreambridge-*.log"))
-	sort.Sort(sort.Reverse(sort.StringSlice(files)))
+	files := RunLogs(dir)
+	slices.Reverse(files)
 	if len(files) > 10 {
 		files = files[:10]
 	}
@@ -74,10 +75,33 @@ func AnalyzeLogs(dir, current string) Analysis {
 
 var (
 	kvRe       = regexp.MustCompile(`(\w+)=("(?:[^"\\]|\\.)*"|\S+)`)
-	logNameRe  = regexp.MustCompile(`dreambridge-(\d{8}-\d{6})\.log$`)
+	logNameRe  = regexp.MustCompile(`dreambridge-(\d{8}-\d{6})(?:-(\d+))?\.log$`)
 	gpuTempRe  = regexp.MustCompile(`(\d+)C\b`)
 	fractionRe = regexp.MustCompile(`([\d.]+)/([\d.]+)GB`)
 )
+
+// RunLogs returns the run logs in dir, oldest first. Names hold the start
+// time to the second; a second run in the same second adds "-2", "-3", ...
+func RunLogs(dir string) []string {
+	files, _ := filepath.Glob(filepath.Join(dir, "dreambridge-*.log"))
+	key := func(f string) (string, int) {
+		m := logNameRe.FindStringSubmatch(f)
+		if m == nil {
+			return f, 0
+		}
+		n, _ := strconv.Atoi(m[2])
+		return m[1], n
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		ti, ni := key(files[i])
+		tj, nj := key(files[j])
+		if ti != tj {
+			return ti < tj
+		}
+		return ni < nj
+	})
+	return files
+}
 
 // fields parses a slog text line into key → value (quotes removed).
 func fields(line string) map[string]string {
