@@ -97,7 +97,11 @@ func (r *bridge) Listen() error {
 		}()
 	}
 	for _, a := range r.hosts() {
-		r.log.Info("connect to", "control", fmt.Sprintf("http://%s:%d", a, r.base.controlPort), "generation", fmt.Sprintf("http://%s:%d", a, r.base.port))
+		attrs := []any{"generation", fmt.Sprintf("http://%s:%d", a, r.base.port)}
+		if r.base.controlPort != 0 {
+			attrs = append([]any{"control", fmt.Sprintf("http://%s:%d", a, r.base.controlPort)}, attrs...)
+		}
+		r.log.Info("connect to", attrs...)
 	}
 	return nil
 }
