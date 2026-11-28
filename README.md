@@ -121,7 +121,7 @@ curl -N -X POST localhost:8081/generate -d '{"prompt":"a red fox in snow","steps
 
 ## Windows setup
 
-For a Windows PC with an AMD, Intel or NVIDIA GPU, for example an ASUS Zephyrus G14 with a Radeon RX 6800S.
+For a Windows PC with an AMD, Intel or NVIDIA GPU.
 To build from source with Scoop, see [docs/build-windows.md](docs/build-windows.md).
 `sd-server` uses Vulkan, which works on all three GPU brands with a normal driver.
 

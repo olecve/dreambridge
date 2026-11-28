@@ -41,7 +41,7 @@ body:
     attributes:
       label: Computer
       description: OS, CPU and GPU, and which package you use.
-      placeholder: Windows 11, Ryzen 7 6800HS, Radeon RX 6800S, dreambridge-v0.0.3-windows-x64-vulkan
+      placeholder: Windows 11, 8-core CPU, 8 GB GPU, dreambridge-<version>-windows-x64-vulkan
     validations:
       required: true
 
