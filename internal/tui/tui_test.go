@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -182,7 +183,7 @@ func TestSetupChoices(t *testing.T) {
 	}
 	for _, c := range cases {
 		var out strings.Builder
-		got, err := RunSetup(strings.NewReader(c.input), &out, c.sdServer, models, []string{dir})
+		got, err := RunSetup(strings.NewReader(c.input), &out, SetupOptions{SDServer: c.sdServer, ModelDirs: []string{dir}})
 		if !errors.Is(err, c.wantErr) || got != c.want {
 			t.Errorf("%s: got %+v, %v; want %+v, %v\n%s", c.name, got, err, c.want, c.wantErr, visible(out.String()))
 		}
@@ -196,5 +197,85 @@ func TestFindFile(t *testing.T) {
 	}
 	if got := FindFile([]string{filepath.Join(dir, "nope")}); got != "" {
 		t.Fatalf("FindFile = %q, want empty", got)
+	}
+}
+
+// fakeDownload saves a small file into dir and records what it was asked for.
+type fakeDownload struct {
+	dir       string
+	urls      []string
+	fileNames []string
+	err       error
+}
+
+func (f *fakeDownload) fn(_ context.Context, rawURL, fileName string, progress func(done, total int64)) (string, error) {
+	f.urls, f.fileNames = append(f.urls, rawURL), append(f.fileNames, fileName)
+	if f.err != nil {
+		return "", f.err
+	}
+	progress(5, 10)
+	progress(10, 10)
+	name := fileName
+	if name == "" {
+		name = filepath.Base(rawURL)
+	}
+	path := filepath.Join(f.dir, name)
+	return path, os.WriteFile(path, []byte("model"), 0o644)
+}
+
+func TestSetupDownloadFromCatalogThenSelect(t *testing.T) {
+	models, downloads := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(models, "a-existing.gguf"), []byte("x"), 0o644)
+	dl := &fakeDownload{dir: downloads}
+	var out strings.Builder
+	// d → catalog entry 1 → back in the main menu, Enter picks the new file.
+	got, err := RunSetup(strings.NewReader("d\n1\n\n"), &out, SetupOptions{
+		SDServer: "sd-server", ModelDirs: []string{models}, DownloadDir: downloads, Download: dl.fn,
+	})
+	want := filepath.Join(downloads, Catalog[0].File)
+	if err != nil || got.ModelPath != want {
+		t.Fatalf("got %+v, %v; want %s\n%s", got, err, want, visible(out.String()))
+	}
+	if dl.urls[0] != Catalog[0].URL || dl.fileNames[0] != Catalog[0].File {
+		t.Fatalf("downloaded %v %v", dl.urls, dl.fileNames)
+	}
+	if text := visible(out.String()); !strings.Contains(text, "100%") || !strings.Contains(text, "Saved ") {
+		t.Fatalf("no progress or saved message:\n%s", text)
+	}
+}
+
+func TestSetupDownloadPastedLink(t *testing.T) {
+	downloads := t.TempDir()
+	dl := &fakeDownload{dir: downloads}
+	var out strings.Builder
+	got, err := RunSetup(strings.NewReader("d\nu\nhttps://example.com/m/cyber.safetensors\n\n"), &out, SetupOptions{
+		SDServer: "sd-server", DownloadDir: downloads, Download: dl.fn,
+	})
+	if err != nil || filepath.Base(got.ModelPath) != "cyber.safetensors" || dl.fileNames[0] != "" {
+		t.Fatalf("got %+v, %v, names %v\n%s", got, err, dl.fileNames, visible(out.String()))
+	}
+}
+
+func TestSetupDownloadErrorReturnsToMenu(t *testing.T) {
+	dl := &fakeDownload{dir: t.TempDir(), err: errors.New("HTTP 404")}
+	var out strings.Builder
+	got, err := RunSetup(strings.NewReader("d\n2\nf\n"), &out, SetupOptions{
+		SDServer: "sd-server", DownloadDir: dl.dir, Download: dl.fn,
+	})
+	if err != nil || !got.Fake || !strings.Contains(visible(out.String()), "download failed: HTTP 404") {
+		t.Fatalf("got %+v, %v\n%s", got, err, visible(out.String()))
+	}
+}
+
+func TestSetupDefaultsToDownloadWhenNoModels(t *testing.T) {
+	dl := &fakeDownload{dir: t.TempDir()}
+	var out strings.Builder
+	// Enter → "d" (the default with no models), then "b" back, then quit.
+	_, err := RunSetup(strings.NewReader("\nb\nq\n"), &out, SetupOptions{
+		SDServer: "sd-server", DownloadDir: dl.dir, Download: dl.fn,
+	})
+	text := visible(out.String())
+	if !errors.Is(err, ErrQuit) || !strings.Contains(text, "Choose [d]") || !strings.Contains(text, "Download a model") {
+		t.Fatalf("err %v\n%s", err, text)
 	}
 }
