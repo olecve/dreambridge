@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,34 @@ type Generation struct {
 
 	// mu serializes engine work, like g_generation_mutex in Local Dream.
 	mu sync.Mutex
+
+	// The running generation's cancel function, and whether Pause stopped it.
+	curMu     sync.Mutex
+	cancelCur context.CancelFunc
+	paused    bool
+}
+
+// errModelChanged ends requests that were queued or running when the model
+// was switched.
+var errModelChanged = errors.New("the model was changed while this request waited or ran; send it again")
+
+// Pause stops the running generation and blocks new ones until the returned
+// function is called. Model switching uses it, so no request runs on the old
+// model while it is replaced, and none leaks onto the new one.
+func (g *Generation) Pause() (resume func()) {
+	g.curMu.Lock()
+	g.paused = true
+	if g.cancelCur != nil {
+		g.cancelCur()
+	}
+	g.curMu.Unlock()
+	g.mu.Lock()
+	return func() {
+		g.curMu.Lock()
+		g.paused = false
+		g.curMu.Unlock()
+		g.mu.Unlock()
+	}
 }
 
 // Handler returns the routes with Local Dream's CORS headers.
@@ -83,13 +112,33 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	sse := &sseWriter{w: w, rc: http.NewResponseController(w)}
 
+	rev := engine.RevisionOf(g.Engine)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	g.curMu.Lock()
+	paused := g.paused
+	if !paused {
+		g.cancelCur = cancel
+	}
+	g.curMu.Unlock()
+	// Reject requests that got the lock while a switch is pending, or after
+	// one: they were sent for the old model.
+	if paused || engine.RevisionOf(g.Engine) != rev {
+		_ = sse.send("error", map[string]any{"type": "error", "message": errModelChanged.Error()})
+		return
+	}
+	defer func() {
+		g.curMu.Lock()
+		g.cancelCur = nil
+		g.curMu.Unlock()
+	}()
 
 	ev := eventsOrNoop(g.Events)
 	ev.GenerateStart(req.Prompt, req.Width, req.Height, req.Steps)
 	start := time.Now()
-	res, err := g.Engine.Generate(r.Context(), req.Request, func(step, total int, preview image.Image) error {
+	res, err := g.Engine.Generate(ctx, req.Request, func(step, total int, preview image.Image) error {
 		ev.GenerateProgress(step, total)
 		ev := map[string]any{"type": "progress", "step": step, "total_steps": total}
 		if preview != nil {
@@ -107,6 +156,11 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
+		g.curMu.Lock()
+		if g.paused && r.Context().Err() == nil {
+			err = errModelChanged
+		}
+		g.curMu.Unlock()
 		ev.GenerateDone(time.Since(start), 0, err)
 		g.Log.Warn("generation failed", "err", err)
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})

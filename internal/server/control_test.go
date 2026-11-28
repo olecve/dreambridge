@@ -98,7 +98,7 @@ func TestControlSetModelResetsStatus(t *testing.T) {
 	c := &Control{Engine: &engine.Fake{}, Model: Model{ID: "old"}, Log: quiet}
 	srv := newServer(t, c.Handler())
 	post(t, srv.URL+"/select", `{"model_id":"old"}`)
-	c.SetModel(Model{ID: "new", Name: "New"})
+	c.SetModel(Model{ID: "new", Name: "New"}, nil)
 	if st := getJSON(t, srv.URL+"/status"); st["state"] != "idle" {
 		t.Fatalf("status after SetModel = %+v", st)
 	}

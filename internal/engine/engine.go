@@ -70,6 +70,20 @@ type notReady struct{ msg string }
 func (e *notReady) Error() string        { return e.msg }
 func (e *notReady) Is(target error) bool { return target == ErrNotReady }
 
+// Revisioned is implemented by engines that can be replaced while serving
+// (Switch). The revision changes with every replacement.
+type Revisioned interface {
+	Revision() uint64
+}
+
+// RevisionOf returns e's revision, or 0 for engines that never change.
+func RevisionOf(e Engine) uint64 {
+	if r, ok := e.(Revisioned); ok {
+		return r.Revision()
+	}
+	return 0
+}
+
 // Upscaler is implemented by engines that can say whether Upscale works.
 type Upscaler interface {
 	CanUpscale() bool

@@ -265,3 +265,49 @@ func TestUpscaleNotSupported(t *testing.T) {
 		t.Fatalf("status = %d, want 501", resp.StatusCode)
 	}
 }
+
+func TestPauseStopsRunningGenerationAndRejectsQueued(t *testing.T) {
+	sw := &engine.Switch{}
+	sw.Set(&engine.Fake{StepDelay: 20 * time.Millisecond}, nil)
+	g := &Generation{Engine: sw, Log: quiet}
+	srv := newGenWith(t, g)
+
+	// A long generation that is running, and a second one queued behind it.
+	running := make(chan []event, 1)
+	go func() {
+		running <- readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"a","steps":150}`).Body)
+	}()
+	time.Sleep(150 * time.Millisecond)
+	queued := make(chan []event, 1)
+	go func() {
+		queued <- readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"b","steps":1}`).Body)
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	// Switch models the way the bridge does.
+	resume := g.Pause()
+	sw.Set(&engine.Fake{}, nil)
+	resume()
+
+	for name, ch := range map[string]chan []event{"running": running, "queued": queued} {
+		select {
+		case evs := <-ch:
+			if len(evs) == 0 {
+				t.Errorf("%s request got no events", name)
+				continue
+			}
+			last := evs[len(evs)-1]
+			if last.name != "error" || !strings.Contains(last.data["message"].(string), "model was changed") {
+				t.Errorf("%s request ended with %+v", name, last)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s request did not end", name)
+		}
+	}
+
+	// New requests run on the new model.
+	evs := readEvents(t, post(t, srv.URL+"/generate", `{"prompt":"c","steps":1}`).Body)
+	if evs[len(evs)-1].name != "complete" {
+		t.Fatalf("request after the switch: %+v", evs[len(evs)-1])
+	}
+}

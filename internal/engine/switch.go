@@ -17,6 +17,15 @@ type Switch struct {
 	mu     sync.RWMutex
 	cur    Engine
 	reason error // returned by Health and Generate while cur is nil
+	rev    uint64
+}
+
+// Revision changes every time Set is called. A request that saw one
+// revision must not run on another, because that is a different model.
+func (s *Switch) Revision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.rev
 }
 
 // Set replaces the engine. A nil engine makes calls fail with reason, or
@@ -25,6 +34,7 @@ func (s *Switch) Set(e Engine, reason error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cur, s.reason = e, reason
+	s.rev++
 }
 
 // Current returns the engine in use, or nil.

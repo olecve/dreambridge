@@ -82,22 +82,26 @@ func (c *Control) info(w http.ResponseWriter, _ *http.Request) {
 
 // SetModel replaces the catalog's model, for example after the user picks
 // another one. Clients must select it again, so the status goes back to idle.
-func (c *Control) SetModel(m Model) {
+func (c *Control) SetModel(m Model, upscalers []Upscaler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Model = m
+	c.Model, c.Upscalers = m, upscalers
 	c.serving, c.width, c.height = "", 0, 0
 }
 
 func (c *Control) model() Model {
+	m, _ := c.catalog()
+	return m
+}
+
+func (c *Control) catalog() (Model, []Upscaler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.Model
+	return c.Model, c.Upscalers
 }
 
 func (c *Control) models(w http.ResponseWriter, _ *http.Request) {
-	m := c.model()
-	upscalers := c.Upscalers
+	m, upscalers := c.catalog()
 	if upscalers == nil {
 		upscalers = []Upscaler{}
 	}

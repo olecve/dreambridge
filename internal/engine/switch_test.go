@@ -34,3 +34,14 @@ func TestSwitch(t *testing.T) {
 		t.Fatalf("upscale: %v", err)
 	}
 }
+
+func TestSwitchRevisionChangesOnSet(t *testing.T) {
+	var s Switch
+	r0 := s.Revision()
+	s.Set(&Fake{}, nil)
+	r1 := s.Revision()
+	s.Set(&Fake{}, nil)
+	if r1 == r0 || s.Revision() == r1 || RevisionOf(&s) != s.Revision() || RevisionOf(&Fake{}) != 0 {
+		t.Fatalf("revisions %d %d %d", r0, r1, s.Revision())
+	}
+}

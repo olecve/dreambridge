@@ -32,6 +32,7 @@ type bridge struct {
 	outputsDir string
 
 	sw      *engine.Switch
+	gen     *server.Generation
 	ctl     *server.Control
 	servers []*http.Server
 	// serveErr gets the first error of an HTTP server.
@@ -52,8 +53,8 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		serveErr:   make(chan error, 2),
 		childErr:   make(chan error, 1),
 	}
-	gen := &server.Generation{Engine: r.sw, Log: log, Events: events}
-	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: gen.Handler()}}
+	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events}
+	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
 		device, _ := os.Hostname()
 		r.ctl = &server.Control{
@@ -93,6 +94,10 @@ func (r *bridge) Use(choice tui.Choice) error {
 			return errSDServerNotFound
 		}
 	}
+
+	// Stop the running generation and hold new ones while the model changes.
+	resume := r.gen.Pause()
+	defer resume()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -135,11 +140,10 @@ func (r *bridge) Use(choice tui.Choice) error {
 		r.sw.Set(sd, nil)
 	}
 	if r.ctl != nil {
-		r.ctl.Upscalers = upscalers
 		r.ctl.SetModel(server.Model{
 			ID: c.modelID, Name: c.modelName, Description: "served by dreambridge (" + c.engine + ")",
 			IsSDXL: c.isSDXL, GenerationSize: c.modelSize, Steps: c.steps, CFG: c.cfg, Scheduler: c.scheduler,
-		})
+		}, upscalers)
 	}
 	r.cur = c
 	r.log.Info("model in use", "engine", c.engine, "model", c.model)
