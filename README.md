@@ -220,7 +220,8 @@ Ctrl+C to quit   full log: ~/Library/Caches/dreambridge/dreambridge.log
   `%LocalAppData%\dreambridge\` on Windows, `~/.cache/dreambridge/` on Linux.
 - **The setup menu** appears when you start `dreambridge` with no flags. It looks for `sd-server` in a `sdcpp` folder
   next to `dreambridge` (or in `third_party/` of a source checkout), and for models in `models` folders next to
-  `dreambridge`, in the current folder and in your home folder. `f` picks the fake engine, `p` takes any model path.
+  `dreambridge`, in the current folder and in your home folder. `f` picks the fake engine, `p` takes any model path,
+  `d` [downloads a model](#download-models-from-the-menu).
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
 
@@ -262,7 +263,34 @@ To check from the other device, open `http://<computer IP>:8808/info` in its bro
 
 ## Models
 
-`sd-server` loads standard model files: `.safetensors`, `.ckpt` and `.gguf`. Some good starting points:
+`sd-server` loads standard model files: `.safetensors`, `.ckpt` and `.gguf`.
+
+### Download models from the menu
+
+In the setup menu, choose `d`:
+
+```
+Download a model into C:\dreambridge\models
+
+   1) SDXS-512 (test model)              651 MB  tiny and fast, low quality; use 1 step, CFG 1
+   2) Stable Diffusion 1.5               2.0 GB  the classic base model; 512x512, 20 steps, CFG 7
+   3) CyberRealistic (SD 1.5, final)     2.0 GB  photorealistic; 512x768, 25-30 steps, CFG 5
+   4) SDXL base 1.0                      6.5 GB  better quality, needs ~8 GB of GPU memory; 1024x1024, 25 steps, CFG 6
+   u) paste a link (Hugging Face, Civitai, or any direct link to a model file)
+   b) back
+```
+
+- Pick a number for one of the predefined models, or `u` and paste a link (Ctrl+V, or right-click in the
+  Windows console).
+- **Links that work:** a direct file link; a Hugging Face file page (`.../blob/main/file.safetensors` is turned into
+  the download link); a Civitai download link, or a Civitai page link that names a version (`?modelVersionId=...`).
+- **Logins:** some files need an account. Set `HF_TOKEN` (Hugging Face) or `CIVITAI_TOKEN` (Civitai) before starting
+  `dreambridge`, for example `set CIVITAI_TOKEN=...` in the Windows console or `export CIVITAI_TOKEN=...` on macOS.
+- Files go to the first `models` folder found, or a new `models` folder next to `dreambridge`.
+- The download shows a progress bar. `Ctrl+C` stops it; choosing the same download again resumes it from where it stopped.
+- When it finishes, the menu lists the new model and selects it.
+
+### Good starting points
 
 | Model | Size | Settings | Notes |
 |---|---|---|---|
@@ -386,7 +414,8 @@ The code uses only the Go standard library.
 |---|---|
 | `cmd/dreambridge` | Flags, finding and starting `sd-server`, running both ports |
 | `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
-| `internal/tui` | Setup menu and dashboard, drawn with ANSI escape codes (no terminal library) |
+| `internal/tui` | Setup menu (including the download catalog) and dashboard, drawn with ANSI escape codes (no terminal library) |
+| `internal/download` | Model downloads: link normalizing (Hugging Face, Civitai), resume, progress |
 | `internal/engine` | The `Engine` interface, the `fake` engine and the `sdserver` engine |
 | `internal/imageutil` | Raw RGB, PNG and JPEG encoding, resizing |
 | `scripts/build-sdcpp-macos.sh` | Builds stable-diffusion.cpp with Metal |
@@ -425,6 +454,8 @@ that tag and the Windows build is downloaded from it, so all packages use the sa
 | Garbage image with SDXS | Use 1 step and CFG 1 |
 | Web UI or phone on another device cannot connect | Use the IP the dashboard shows, not `localhost`. Allow `dreambridge` in the [firewall](#firewall). Check that `-local-only` is not set. Both devices must be on the same network |
 | "address already in use" at start | Another `dreambridge`, or another program, uses port 8081 or 8808. Close it, or use `-port` / `-control-port` |
+| Download fails with "needs a login" | Set `HF_TOKEN` or `CIVITAI_TOKEN` (see [Download models from the menu](#download-models-from-the-menu)) |
+| Download fails with "returned a web page" | The link is a page, not a file. Copy the file's download link instead |
 | Setup menu says "sd-server: not found" | Put the stable-diffusion.cpp files in a `sdcpp` folder next to `dreambridge`, or pass `-sd-server-bin` |
 | Out of memory with SDXL | Use a quantized `.gguf` model, or add `sd-server` options from its docs (for example `--vae-tiling`) after `--` |
 | macOS: "cannot be opened because the developer cannot be verified" | Only for downloaded builds. Run `xattr -d com.apple.quarantine <file>` |

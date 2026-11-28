@@ -22,7 +22,8 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 |---|---|
 | `cmd/dreambridge` | Flags, finding/starting/stopping the `sd-server` child process, setup menu and dashboard wiring, running both ports |
 | `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
-| `internal/tui` | Setup menu and live dashboard, ANSI escape codes only; `render` is a pure function and is unit-tested |
+| `internal/tui` | Setup menu (with the download catalog in `catalog.go`) and live dashboard, ANSI escape codes only; `render` is a pure function and is unit-tested |
+| `internal/download` | Model downloads: Hugging Face / Civitai link normalizing, resume via `.part` files, progress, `HF_TOKEN` / `CIVITAI_TOKEN` |
 | `internal/engine` | `Engine` interface, `Fake`, `SDServer` |
 | `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
 | `scripts/` | `build-sdcpp-macos.sh` (arm64, or x86_64 with `SDCPP_ARCH`), `package.sh` (release zips) |
@@ -48,6 +49,8 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
   A new engine implements `engine.Engine` and is added to the `-engine` switch in `cmd/dreambridge/main.go`.
 - **Tests:** every package has tests. HTTP behavior is tested through `httptest` with real requests.
   The `sdserver` engine is tested against a mock A1111 server, so no model is needed. Keep tests model-free.
+- **Catalog entries** in `internal/tui/catalog.go` must be public, ungated files that `sd-server` loads. Check the URL
+  and exact size with `curl -sIL` before adding one.
 - **No model files in the repo.** `third_party/`, `dist/`, `models/`, `*.gguf`, `*.safetensors` are ignored.
 
 ## Commits

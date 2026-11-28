@@ -152,13 +152,13 @@ Serves the Local Dream HTTP API on this computer.
 Engine: stable-diffusion.cpp sd-server, release @SDCPP@ (in the sdcpp folder).
 
 QUICK START
-  1. Put model files (.gguf, .safetensors) in the "models" folder.
-     Small test model (683 MB, set steps 1 and CFG 1 in your UI):
-       https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
-  2. Start dreambridge:
+  1. Start dreambridge:
        Windows: double-click dreambridge.exe
        macOS:   run ./dreambridge in Terminal
-     A menu lists the models. Type a number and press Enter ("f" = test images, no model).
+  2. A menu lists the models in the "models" folder. Type a number and press Enter.
+     No models yet? Choose "d" to download one (the small test model needs steps 1
+     and CFG 1 in your UI), or paste a Hugging Face or Civitai link there.
+     "f" = test images, no model needed.
   3. The dashboard shows the addresses to use, for example:
        192.168.1.20   control :8808   generation :8081
      Point your web UI there, or enter the IP in the Local Dream app.
