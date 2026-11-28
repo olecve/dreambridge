@@ -25,12 +25,17 @@ import (
 // ModelExts are the file types sd-server loads.
 var ModelExts = map[string]bool{".gguf": true, ".safetensors": true, ".ckpt": true}
 
+// UpscalerExts are the upscaler (ESRGAN) file types sd-server loads.
+var UpscalerExts = map[string]bool{".pth": true, ".safetensors": true, ".gguf": true}
+
 var (
 	// ErrWebPage means the link returned a web page, for example a login page,
 	// instead of a file.
 	ErrWebPage = errors.New("the link returned a web page, not a file: copy the direct download link")
 	// ErrNotModel means the file is not a model type sd-server loads.
 	ErrNotModel = errors.New("not a model file (.gguf, .safetensors or .ckpt)")
+	// ErrNotUpscaler means the file is not an upscaler type sd-server loads.
+	ErrNotUpscaler = errors.New("not an upscaler file (.pth, .safetensors or .gguf)")
 	// ErrCivitaiVersion means a Civitai model page link has no version.
 	ErrCivitaiVersion = errors.New("this Civitai link has no version: open the version you want and copy its download link, or a link with ?modelVersionId=")
 )
@@ -79,6 +84,8 @@ type Request struct {
 	Dir string
 	// FileName overrides the name from the server or the link.
 	FileName string
+	// Upscaler accepts upscaler files (UpscalerExts) instead of models.
+	Upscaler bool
 }
 
 // Progress reports downloaded and total bytes. total is -1 when unknown.
@@ -127,7 +134,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	var have int64
 	var meta partMeta
 	if name != "" {
-		if err := checkName(name); err != nil {
+		if err := checkName(name, req.Upscaler); err != nil {
 			return "", err
 		}
 		dest = filepath.Join(req.Dir, name)
@@ -172,7 +179,7 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 
 	if name == "" {
 		name = nameFromResponse(resp)
-		if err := checkName(name); err != nil {
+		if err := checkName(name, req.Upscaler); err != nil {
 			return "", err
 		}
 		dest = filepath.Join(req.Dir, name)
@@ -384,11 +391,18 @@ func nameFromResponse(resp *http.Response) string {
 }
 
 // checkName rejects names that are not plain model file names.
-func checkName(name string) error {
+func checkName(name string, upscaler bool) error {
 	if name == "" || name == "." || name == "/" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return fmt.Errorf("bad file name %q", name)
 	}
-	if !ModelExts[strings.ToLower(filepath.Ext(name))] {
+	ext := strings.ToLower(filepath.Ext(name))
+	if upscaler {
+		if !UpscalerExts[ext] {
+			return fmt.Errorf("%w: %s", ErrNotUpscaler, name)
+		}
+		return nil
+	}
+	if !ModelExts[ext] {
 		return fmt.Errorf("%w: %s", ErrNotModel, name)
 	}
 	return nil

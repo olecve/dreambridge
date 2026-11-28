@@ -435,3 +435,26 @@ func TestResumeSendsIfRangeWithTheValidator(t *testing.T) {
 		t.Fatalf("Range %q, If-Range %q; want bytes=5- and the stored ETag", gotRange, gotIfRange)
 	}
 }
+
+func TestFetchUpscalerFiles(t *testing.T) {
+	srv, _ := fileServer(t, "esrgan-weights", nil, false)
+	dir := t.TempDir()
+	// The picker's upscaler downloads are .pth files, which are not models.
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/RealESRGAN_x4plus.pth", Dir: dir, FileName: "RealESRGAN_x4plus.pth"}, nil); !errors.Is(err, ErrNotModel) {
+		t.Fatalf("a .pth model download: %v", err)
+	}
+	path, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/RealESRGAN_x4plus.pth", Dir: dir, FileName: "RealESRGAN_x4plus.pth", Upscaler: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "esrgan-weights" {
+		t.Fatalf("content %q", b)
+	}
+	// A name from the link is checked the same way.
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/x/4x-UltraSharp.pth", Dir: dir, Upscaler: true}, nil); err != nil {
+		t.Fatalf("upscaler name from the link: %v", err)
+	}
+	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/notes.txt", Dir: dir, Upscaler: true}, nil); !errors.Is(err, ErrNotUpscaler) {
+		t.Fatalf("a .txt upscaler: %v", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	dl "github.com/olecve/dreambridge/internal/download"
 	"github.com/olecve/dreambridge/internal/server"
 )
 
@@ -157,5 +158,14 @@ func TestUpscalerLinksOutsideTheModelsFolderAreSkipped(t *testing.T) {
 	ups := FindUpscalers([]string{models})
 	if len(ups) != 1 || filepath.Base(ups[0].Path) != "inside.pth" {
 		t.Fatalf("upscalers %+v: only links inside the models folder load", ups)
+	}
+}
+
+// Every upscaler offered for download must pass the downloader's type check.
+func TestUpscalerCatalogFilesAreUpscalerTypes(t *testing.T) {
+	for _, c := range UpscalerCatalog {
+		if !dl.UpscalerExts[strings.ToLower(filepath.Ext(c.File))] {
+			t.Errorf("%s: the downloader refuses %s", c.Name, c.File)
+		}
 	}
 }

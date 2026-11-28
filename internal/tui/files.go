@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	dl "github.com/olecve/dreambridge/internal/download"
 )
 
 // ModelFile is a model found on disk.
@@ -19,8 +21,6 @@ var modelExts = map[string]bool{".gguf": true, ".safetensors": true, ".ckpt": tr
 // UpscalersDir is the folder inside a models folder that holds upscaler
 // (ESRGAN) models. They are not diffusion models, so the picker skips it.
 const UpscalersDir = "upscalers"
-
-var upscalerExts = map[string]bool{".pth": true, ".safetensors": true, ".gguf": true}
 
 // FindUpscalers lists the upscaler files in the "upscalers" folder of each
 // of dirs, sorted by name.
@@ -38,7 +38,7 @@ func FindUpscalers(dirs []string) []ModelFile {
 			continue
 		}
 		for _, e := range entries {
-			if !upscalerExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			if !dl.UpscalerExts[strings.ToLower(filepath.Ext(e.Name()))] {
 				continue
 			}
 			abs, err := filepath.Abs(filepath.Join(up, e.Name()))

@@ -233,7 +233,7 @@ func run(cfg config) int {
 			Backend: rt, State: state, Version: version,
 			SDServer: findSDServer(), ModelDirs: dirs,
 			DownloadDir: dlDir, Download: downloadInto(dlDir),
-			DownloadUpscaler: downloadInto(filepath.Join(dlDir, tui.UpscalersDir)),
+			DownloadUpscaler: downloadUpscalersInto(filepath.Join(dlDir, tui.UpscalersDir)),
 			Start:            start, OpenFolder: openFolder,
 			Stats:     (&sysstat.Sampler{}).Sample,
 			Power:     sysstat.ReadPower,
