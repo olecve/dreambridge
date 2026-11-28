@@ -489,6 +489,13 @@ SDXL base 1.0), all public files on Hugging Face, and a **Paste a link…** entr
 - Files go to the first `models` folder found, or a new `models` folder next to `dreambridge`.
 - The download shows a progress bar. `esc` stops it; choosing the same download again resumes it from where it stopped.
 - When it finishes, the picker lists the new model and selects it; press Enter to start it.
+- **Fits this GPU?** The picker marks each predefined model `✓ fits` or `too big for this GPU`, and on a model that
+  does not fit, says how much GPU memory it needs. The GPU's memory comes from `system_profiler` on a Mac (an Intel
+  Mac's VRAM; two thirds of the RAM on Apple Silicon, about what Metal gives one program), the dedicated memory on
+  Windows, and the `amdgpu` driver on Linux. A model's need is its weights, read from the file's tensor table, plus
+  working memory: about 1 GB for SDXS, 2.5 GB for SD 1.5, 7.5 GB for SDXL. There are no marks when the memory is not
+  known (for example a PC with only an integrated GPU), in CPU only mode, or in integrated GPU mode. The diagnostics
+  report shows the value as `gpu memory for models`.
 
 ### Good starting points
 
@@ -523,6 +530,7 @@ under load on its dedicated GPU ran fine on its integrated GPU and CPU only.
 | Only an integrated GPU | shared with RAM | SD 1.5 fp16, or SDXS if it does not fit | integrated GPU on a PC, normal on a Mac |
 | No usable GPU | – | SDXS (1 step, CFG 1) | CPU only |
 
+- The model picker marks which predefined models fit this computer's GPU (see [Download models](#download-models)).
 - A model that does not fit fails with an error such as `cannot make enough memory available` or `out of memory`;
   the failure's likely cause says so. Choose a smaller model from the list rather than CPU only, which is very slow.
 - If the whole computer restarts or the screen goes black during a generation, see
