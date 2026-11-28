@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestNormalize(t *testing.T) {
@@ -345,5 +347,45 @@ func TestFetchRangeNotSatisfiableFromAnotherVersion(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "m.gguf")); !os.IsNotExist(err) {
 		t.Fatal("published")
+	}
+}
+
+func TestFreshDownloadDropsTheOldRecordBeforeReplacing(t *testing.T) {
+	// The server has version v2; the partial file and record are from v1.
+	// While v2's body arrives, the record on disk must be v2's or absent,
+	// never v1's next to v2's bytes.
+	release := make(chan struct{})
+	var recordDuring partMeta
+	var recordSeen bool
+	dir := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v2"`)
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ABCDE"))
+		w.(http.Flusher).Flush()
+		<-release
+		w.Write([]byte("FGHIJ"))
+	}))
+	defer srv.Close()
+	link := srv.URL + "/m.gguf"
+	partial(t, dir, "m.gguf", "01234", link, `"v1"`)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := (&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if data, err := os.ReadFile(filepath.Join(dir, "m.gguf.part.json")); err == nil {
+		recordSeen = true
+		json.Unmarshal(data, &recordDuring)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if recordSeen && recordDuring.ETag != `"v2"` {
+		t.Fatalf("while v2 downloaded, the record said %q", recordDuring.ETag)
 	}
 }

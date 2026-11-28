@@ -201,8 +201,10 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 		}
 		flags, done, total = os.O_WRONLY|os.O_APPEND, have, size
 	} else {
-		// A fresh download: remember where it came from, for resuming.
-		writeMeta(dest, partMeta{URL: req.URL, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
+		// A fresh download replaces any partial file. Drop the old record
+		// first, so a crash before the new one is written leaves no record
+		// (the next attempt starts over) instead of old bytes labeled new.
+		_ = os.Remove(dest + ".part.json")
 		if resp.ContentLength >= 0 {
 			total = resp.ContentLength
 		}
@@ -211,6 +213,11 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	f, err := os.OpenFile(dest+".part", flags, 0o644)
 	if err != nil {
 		return "", err
+	}
+	if flags&os.O_TRUNC != 0 {
+		// The partial file is empty now; remember where it comes from, for
+		// resuming. Without a record the next attempt simply starts over.
+		writeMeta(dest, partMeta{URL: req.URL, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
 	}
 	w := &progressWriter{w: f, done: done, total: total, report: progress}
 	progress(done, total)
