@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 
@@ -27,6 +28,7 @@ type fakeBackend struct {
 	tests   int
 	testRes selftest.Result
 	testErr error
+	fails   []diag.Failure
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -41,6 +43,16 @@ func (b *fakeBackend) SelfTest(context.Context) (selftest.Result, error) {
 	defer b.mu.Unlock()
 	b.tests++
 	return b.testRes, b.testErr
+}
+func (b *fakeBackend) Failures() []diag.Failure {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]diag.Failure(nil), b.fails...)
+}
+func (b *fakeBackend) RecordFailure(k diag.Kind, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.fails = append(b.fails, diag.Failure{Kind: k, Error: err.Error(), Hint: diag.Explain(err.Error(), nil)})
 }
 func (b *fakeBackend) Status() Status {
 	return Status{Engine: "sd-server", Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
@@ -381,5 +393,56 @@ func TestGaugeColors(t *testing.T) {
 		gauge(70, 10) != warnStyle.Render(bar(70, 100, 10)) ||
 		gauge(95, 10) != errStyle.Render(bar(95, 100, 10)) {
 		t.Fatal("gauge colors do not follow the thresholds")
+	}
+}
+
+func TestDashboardShowsFailuresAndDetails(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, startedMsg{})
+	if strings.Contains(screenText(m), "f failures") {
+		t.Fatal("failures key shown without failures")
+	}
+	b.mu.Lock()
+	b.fails = append(b.fails, diag.Failure{
+		Time: time.Date(2026, 11, 28, 12, 31, 0, 0, time.Local), Kind: diag.KindCrash, Error: "sd-server exited: exit status 1",
+		Model: "m.gguf", Hint: "The GPU ran out of memory.", Output: []string{"loading model", "ErrorOutOfDeviceMemory"},
+	})
+	b.mu.Unlock()
+	text := screenText(m)
+	for _, want := range []string{"⚠ 12:31:00 crash: sd-server exited: exit status 1", "→ The GPU ran out of memory.", "f failures"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("dashboard missing %q:\n%s", want, text)
+		}
+	}
+	text = screenText(send(m, key("f")))
+	for _, want := range []string{"Failures", "model: m.gguf", "likely cause: The GPU ran out of memory.", "ErrorOutOfDeviceMemory"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("failures view missing %q:\n%s", want, text)
+		}
+	}
+	if m = send(m, key("f"), key("esc")); m.showFails {
+		t.Fatal("esc did not close the failures view")
+	}
+}
+
+func TestDownloadFailureIsRecorded(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Download = func(context.Context, string, string, func(int64, int64)) (string, error) {
+		return "", errors.New("HTTP 401: this file needs a login")
+	}
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	run(t, next.(model), cmd)
+	if f := b.Failures(); len(f) != 1 || f[0].Kind != diag.KindDownload || !strings.Contains(f[0].Hint, "needs an account") {
+		t.Fatalf("failures %+v", f)
 	}
 }

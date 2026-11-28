@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/olecve/dreambridge/internal/diag"
 )
 
 func (m model) View() tea.View {
@@ -184,6 +186,17 @@ func (m model) viewRun() string {
 	} else if s.healthKnown && s.healthErr != nil && !m.starting {
 		lines = append(lines, warnStyle.Render("Not ready: "+s.healthErr.Error()))
 	}
+	fails := m.opt.Backend.Failures()
+	if len(fails) > 0 && !m.showFails {
+		f := fails[len(fails)-1]
+		lines = append(lines, errStyle.Render(fmt.Sprintf("⚠ %s %s: %s", f.Time.Format("15:04:05"), f.Kind, f.Error))+dimStyle.Render("  (f: details)"))
+		if f.Hint != "" {
+			lines = append(lines, warnStyle.Render("  → "+f.Hint))
+		}
+	}
+	if m.showFails {
+		return m.frame(append(lines, m.failureLines(fails, w)...), m.runFooter(w)...)
+	}
 
 	if !m.logFull {
 		lines = append(lines, rule(w), boldStyle.Render("Connect your web UI or the Local Dream app to:"))
@@ -340,6 +353,31 @@ func (m model) logWindow(logs []string, room int) []string {
 	return out
 }
 
+// failureLines lists failures newest first, with their hint and output.
+func (m model) failureLines(fails []diag.Failure, w int) []string {
+	lines := []string{rule(w), boldStyle.Render("Failures") + dimStyle.Render(" (newest first; f or esc: back)")}
+	if len(fails) == 0 {
+		return append(lines, dimStyle.Render("  none"))
+	}
+	for i := len(fails) - 1; i >= 0; i-- {
+		f := fails[i]
+		lines = append(lines, "", errStyle.Render(fmt.Sprintf("%s  %s: %s", f.Time.Format("15:04:05"), f.Kind, f.Error)))
+		if f.Model != "" {
+			lines = append(lines, dimStyle.Render("  model: ")+f.Model)
+		}
+		if f.Hint != "" {
+			lines = append(lines, warnStyle.Render("  likely cause: "+f.Hint))
+		}
+		if len(f.Output) > 0 {
+			lines = append(lines, dimStyle.Render("  last sd-server output:"))
+			for _, l := range lastN(f.Output, 12) {
+				lines = append(lines, dimStyle.Render("    "+l))
+			}
+		}
+	}
+	return lines
+}
+
 func (m model) runFooter(w int) []string {
 	if m.confirmQuit {
 		return []string{bannerStyle.Render(" Stop dreambridge and sd-server? ") + "  " + keyBar(w-40, "y", "yes", "n", "no")}
@@ -348,5 +386,10 @@ func (m model) runFooter(w int) []string {
 	if m.logFull {
 		full = "dashboard"
 	}
-	return []string{keyBar(w, "t", "test image", "o", "outputs", "m", "change model", "l", full, "↑↓", "scroll log", "q", "quit")}
+	pairs := []string{"t", "test image", "o", "outputs", "m", "change model", "l", full}
+	if len(m.opt.Backend.Failures()) > 0 {
+		pairs = append(pairs, "f", "failures")
+	}
+	pairs = append(pairs, "↑↓", "scroll log", "q", "quit")
+	return []string{keyBar(w, pairs...)}
 }

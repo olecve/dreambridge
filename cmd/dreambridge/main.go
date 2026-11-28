@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/sysstat"
 	"github.com/olecve/dreambridge/internal/tui"
 )
@@ -138,12 +139,11 @@ func run(cfg config) int {
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{ReplaceAttr: shortTime}))
 
-	var rt *bridge
+	var events server.Events
 	if state != nil {
-		rt = newBridge(cfg, log, logOut, logPath, state)
-	} else {
-		rt = newBridge(cfg, log, logOut, logPath, nil)
+		events = state
 	}
+	rt := newBridge(cfg, log, logOut, logPath, events)
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 1
@@ -201,12 +201,14 @@ func runSelfTest(ctx context.Context, rt *bridge, log *slog.Logger) int {
 	log.Info("waiting for the engine to be ready")
 	if err := rt.WaitReady(ctx, 10*time.Minute); err != nil {
 		log.Error("test failed: engine not ready", "err", err)
+		printLastFailure(rt)
 		return 1
 	}
 	log.Info("generating a test image")
 	res, err := rt.SelfTest(ctx)
 	if err != nil {
 		log.Error("test failed", "err", err)
+		printLastFailure(rt)
 		return 1
 	}
 	fmt.Printf("Test image: %s\n", res.Path)
@@ -217,6 +219,26 @@ func runSelfTest(ctx context.Context, rt *bridge, log *slog.Logger) int {
 		return 1
 	}
 	return 0
+}
+
+// printLastFailure explains the latest failure on stdout, with sd-server's
+// last output lines.
+func printLastFailure(rt *bridge) {
+	list := rt.Failures()
+	if len(list) == 0 {
+		return
+	}
+	f := list[len(list)-1]
+	fmt.Printf("\nFailure (%s): %s\n", f.Kind, f.Error)
+	if f.Hint != "" {
+		fmt.Printf("Likely cause: %s\n", f.Hint)
+	}
+	if len(f.Output) > 0 {
+		fmt.Println("Last sd-server output:")
+		for _, l := range f.Output {
+			fmt.Println("  " + l)
+		}
+	}
 }
 
 // initialChoice turns the command-line flags into a model choice.

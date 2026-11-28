@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,5 +123,31 @@ func TestFreeSDURL(t *testing.T) {
 
 	if _, _, err := freeSDURL("http://127.0.0.1"); err == nil {
 		t.Fatal("a URL without a port should fail")
+	}
+}
+
+func TestBridgeRecordsStartFailureWithHint(t *testing.T) {
+	b := testBridge(t)
+	b.base.sdServerBin = filepath.Join(t.TempDir(), "no-such-sd-server")
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	if err := b.Use(tui.Choice{ModelPath: "/models/m.gguf"}); err == nil {
+		t.Fatal("expected a start error")
+	}
+	fails := b.Failures()
+	if len(fails) != 1 || fails[0].Kind != "start" || fails[0].Model != "m.gguf" || fails[0].Hint == "" {
+		t.Fatalf("failures %+v", fails)
+	}
+}
+
+func TestBridgeRecordsGenerateFailuresButNotHangups(t *testing.T) {
+	b := testBridge(t)
+	b.Use(tui.Choice{Fake: true})
+	ev := b.gen.Events
+	ev.GenerateDone(time.Second, 0, errors.New("sd-server error (HTTP 500): ErrorOutOfDeviceMemory"))
+	ev.GenerateDone(time.Second, 0, errors.New("client disconnected, generation aborted: broken pipe"))
+	ev.GenerateDone(time.Second, 0, context.Canceled)
+	fails := b.Failures()
+	if len(fails) != 1 || fails[0].Kind != "generate" || !strings.Contains(fails[0].Hint, "ran out of memory") {
+		t.Fatalf("failures %+v", fails)
 	}
 }

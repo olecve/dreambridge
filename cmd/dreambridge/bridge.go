@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/engine"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/server"
@@ -31,10 +33,13 @@ type bridge struct {
 	logPath    string
 	outputsDir string
 
-	sw      *engine.Switch
-	gen     *server.Generation
-	ctl     *server.Control
-	servers []*http.Server
+	sw  *engine.Switch
+	gen *server.Generation
+
+	failures *diag.Recorder
+	tail     *diag.Tail // sd-server's last output lines, for failures
+	ctl      *server.Control
+	servers  []*http.Server
 	// serveErr gets the first error of an HTTP server.
 	serveErr chan error
 	// childErr gets an error when the sd-server we started exits by itself.
@@ -55,7 +60,10 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		sw:         &engine.Switch{},
 		serveErr:   make(chan error, 2),
 		childErr:   make(chan error, 1),
+		failures:   &diag.Recorder{},
+		tail:       diag.NewTail(30),
 	}
+	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
@@ -136,9 +144,11 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.sdServerBin != "" && c.model != "" {
-			proc, err := startSDServer(c, r.logOut, r.log)
+			r.tail.Reset()
+			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail), r.log)
 			if err != nil {
 				r.sw.Set(nil, err)
+				r.record(diag.KindStart, err, c.model)
 				return err
 			}
 			r.mu.Lock()
@@ -171,8 +181,8 @@ func (r *bridge) watch(proc *child) {
 		return // stopped on purpose
 	}
 	err := fmt.Errorf("sd-server exited: %v", proc.err)
-	r.log.Error("sd-server stopped", "err", proc.err)
 	r.sw.Set(nil, err)
+	r.record(diag.KindCrash, err, r.cur.model)
 	r.proc = nil
 	select {
 	case r.childErr <- err:
@@ -181,6 +191,49 @@ func (r *bridge) watch(proc *child) {
 }
 
 func (r *bridge) Health(ctx context.Context) error { return r.sw.Health(ctx) }
+
+// record adds a failure with sd-server's latest output, and logs it with
+// its hint, so plain mode shows the cause too.
+func (r *bridge) record(kind diag.Kind, err error, model string) diag.Failure {
+	f := r.failures.Add(diag.Failure{Kind: kind, Error: err.Error(), Model: filepath.Base(model), Output: r.tail.Lines()})
+	if model == "" {
+		f.Model = ""
+	}
+	r.log.Error("failure", "kind", kind, "err", err, "hint", f.Hint)
+	return f
+}
+
+// Failures returns recent failures, oldest first.
+func (r *bridge) Failures() []diag.Failure { return r.failures.List() }
+
+// RecordFailure adds a failure seen outside the bridge, such as a download.
+func (r *bridge) RecordFailure(kind diag.Kind, err error) {
+	r.record(kind, err, "")
+}
+
+// failureEvents records failed generations, then passes every event on.
+type failureEvents struct {
+	server.Events
+	b *bridge
+}
+
+func (e *failureEvents) GenerateDone(took time.Duration, firstStepMs int64, err error) {
+	e.Events.GenerateDone(took, firstStepMs, err)
+	if err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "client disconnected") {
+		return // a client hanging up is not a failure
+	}
+	e.b.mu.Lock()
+	model := e.b.cur.model
+	e.b.mu.Unlock()
+	e.b.record(diag.KindGenerate, err, model)
+}
+
+func eventsOrNoop(e server.Events) server.Events {
+	if e == nil {
+		return server.NoEvents{}
+	}
+	return e
+}
 
 // isSDXL reports whether the model in use is SDXL.
 func (r *bridge) isSDXL() bool {

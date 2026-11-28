@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 )
@@ -89,6 +90,7 @@ type model struct {
 	confirmQuit bool
 	stats       *sysstat.Sample // latest reading, nil before the first
 	statsErr    string
+	showFails   bool // the failures view instead of the dashboard
 }
 
 // Messages.
@@ -217,6 +219,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dlDoneMsg:
 		m.dl = nil
 		if msg.err != nil {
+			m.opt.Backend.RecordFailure(diag.KindDownload, msg.err)
 			m.note, m.noteErr = "Download failed: "+msg.err.Error(), true
 			m.buildItems("")
 		} else {
@@ -456,7 +459,11 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
 	case "l":
-		m.logFull = !m.logFull
+		m.logFull, m.showFails = !m.logFull, false
+	case "f":
+		m.showFails, m.logFull = !m.showFails, false
+	case "esc":
+		m.showFails, m.logFull = false, false
 	case "up", "k":
 		m.logScroll++
 	case "down", "j":

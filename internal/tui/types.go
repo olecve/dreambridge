@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 
+	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 )
@@ -37,6 +38,10 @@ type Backend interface {
 	// SelfTest generates one image through the bridge's own API.
 	SelfTest(context.Context) (selftest.Result, error)
 	Status() Status
+	// Failures returns recent failures, oldest first.
+	Failures() []diag.Failure
+	// RecordFailure adds a failure seen by the UI, such as a download.
+	RecordFailure(diag.Kind, error)
 }
 
 // DownloadFunc downloads rawURL into the models folder and returns the

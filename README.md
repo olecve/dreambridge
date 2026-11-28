@@ -258,6 +258,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
 | `o` | Open the `outputs` folder |
 | `m` | Back to the model picker, to switch models. The ports stay open, so clients do not need to reconnect |
 | `l` | Show the log full screen, or the dashboard again |
+| `f` | Show recent failures with their likely cause and sd-server's last output (see [When something fails](#when-something-fails)) |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the log. `End` follows new lines again |
 | `q` | Quit, after a confirmation. `Ctrl+C` quits at once |
 
@@ -273,6 +274,31 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
   `-test` mode write the same file.
 - Use `-plain` for normal log lines instead, for example when running as a service. Plain output is also used
   automatically when the output is not a terminal.
+
+### When something fails
+
+dreambridge records every failure: `sd-server` that cannot start or crashes, a failed generation, a failed download.
+Each record has the error, the model, the last 30 lines of `sd-server`'s output at that moment, and a **likely
+cause** in plain words when the error is a known one, for example:
+
+- the GPU or the computer ran out of memory;
+- `sd-server` cannot read the model file (incomplete download, unsupported type, missing text encoder or VAE);
+- a library (`.dll`) is missing next to `sd-server.exe`, or the binary is for another CPU (Apple Silicon build on an Intel Mac);
+- Vulkan or Metal cannot use the GPU;
+- `sd-server` was killed by the system, usually for using too much memory;
+- a download needs a login, or the link is a web page.
+
+The dashboard shows the latest failure and its likely cause under the header; `f` lists the recent ones with
+`sd-server`'s output. In plain and `-test` mode the failure is logged with the same hint, and `-test` prints the
+last `sd-server` output when it fails:
+
+```
+Failure (generate): sd-server error (HTTP 400): cannot read model family from 'models/model.gguf'
+Likely cause: sd-server could not load this model. The file may be incomplete (download it again), ...
+Last sd-server output:
+  ...
+  [W] unknown format models/model.gguf --- model_loader.cpp:240
+```
 
 ### Test that it works
 
@@ -478,6 +504,7 @@ uses only the Go standard library. All of it is pure Go, so cross-compiling need
 | `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
 | `internal/tui` | The Bubble Tea terminal UI: model picker (with the download catalog) and dashboard |
 | `internal/selftest` | The test generation behind `t` and `-test` |
+| `internal/diag` | Failure records, sd-server output tail, and hints for known errors |
 | `internal/sysstat` | CPU and memory readings for the dashboard: `/proc` on Linux, `kernel32` on Windows, `sysctl`/`vm_stat`/`ps` on macOS |
 | `internal/download` | Model downloads: link normalizing (Hugging Face, Civitai), resume, progress |
 | `internal/engine` | The `Engine` interface, the `fake` engine and the `sdserver` engine |
