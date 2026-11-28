@@ -110,6 +110,8 @@ func AnalyzeLogsWith(dir, current string, events []SystemEvent, now time.Time) A
 	a.Events = events
 	attachEvents(a.Runs, events, now)
 	a.Findings = findings(a.Runs)
+	a.Findings = append(a.Findings, eventFindings(a.Runs, events)...)
+	sort.SliceStable(a.Findings, func(i, j int) bool { return a.Findings[i].Severity > a.Findings[j].Severity })
 	return a
 }
 

@@ -286,3 +286,108 @@ func toUTF8(b []byte) []byte {
 	}
 	return []byte(string(utf16.Decode(u)))
 }
+
+// Crash causes that Windows records point at.
+const (
+	causeHardware   = "a hardware error (WHEA)"
+	causeDriver     = "the GPU driver (a driver reset or a VIDEO_ blue screen)"
+	causeBlueScreen = "a blue screen"
+	causePower      = "a power cut: a restart without a blue screen or hardware error"
+)
+
+// crashCause is what a crashed run's records point at, or "" without
+// records. A hardware error outweighs the rest: it often causes them.
+func crashCause(evs []SystemEvent) string {
+	has := func(ok func(SystemEvent) bool) bool {
+		for _, e := range evs {
+			if ok(e) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has(func(e SystemEvent) bool {
+		return e.Kind() == EventHardware && e.Fatal() || e.Kind() == EventBlueScreen && e.bugCheckCode() == 0x124
+	}):
+		return causeHardware
+	case has(func(e SystemEvent) bool {
+		if e.Kind() == EventDriverReset {
+			return true
+		}
+		c := e.bugCheckCode()
+		return e.Kind() == EventBlueScreen && (c == 0x116 || c == 0x117 || c == 0x10e || c == 0x119)
+	}):
+		return causeDriver
+	case has(func(e SystemEvent) bool { return e.Kind() == EventBlueScreen }):
+		return causeBlueScreen
+	case has(func(e SystemEvent) bool { return e.Kind() == EventPowerLoss }):
+		return causePower
+	}
+	return ""
+}
+
+var causeHints = map[string]string{
+	causeHardware:   "Hardware errors under load usually mean unstable power, heat or an undervolt: remove any undervolt or overclock, try a lower-power mode (for example Silent), check temperatures, and if it persists have the computer checked.",
+	causeDriver:     "The GPU driver is the common factor: do a clean driver reinstall (AMD Cleanup Utility or DDU), or try an older driver or the laptop maker's own.",
+	causeBlueScreen: "The stop codes and the minidumps in C:\\Windows\\Minidump name the cause; a driver update or a clean reinstall often helps.",
+	causePower:      "Power cuts under load usually mean the power supply or battery cannot deliver the peak draw, or the laptop's power protection trips: try a lower-power mode (for example Silent), remove any undervolt, use the charger, and if it persists have the computer checked.",
+}
+
+// eventFindings looks for patterns in the crash records: one cause in every
+// recorded crash, and unexpected restarts while dreambridge did not run.
+func eventFindings(runs []RunSummary, events []SystemEvent) []Finding {
+	var out []Finding
+	counts := map[string]int{}
+	recorded := 0
+	matched := map[time.Time]bool{}
+	for _, r := range runs {
+		for _, e := range r.Events {
+			matched[e.Time] = true
+		}
+		if r.Current || r.Clean || !r.EndKnown {
+			continue
+		}
+		if c := crashCause(r.Events); c != "" {
+			counts[c]++
+			recorded++
+		}
+	}
+	if recorded >= 2 {
+		for c, n := range counts {
+			if n == recorded {
+				out = append(out, Finding{SevProblem,
+					fmt.Sprintf("Windows' records of all %d recorded crashes point at %s.", n, c), causeHints[c]})
+			}
+		}
+		if len(out) == 0 {
+			var parts []string
+			for _, c := range []string{causeHardware, causeDriver, causeBlueScreen, causePower} {
+				if counts[c] > 0 {
+					parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
+				}
+			}
+			out = append(out, Finding{SevWarn, fmt.Sprintf("Windows' records of %d crashes point at different causes: %s.", recorded, strings.Join(parts, "; ")), ""})
+		}
+	}
+	// Restarts that no run explains: the problem is not only dreambridge's.
+	outside := 0
+	for _, e := range events {
+		if (e.Kind() == EventPowerLoss || e.Kind() == EventBlueScreen) && !matched[e.Time] {
+			outside++
+		}
+	}
+	if outside > 0 {
+		out = append(out, Finding{SevWarn,
+			fmt.Sprintf("Windows restarted unexpectedly %s in the last %d days while dreambridge was not running.", times(outside), eventDays),
+			"So it is not only dreambridge's load: a game or a stress test (for example FurMark) likely triggers it too, which points at the computer rather than this app."})
+	}
+	return out
+}
+
+func times(n int) string {
+	if n == 1 {
+		return "once"
+	}
+	return fmt.Sprintf("%d times", n)
+}

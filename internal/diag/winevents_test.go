@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -161,5 +162,65 @@ func TestEventLinesError(t *testing.T) {
 	title, lines := Analysis{EventsErr: "wevtutil: exit status 5"}.EventLines()
 	if title == "" || len(lines) != 1 || !strings.Contains(lines[0], "cannot read the event log: wevtutil: exit status 5") {
 		t.Fatalf("%q %v", title, lines)
+	}
+}
+
+func TestEventPatterns(t *testing.T) {
+	at := func(d, h int) time.Time { return time.Date(2026, 11, d, h, 0, 0, 0, time.Local) }
+	whea := func(tm time.Time) SystemEvent {
+		return SystemEvent{Time: tm, Provider: providerWHEA, ID: 18, Level: 2, Data: map[string]string{}}
+	}
+	power := func(tm time.Time) SystemEvent {
+		return SystemEvent{Time: tm, Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": "0"}}
+	}
+	crash := func(tm time.Time, evs ...SystemEvent) RunSummary {
+		return RunSummary{Started: tm, EndKnown: true, Events: evs}
+	}
+	// Two crashes, each with a fatal hardware error and the power record
+	// of the restart: the hardware error is the cause.
+	runs := []RunSummary{
+		crash(at(27, 10), whea(at(27, 11)), power(at(27, 11))),
+		crash(at(26, 10), whea(at(26, 11)), power(at(26, 11))),
+	}
+	all := []SystemEvent{power(at(28, 9)), whea(at(27, 11)), power(at(27, 11)), whea(at(26, 11)), power(at(26, 11))}
+	fs := fmt.Sprint(eventFindings(runs, all))
+	if !strings.Contains(fs, "Windows' records of all 2 recorded crashes point at a hardware error (WHEA).") {
+		t.Errorf("no hardware pattern: %s", fs)
+	}
+	// The 28th's restart has no run: it happened without dreambridge.
+	if !strings.Contains(fs, "Windows restarted unexpectedly once in the last 14 days while dreambridge was not running.") {
+		t.Errorf("no outside restart: %s", fs)
+	}
+	// Different causes are listed, not blamed.
+	runs[1] = crash(at(26, 10), power(at(26, 11)))
+	fs = fmt.Sprint(eventFindings(runs, nil))
+	if !strings.Contains(fs, "point at different causes: 1 a hardware error (WHEA); 1 a power cut") {
+		t.Errorf("mixed causes: %s", fs)
+	}
+	// One recorded crash is no pattern.
+	if fs := eventFindings(runs[:1], nil); len(fs) != 0 {
+		t.Errorf("pattern from one crash: %+v", fs)
+	}
+}
+
+func TestCrashCause(t *testing.T) {
+	bs := func(code string) SystemEvent {
+		return SystemEvent{Provider: providerKernelPower, ID: 41, Level: 1, Data: map[string]string{"BugcheckCode": code}}
+	}
+	reset := SystemEvent{Provider: providerDisplay, ID: 4101, Level: 3, Data: map[string]string{}}
+	for _, tc := range []struct {
+		evs  []SystemEvent
+		want string
+	}{
+		{nil, ""},
+		{[]SystemEvent{bs("0")}, causePower},
+		{[]SystemEvent{bs("278")}, causeDriver},      // 0x116
+		{[]SystemEvent{bs("292")}, causeHardware},    // 0x124
+		{[]SystemEvent{bs("80")}, causeBlueScreen},   // 0x50
+		{[]SystemEvent{reset, bs("0")}, causeDriver}, // a reset before the power cut
+	} {
+		if got := crashCause(tc.evs); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.evs, got, tc.want)
+		}
 	}
 }

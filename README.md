@@ -395,6 +395,10 @@ Each run lists the records of its time, and a run that ended abruptly also those
 finding about the crash says what Windows logged and what to try. A list of all crash records of the last 14 days,
 also those without dreambridge (for example during a game), follows the runs.
 
+Across crashes, the analysis says when the records of every recorded crash point at the same cause (a hardware error,
+the GPU driver, another blue screen, or a power cut), and counts unexpected restarts while dreambridge was not running:
+if those happen too, the computer is the problem, not dreambridge's load.
+
 Where to see it:
 
 - The dashboard shows the most serious finding in one line: `⚠ Analysis: … (a: details)`.
