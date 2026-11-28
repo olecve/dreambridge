@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds ready-to-run zips for Windows (x64, Vulkan) and macOS (Apple Silicon, Metal).
+# Builds ready-to-run zips for Windows (x64, Vulkan), macOS on Apple Silicon (Metal)
+# and, when its builds exist, macOS on Intel (Metal, plus a CPU-only fallback).
 # Each zip holds dreambridge, a matching stable-diffusion.cpp sd-server, start scripts and licenses.
 #
 #   VERSION=v0.1.0 ./scripts/package.sh
@@ -7,10 +8,11 @@
 # Inputs:
 #   SDCPP_RELEASE   stable-diffusion.cpp release tag for the Windows Vulkan build
 #                   (default: master-1141-e637c7b)
-#   SDCPP_DIR       stable-diffusion.cpp checkout with a Metal build in build/bin
-#                   (default: third_party/stable-diffusion.cpp, see build-sdcpp-macos.sh)
+#   SDCPP_DIR       stable-diffusion.cpp checkout (default: third_party/stable-diffusion.cpp)
+#                   with build/bin (Apple Silicon) and optionally build-x86_64-metal/bin and
+#                   build-x86_64-cpu/bin (Intel). See build-sdcpp-macos.sh.
 #
-# Output: dist/packages/dreambridge-<version>-{windows-x64-vulkan,macos-arm64-metal}.zip
+# Output: dist/packages/dreambridge-<version>-{windows-x64-vulkan,macos-arm64-metal,macos-x64-intel}.zip
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -67,24 +69,27 @@ EOF
 mkdir -p "$WIN/models"
 
 # --- macOS -------------------------------------------------------------------
-MAC="$OUT/dreambridge-$VERSION-macos-arm64-metal"
-mkdir -p "$MAC/sdcpp"
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$LDFLAGS" -o "$MAC/dreambridge" ./cmd/dreambridge
+check_commit() { # check_commit <build dir>
+  local built
+  built="$(git -C "$SDCPP_DIR" rev-parse --short=7 HEAD)"
+  if [ "$built" != "$SDCPP_COMMIT" ]; then
+    echo "warning: macOS sd-server in $1 is from $built, Windows from $SDCPP_COMMIT" >&2
+  fi
+}
 
-MAC_SDSERVER="$SDCPP_DIR/build/bin/sd-server"
-if [ ! -x "$MAC_SDSERVER" ]; then
-  echo "missing $MAC_SDSERVER: run 'make sdcpp-macos' or set SDCPP_DIR" >&2
-  exit 1
-fi
-built_commit="$(git -C "$SDCPP_DIR" rev-parse --short=7 HEAD)"
-if [ "$built_commit" != "$SDCPP_COMMIT" ]; then
-  echo "warning: macOS sd-server is from $built_commit, Windows from $SDCPP_COMMIT" >&2
-fi
-cp "$MAC_SDSERVER" "$SDCPP_DIR/build/bin/sd-cli" "$MAC/sdcpp/"
-cp "$SDCPP_DIR/LICENSE" "$MAC/sdcpp/stable-diffusion.cpp.txt"
-cp "$SDCPP_DIR/ggml/LICENSE" "$MAC/sdcpp/ggml.txt"
+# mac_package <dir> <goarch> <sd-server build dir> [CPU-only build dir]
+mac_package() {
+  local dir="$1" goarch="$2" bin="$SDCPP_DIR/$3/bin" cpu="${4:-}"
+  mkdir -p "$dir/sdcpp" "$dir/models"
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$goarch" go build -ldflags "$LDFLAGS" -o "$dir/dreambridge" ./cmd/dreambridge
+  cp "$bin/sd-server" "$bin/sd-cli" "$dir/sdcpp/"
+  if [ -n "$cpu" ]; then
+    cp "$SDCPP_DIR/$cpu/bin/sd-server" "$dir/sdcpp/sd-server-cpu"
+  fi
+  cp "$SDCPP_DIR/LICENSE" "$dir/sdcpp/stable-diffusion.cpp.txt"
+  cp "$SDCPP_DIR/ggml/LICENSE" "$dir/sdcpp/ggml.txt"
 
-cat > "$MAC/start.sh" <<'EOF'
+  cat > "$dir/start.sh" <<'EOF'
 #!/bin/sh
 # Usage: ./start.sh [/path/to/model.gguf] [more sd-server arguments]
 # With no model, dreambridge shows its setup menu (the same as running ./dreambridge).
@@ -96,17 +101,50 @@ MODEL="$1"
 shift
 exec "$DIR/dreambridge" -model "$MODEL" -- "$@"
 EOF
-cat > "$MAC/start-fake.sh" <<'EOF'
+  cat > "$dir/start-fake.sh" <<'EOF'
 #!/bin/sh
 # Starts dreambridge with the fake engine: no model, test images only.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 exec "$DIR/dreambridge" -engine fake "$@"
 EOF
-chmod +x "$MAC/start.sh" "$MAC/start-fake.sh" "$MAC/dreambridge" "$MAC/sdcpp/"*
-mkdir -p "$MAC/models"
+  if [ -n "$cpu" ]; then
+    cat > "$dir/start-cpu.sh" <<'EOF'
+#!/bin/sh
+# Like start.sh, but with the CPU-only sd-server. Use it when the Metal build
+# fails or gives broken images on this Intel Mac.
+# Usage: ./start-cpu.sh /path/to/model.gguf [more sd-server arguments]
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -z "$1" ]; then
+  echo "Usage: ./start-cpu.sh /path/to/model.gguf [more sd-server arguments]"
+  exit 1
+fi
+MODEL="$1"
+shift
+exec "$DIR/dreambridge" -model "$MODEL" -sd-server-bin "$DIR/sdcpp/sd-server-cpu" -- "$@"
+EOF
+  fi
+  chmod +x "$dir"/*.sh "$dir/dreambridge" "$dir/sdcpp/"*
+}
+
+if [ ! -x "$SDCPP_DIR/build/bin/sd-server" ]; then
+  echo "missing $SDCPP_DIR/build/bin/sd-server: run 'make sdcpp-macos' or set SDCPP_DIR" >&2
+  exit 1
+fi
+check_commit build
+MAC="$OUT/dreambridge-$VERSION-macos-arm64-metal"
+mac_package "$MAC" arm64 build
+PACKAGES=("$WIN" "$MAC")
+
+if [ -x "$SDCPP_DIR/build-x86_64-metal/bin/sd-server" ] && [ -x "$SDCPP_DIR/build-x86_64-cpu/bin/sd-server" ]; then
+  MAC_INTEL="$OUT/dreambridge-$VERSION-macos-x64-intel"
+  mac_package "$MAC_INTEL" amd64 build-x86_64-metal build-x86_64-cpu
+  PACKAGES+=("$MAC_INTEL")
+else
+  echo "note: no Intel sd-server builds, skipping the Intel package (SDCPP_ARCH=x86_64 ./scripts/build-sdcpp-macos.sh)" >&2
+fi
 
 # --- Shared files ------------------------------------------------------------
-for dir in "$WIN" "$MAC"; do
+for dir in "${PACKAGES[@]}"; do
   cp README.md "$dir/README.md"
   sed -e "s/@VERSION@/$VERSION/" -e "s/@SDCPP@/$SDCPP_RELEASE/" > "$dir/README.txt" <<'EOF'
 dreambridge @VERSION@
@@ -145,6 +183,18 @@ macOS: these binaries are not signed. If macOS blocks them, run in this folder:
 Full guide: README.md in this folder.
 EOF
 done
+
+if [ -n "${MAC_INTEL:-}" ]; then
+  cat >> "$MAC_INTEL/README.txt" <<'EOF'
+
+INTEL MACS
+  sdcpp/sd-server uses Metal. Metal support on Intel GPUs is uncertain: if sd-server
+  fails to start, or the images are broken, use the CPU-only build instead:
+    ./start-cpu.sh ~/models/model.gguf
+  The CPU build is slow: roughly 1-3 minutes per SD 1.5 image. Start with SDXS.
+  Needs macOS 12 or newer and an Intel Mac from 2013 or later.
+EOF
+fi
 
 # --- Zip -----------------------------------------------------------------------
 (
