@@ -78,6 +78,14 @@ var Catalog = []CatalogModel{
 		GPUNeed: 5 * gib / 2, // an SD 1.5 fp16 file
 	},
 	{
+		Name:    "CyberRealistic XL Play v10 (SDXL)",
+		File:    "CyberRealisticXLPlay_V10.0_FP16.safetensors",
+		URL:     "https://huggingface.co/cyberdelia/CyberRealisticXL/resolve/main/CyberRealisticXLPlay_V10.0_FP16.safetensors",
+		Size:    6938041288,
+		Note:    "photorealistic SDXL; 1024x1024, 25-30 steps, CFG 7",
+		GPUNeed: 15 * gib / 2, // an SDXL fp16 file, like SDXL base
+	},
+	{
 		Name:    "DreamShaper XL Lightning (SDXL)",
 		File:    "DreamShaperXL_Lightning-SFW.safetensors",
 		URL:     "https://huggingface.co/Lykon/dreamshaper-xl-lightning/resolve/main/DreamShaperXL_Lightning-SFW.safetensors",

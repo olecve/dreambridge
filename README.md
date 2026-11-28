@@ -493,6 +493,7 @@ link…** entry: SDXS-512, Stable Diffusion 1.5, CyberRealistic, SDXL base 1.0, 
 | Pixel art: sprites and scenes (SD 1.5) | 2.1 GB | Put `pixelsprite` (sprites) or `16bitscene` (scenes) in the prompt. Not pixel-perfect: a pixelate filter afterwards cleans it up |
 | Pixel art sprite sheets (SD 1.5) | 4.3 GB | Game character views: `PixelartFSS` front, `PixelartBSS` back, `PixelartLSS` left, `PixelartRSS` right. Stored in fp32, so it needs about 4.5 GB of GPU memory |
 | Openjourney v4 (SD 1.5) | 2.1 GB | Midjourney-like art; put `mdjrny-v4 style` in the prompt |
+| CyberRealistic XL Play v10 (SDXL) | 6.9 GB | Photorealistic SDXL; 25–30 steps, CFG 7 |
 | DreamShaper XL Lightning (SDXL) | 6.9 GB | Fast all-round SDXL: 4–8 steps, CFG 2 (its catalog defaults are 6 steps, CFG 2) |
 
 These four have not been tried in a real `sd-server` yet; tell us if one does not load. For a ZX Spectrum or other
