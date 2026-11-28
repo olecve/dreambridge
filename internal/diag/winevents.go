@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -205,9 +206,24 @@ func ReadSystemEvents(ctx context.Context, days int) ([]SystemEvent, error) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "wevtutil", "qe", "System", "/q:"+systemEventQuery(days), "/f:xml", "/rd:true", "/c:200").Output()
 	if err != nil {
-		return nil, fmt.Errorf("wevtutil: %w", err)
+		return nil, toolError("wevtutil", ctx, err)
 	}
 	return ParseSystemEvents(out)
+}
+
+// toolError explains why a tool failed: a timeout, or its own message
+// rather than only its exit status.
+func toolError(name string, ctx context.Context, err error) error {
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("%s did not answer in time: %w", name, ctx.Err())
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if msg := strings.TrimSpace(string(toUTF8(ee.Stderr))); msg != "" {
+			return fmt.Errorf("%s: %s (%v)", name, msg, err)
+		}
+	}
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 // ParseSystemEvents reads wevtutil's XML output: <Event> elements one after

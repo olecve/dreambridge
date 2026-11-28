@@ -1,8 +1,11 @@
 package diag
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,5 +303,25 @@ func TestKilledRunDoesNotTakeALaterCrash(t *testing.T) {
 	}
 	if strings.Contains(a.Findings[0].Text, "Windows logged") {
 		t.Fatalf("finding %+v", a.Findings[0])
+	}
+}
+
+func TestToolError(t *testing.T) {
+	// A tool that writes an error and fails, like wevtutil with a bad query.
+	name, args := "sh", []string{"-c", "echo 'The specified query is invalid.' >&2; exit 15"}
+	if runtime.GOOS == "windows" {
+		name, args = "cmd", []string{"/c", "echo The specified query is invalid. 1>&2 & exit 15"}
+	}
+	ctx := context.Background()
+	_, err := exec.CommandContext(ctx, name, args...).Output()
+	got := toolError("wevtutil", ctx, err).Error()
+	if !strings.Contains(got, "wevtutil: The specified query is invalid.") || !strings.Contains(got, "15") {
+		t.Fatalf("%q", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-ctx.Done()
+	if got := toolError("wevtutil", ctx, ctx.Err()).Error(); !strings.Contains(got, "did not answer in time") {
+		t.Fatalf("%q", got)
 	}
 }
