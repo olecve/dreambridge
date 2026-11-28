@@ -196,6 +196,8 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 		g.curMu.Unlock()
 	}()
 
+	// Logged after the queue: the log check follows a request from here.
+	g.Log.Info("generation started", "id", id, "queue_ms", timing.Queue.Milliseconds())
 	ev := eventsOrNoop(g.Events)
 	ev.GenerateStart(req.Prompt, req.Width, req.Height, req.Steps)
 	start := time.Now()
@@ -250,6 +252,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		err = fmt.Errorf("encode result: %w", err)
 		ev.GenerateDone(timing, err)
+		g.Log.Warn("generation failed", "id", id, "err", err)
 		setOutcome(w, "failed: "+err.Error())
 		_ = sse.send("error", map[string]any{"type": "error", "message": err.Error()})
 		return

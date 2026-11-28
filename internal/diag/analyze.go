@@ -100,7 +100,11 @@ func summarizeRun(path string, current bool) RunSummary {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	var progress string
+	// Generations that started and did not end, by request ID, with how far
+	// they got. The server runs one at a time, but requests wait in a queue,
+	// so events are matched by ID.
+	active := map[string]string{}
+	var order []string
 	for sc.Scan() {
 		line := sc.Text()
 		if !strings.Contains(line, "msg=") {
@@ -119,18 +123,23 @@ func summarizeRun(path string, current bool) RunSummary {
 			if r.Mode == "" && kv["safe_mode"] == "true" {
 				r.Mode = "safe"
 			}
-		case "generate":
-			r.InGeneration, progress = true, ""
+		case "generation started":
+			active[kv["id"]] = ""
+			order = append(order, kv["id"])
 		case "generation progress":
-			progress = fmt.Sprintf("step %s of %s", kv["step"], kv["total"])
+			if _, ok := active[kv["id"]]; ok {
+				active[kv["id"]] = fmt.Sprintf("step %s of %s", kv["step"], kv["total"])
+			}
 		case "sending result":
-			progress = "sending the result"
+			if _, ok := active[kv["id"]]; ok {
+				active[kv["id"]] = "sending the result"
+			}
 		case "generation done":
 			r.Done++
-			r.InGeneration, progress = false, ""
+			delete(active, kv["id"])
 		case "generation failed":
 			r.Failed++
-			r.InGeneration, progress = false, ""
+			delete(active, kv["id"])
 			r.Errors = append(r.Errors, kv["err"])
 		case "monitor":
 			r.LastMonitor = strings.TrimSpace(line[strings.Index(line, "msg=monitor")+len("msg=monitor"):])
@@ -140,8 +149,11 @@ func summarizeRun(path string, current bool) RunSummary {
 			}
 		}
 	}
-	if r.InGeneration {
-		r.LastStep = progress
+	for i := len(order) - 1; i >= 0; i-- { // the newest one still going
+		if step, ok := active[order[i]]; ok {
+			r.InGeneration, r.LastStep = true, step
+			break
+		}
 	}
 	return r
 }

@@ -507,7 +507,7 @@ func TestGenerationLogsMilestones(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	l := logs.String()
-	for _, want := range []string{"step=2 total=8", "step=4 total=8", "step=6 total=8", `msg="sending result"`} {
+	for _, want := range []string{"step=2 total=8", "step=4 total=8", "step=6 total=8", `msg="sending result"`, `msg="generation started" id=`} {
 		if !strings.Contains(l, want) {
 			t.Errorf("log missing %q:\n%s", want, l)
 		}

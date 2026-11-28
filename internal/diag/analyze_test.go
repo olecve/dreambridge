@@ -19,15 +19,19 @@ func TestAnalyzeLogs(t *testing.T) {
 	writeLog(t, dir, "dreambridge-20261128-140000.log",
 		`time=14:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=igpu`,
 		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
+		`time=14:00:10 level=INFO msg="generation started" id=r1 queue_ms=0`,
 		`time=14:00:40 level=INFO msg="generation done" id=r1 total_ms=30000`,
 		`time=14:01:00 level=INFO msg="dreambridge stopped"`)
 	writeLog(t, dir, "dreambridge-20261128-150000.log",
 		`time=15:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
 		`time=15:00:05 level=INFO msg=monitor cpu=20% memory=10.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`,
-		`time=15:00:06 level=INFO msg=generate id=r1 steps=20`)
+		`time=15:00:06 level=INFO msg=generate id=r1 steps=20`,
+		`time=15:00:06 level=INFO msg="generation started" id=r1 queue_ms=0`)
 	writeLog(t, dir, "dreambridge-20261128-152450.log",
 		`time=15:24:51 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
 		`time=15:25:00 level=INFO msg=generate id=r1 steps=20`,
+		`time=15:25:00 level=INFO msg="generation started" id=r1 queue_ms=0`,
+		`time=15:25:01 level=INFO msg=generate id=r2 steps=20`,
 		`time=15:25:03 level=INFO msg="generation progress" id=r1 step=5 total=20`,
 		`time=15:25:04 level=INFO msg=monitor cpu=30% memory=12.0/31.2GB power=AC,80% gpu0="AMD Radeon RX 6800S 98% 6.0/8.0GB 80C 92W"`,
 		`ggml_vulkan: some sd-server output`)
@@ -79,6 +83,7 @@ func TestAnalyzeLogsErrorsOnceAndSection(t *testing.T) {
 	dir := t.TempDir()
 	writeLog(t, dir, "dreambridge-20261128-140000.log",
 		`time=14:00:10 level=INFO msg=generate id=r1 steps=20`,
+		`time=14:00:10 level=INFO msg="generation started" id=r1 queue_ms=0`,
 		`time=14:00:12 level=WARN msg="generation failed" id=r1 err="sd-server: out of memory"`,
 		`time=14:00:12 level=ERROR msg=failure kind=generate err="sd-server: out of memory" hint=x`,
 		`time=14:00:13 level=ERROR msg=failure kind=start err="exit status 1" hint=x`,
@@ -100,5 +105,31 @@ func TestAnalyzeNoLogs(t *testing.T) {
 	a := AnalyzeLogs(t.TempDir(), "")
 	if len(a.Runs) != 0 || !strings.Contains(a.Text(), "Nothing suspicious found.") {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func TestAnalyzeQueuedRequests(t *testing.T) {
+	dir := t.TempDir()
+	// r2 queues behind r1. r1 finishes, r2 starts and the log ends at its
+	// first step. r3 gave up in the queue and never started.
+	writeLog(t, dir, "dreambridge-20261128-140000.log",
+		`time=14:00:10 level=INFO msg=generate id=r1`,
+		`time=14:00:10 level=INFO msg="generation started" id=r1`,
+		`time=14:00:11 level=INFO msg=generate id=r2`,
+		`time=14:00:11 level=INFO msg=generate id=r3`,
+		`time=14:00:12 level=INFO msg="generation progress" id=r1 step=10 total=20`,
+		`time=14:00:20 level=INFO msg="generation done" id=r1`,
+		`time=14:00:20 level=INFO msg="generation started" id=r2`)
+	r := AnalyzeLogs(dir, "").Runs[0]
+	if !r.InGeneration || r.LastStep != "" || r.Done != 1 {
+		t.Fatalf("run %+v", r)
+	}
+	writeLog(t, dir, "dreambridge-20261128-150000.log",
+		`time=15:00:10 level=INFO msg=generate id=r1`,
+		`time=15:00:11 level=INFO msg=generate id=r2`,
+		`time=15:00:12 level=INFO msg="generation started" id=r1`,
+		`time=15:00:13 level=INFO msg="generation done" id=r1`)
+	if r := AnalyzeLogs(dir, "").Runs[0]; r.InGeneration {
+		t.Fatalf("a request that never left the queue counts as running: %+v", r)
 	}
 }
