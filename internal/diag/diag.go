@@ -127,7 +127,7 @@ type rule struct {
 
 var rules = []rule{
 	{regexp.MustCompile(`(?i)cannot make enough memory available`),
-		"The model does not fit in the GPU's memory. GPUs with little memory, like the integrated GPU of an Intel Mac, hit this with SD 1.5 models. Choose CPU only (s), or a smaller model from the download list: Stable Diffusion 1.5 Q4_0, or the SDXS-512 test model."},
+		"The model does not fit in the GPU's memory. GPUs with little memory, like the integrated GPU of an Intel Mac, hit this with SD 1.5 models. Use a smaller model, such as the SDXS-512 test model from the download list, or choose CPU only (s), which works but is slow."},
 	{regexp.MustCompile(`(?i)out ?of ?(device )?memory|outofdevicememory|failed to allocate|cudamalloc failed|insufficient memory|not enough memory|alloc.*fail|0xc0000017|exit status -1073741801`),
 		"The GPU (or the computer) ran out of memory. Try a smaller image size, a smaller or quantized (.gguf) model, or start sd-server with --vae-tiling (dreambridge -model file -- --vae-tiling)."},
 	{regexp.MustCompile(`(?i)bad cpu type|exec format error|not a valid win32 application|%1 is not a valid`),

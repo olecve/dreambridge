@@ -516,11 +516,11 @@ under load on its dedicated GPU ran fine on its integrated GPU and CPU only.
 |---|---|---|---|
 | Apple Silicon Mac, 8 GB | shared with RAM | SD 1.5 fp16 | normal |
 | Apple Silicon Mac, 16 GB or more | shared with RAM | SDXL, or SD 1.5 | normal |
-| Intel Mac with Iris or UHD graphics | about 1.5 GB | SD 1.5 Q4_0, or SDXS | normal |
+| Intel Mac with Iris or UHD graphics | about 1.5 GB | SDXS; SD 1.5 only with CPU only (very slow) | normal for SDXS |
 | Intel Mac with an AMD GPU | 4–8 GB | SD 1.5 fp16 (Metal on AMD GPUs is not tested) | normal |
 | Windows or Linux, GPU with 8 GB or more | 8 GB+ | SD 1.5, SDXL | normal; safe if the computer restarts |
-| Windows or Linux, GPU with 4–6 GB | 4–6 GB | SD 1.5 fp16 or Q4_0 | safe |
-| Only an integrated GPU | shared with RAM | SD 1.5 Q4_0 | integrated GPU on a PC, normal on a Mac |
+| Windows or Linux, GPU with 4–6 GB | 4–6 GB | SD 1.5 fp16 | safe |
+| Only an integrated GPU | shared with RAM | SD 1.5 fp16, or SDXS if it does not fit | integrated GPU on a PC, normal on a Mac |
 | No usable GPU | – | SDXS (1 step, CFG 1) | CPU only |
 
 - A model that does not fit fails with an error such as `cannot make enough memory available` or `out of memory`;
