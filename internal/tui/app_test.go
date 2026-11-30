@@ -1905,3 +1905,14 @@ func TestOnlyAnExplicitYesResetsSettings(t *testing.T) {
 		t.Fatalf("a row tap during the question: resets %d, started %v", b.resets, b.used)
 	}
 }
+
+func TestTheLastModelFromElsewhereIsListed(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	elsewhere := filepath.Join(t.TempDir(), "my-model.gguf") // not in the models folders
+	os.WriteFile(elsewhere, []byte("x"), 0o644)
+	opt.LastModel = elsewhere
+	m := send(newModel(opt), size)
+	if it := m.items[m.cursor]; it.kind != itemLocal || it.path != elsewhere {
+		t.Fatalf("cursor on %+v, want the last model from elsewhere", it)
+	}
+}

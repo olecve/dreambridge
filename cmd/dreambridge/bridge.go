@@ -295,9 +295,13 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Lock()
 	r.cur = c
 	r.choice = &choice
-	remember := choice.ModelPath != "" && choice.ModelPath != r.lastModel
+	last := choice.ModelPath
+	if abs, err := filepath.Abs(last); err == nil && last != "" {
+		last = abs // a relative -model path means nothing from another folder
+	}
+	remember := last != "" && last != r.lastModel
 	if remember {
-		r.lastModel = choice.ModelPath // the picker starts on it next time
+		r.lastModel = last // the picker starts on it next time
 	}
 	r.mu.Unlock()
 	if remember {

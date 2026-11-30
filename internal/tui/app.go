@@ -348,8 +348,17 @@ func (m *model) buildItems(selectPath string) {
 		dirs = append(dirs, m.opt.DownloadDir)
 	}
 	var items []item
+	found := false
 	for _, f := range FindModels(dirs) {
 		items = append(items, item{kind: itemLocal, path: f.Path, size: f.Size, ready: m.opt.SDServer != "", family: modelFamilyOf(f.Path)})
+		found = found || f.Path == selectPath
+	}
+	// A model opened by path from elsewhere (the last model) is not in the
+	// folders: list it first while the file exists, so it can be selected.
+	if !found && selectPath != "" {
+		if st, err := os.Stat(selectPath); err == nil && st.Mode().IsRegular() {
+			items = append([]item{{kind: itemLocal, path: selectPath, size: st.Size(), ready: m.opt.SDServer != "", family: modelFamilyOf(selectPath)}}, items...)
+		}
 	}
 	if m.canDownload() {
 		for _, c := range Catalog {
