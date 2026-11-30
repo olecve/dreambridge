@@ -345,6 +345,7 @@ func writeOfflineReport() int {
 		Version: version, SDServer: findSDServer(), LogPath: last,
 		Sections: []diag.Section{{Title: "Folders", Lines: []string{
 			"models: " + strings.Join(modelDirs(), ", "), "logs: " + logDir(), "outputs: " + outputsDir(),
+			"settings: " + offlineSettingsSummary(settingsPath()),
 		}}, diag.AnalyzeLogs(logDir(), liveLog()).Section()},
 	})
 	if err != nil {

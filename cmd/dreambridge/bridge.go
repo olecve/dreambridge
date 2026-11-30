@@ -1216,13 +1216,27 @@ func (r *bridge) settingsSummary() string {
 	if r.settingsFile == "" {
 		return "not saved"
 	}
-	mode := string(r.savedMode)
-	if mode == "" {
-		mode = "default"
+	return describeSettings(r.settingsFile, r.savedMode, len(r.loras), r.lastModel)
+}
+
+// offlineSettingsSummary describes the settings file for -report, which
+// runs without a bridge: a saved choice may be why dreambridge will not
+// start, so the report must show it too.
+func offlineSettingsSummary(path string) string {
+	s, err := loadSettings(path)
+	if err != nil {
+		return path + " (" + err.Error() + ")"
 	}
-	last := r.lastModel
+	return describeSettings(path, s.Mode, len(s.LoRAs), s.LastModel)
+}
+
+func describeSettings(path string, mode tui.GPUMode, loras int, last string) string {
+	m := string(mode)
+	if m == "" {
+		m = "default"
+	}
 	if last == "" {
 		last = "none"
 	}
-	return fmt.Sprintf("%s (gpu mode %s, %d LoRAs, last model %s)", r.settingsFile, mode, len(r.loras), last)
+	return fmt.Sprintf("%s (gpu mode %s, %d LoRAs, last model %s)", path, m, loras, last)
 }

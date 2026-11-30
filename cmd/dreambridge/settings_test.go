@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -141,5 +142,17 @@ func TestConcurrentSavesKeepTheLatestChoice(t *testing.T) {
 	s, _ := loadSettings(path)
 	if got := b.LoRAs(); len(s.LoRAs) != 1 || s.LoRAs[0].Rel != got[0].Rel {
 		t.Fatalf("saved %+v, bridge has %+v", s.LoRAs, got)
+	}
+}
+
+func TestTheOfflineReportDescribesTheSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	saveSettings(path, settings{Mode: tui.ModeIGPU, LoRAs: []savedLoRA{{Rel: "a.safetensors", Weight: 1}}, LastModel: "/m/x.gguf"})
+	if got := offlineSettingsSummary(path); !strings.Contains(got, "gpu mode igpu, 1 LoRAs, last model /m/x.gguf") {
+		t.Fatalf("summary %q", got)
+	}
+	os.WriteFile(path, []byte("{broken"), 0o600)
+	if got := offlineSettingsSummary(path); !strings.Contains(got, "damaged") {
+		t.Fatalf("a damaged file should say so: %q", got)
 	}
 }
