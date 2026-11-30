@@ -93,6 +93,10 @@ type Request struct {
 	// Kind is the type of file expected: a model (the zero value), an
 	// upscaler (UpscalerExts) or a LoRA (LoRAExts).
 	Kind Kind
+
+	// inferred is set when FileName came from the server, not the caller,
+	// so a retry that starts over checks the server's name again.
+	inferred bool
 }
 
 // Kind is the type of file a download must be.
@@ -326,6 +330,14 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "text/html") {
 		return "", ErrWebPage
 	}
+	// A name learned from the server on an earlier attempt: when this one
+	// starts the file over, it must still be that file, or another file
+	// (a ZIP, a newer model) would be saved under the old name.
+	if req.inferred && resp.StatusCode == http.StatusOK {
+		if got := nameFromResponse(resp); got != name {
+			return "", fmt.Errorf("the link now gives another file (%s instead of %s); start the download again", got, name)
+		}
+	}
 
 	if name == "" {
 		name = nameFromResponse(resp)
@@ -341,10 +353,10 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 		// ask again with a range, so pasted links resume too.
 		if have, _ := resumable(dest, req.URL); have > 0 {
 			resp.Body.Close()
-			req.FileName = name
+			req.FileName, req.inferred = name, true
 			return d.fetchOnce(ctx, req, progress)
 		}
-		req.FileName = name // a retry resumes this file
+		req.FileName, req.inferred = name, true // a retry resumes this file
 	}
 
 	done := int64(0)

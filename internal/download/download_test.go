@@ -588,3 +588,28 @@ func TestADiskErrorIsNotRetried(t *testing.T) {
 		t.Fatalf("err %v after %d requests: a disk error is final", err, hits.Load())
 	}
 }
+
+func TestARetryChecksALearnedNameAgain(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Header().Set("Content-Disposition", `attachment; filename="model.gguf"`)
+			w.Header().Set("Content-Length", "20")
+			w.Write([]byte("0123456789")) // cut short
+			return
+		}
+		// The retry ignores the range and sends another file in full.
+		w.Header().Set("Content-Disposition", `attachment; filename="archive.zip"`)
+		w.Write([]byte("PK zip bytes"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	d := &Downloader{RetryWait: func(int) time.Duration { return time.Millisecond }}
+	_, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/dl?id=1", Dir: dir}, nil)
+	if err == nil || !strings.Contains(err.Error(), "the link now gives another file (archive.zip instead of model.gguf)") {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "model.gguf")); err == nil {
+		t.Fatal("another file was saved as model.gguf")
+	}
+}
