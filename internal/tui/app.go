@@ -99,6 +99,7 @@ type model struct {
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
 	pressed      *target       // what a press is on, until its release
+	frameFooter  *footer       // the footer of the frame View is building
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
 	showAnalysis bool          // the analysis view instead of the dashboard

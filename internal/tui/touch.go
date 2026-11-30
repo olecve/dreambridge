@@ -57,8 +57,19 @@ func (f footer) lines(width int) []string {
 	return append(append([]string(nil), f.above...), keyBarLines(width, f.pairs...)...)
 }
 
-// footer returns the current screen's footer.
+// footer returns the current screen's footer. While View builds a frame it
+// returns the one footer computed for that frame, so the key bar drawn and
+// the one taps are matched against are the same, even if a failure is
+// recorded meanwhile.
 func (m model) footer() footer {
+	if m.frameFooter != nil {
+		return *m.frameFooter
+	}
+	return m.liveFooter()
+}
+
+// liveFooter builds the footer from the current state.
+func (m model) liveFooter() footer {
 	switch {
 	case m.modeMenu:
 		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "choose", "esc", "cancel"}}

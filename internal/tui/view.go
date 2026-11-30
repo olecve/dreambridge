@@ -14,6 +14,8 @@ import (
 )
 
 func (m model) View() tea.View {
+	f := m.liveFooter()
+	m.frameFooter = &f // m is View's own copy: this frame only
 	var content string
 	area, rows := areaNone, map[int]int(nil)
 	switch {
@@ -38,7 +40,7 @@ func (m model) View() tea.View {
 	default:
 		content = m.viewRun()
 	}
-	hits := &hitMap{footer: m.footer(), width: m.width, height: m.height, area: area, rows: rows}
+	hits := &hitMap{footer: f, width: m.width, height: m.height, area: area, rows: rows}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	if !m.opt.NoMouse {

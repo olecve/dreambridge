@@ -1470,3 +1470,47 @@ func TestADragOffTheSelectedRowDoesNotChooseIt(t *testing.T) {
 		t.Fatal("a drag that ends elsewhere must not choose the row")
 	}
 }
+
+// failingLater is a backend whose first failure appears while a frame is
+// being drawn, between drawing the key bar and building its hit map.
+type failingLater struct {
+	*fakeBackend
+	calls int
+}
+
+func (f *failingLater) Failures() []diag.Failure {
+	f.calls++
+	if f.calls > 1 {
+		return []diag.Failure{{Kind: diag.KindGenerate, Error: "boom"}}
+	}
+	return nil
+}
+
+func TestAFrameDrawsAndMatchesOneFooter(t *testing.T) {
+	fl := &failingLater{fakeBackend: &fakeBackend{}}
+	opt := testOptions(t, fl.fakeBackend)
+	opt.Backend = fl
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	m := send(newModel(opt), size)
+	fl.calls = 0
+	before := m.liveFooter() // no failure yet: what the frame's key bar shows
+	fl.calls = 0
+	v := m.View() // the failure appears while this frame is drawn
+	if strings.Contains(v.Content, " f  failures") {
+		t.Fatalf("the frame drew a key from state read after its footer")
+	}
+	for _, z := range keyZones(m.width, before.pairs...) {
+		if z.key != "a" {
+			continue
+		}
+		top := m.height - len(before.lines(m.width))
+		press := tea.MouseClickMsg{X: (z.x0 + z.x1) / 2, Y: top + z.line, Button: tea.MouseLeft}
+		m = sendMouse(m, v, press, tea.MouseReleaseMsg(press))
+		if !m.showAnalysis || m.showFails {
+			t.Fatalf("tapping the drawn analysis key: analysis %v, failures %v", m.showAnalysis, m.showFails)
+		}
+		return
+	}
+	t.Fatal("no analysis key")
+}
