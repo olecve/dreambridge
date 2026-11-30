@@ -162,6 +162,8 @@ var rules = []rule{
 		"The link opens a web page, not the file. Copy the file's download link instead."},
 	{regexp.MustCompile(`(?i)permission denied|access is denied|read-only file system`),
 		"dreambridge may not write there. Check the folder's permissions, or move the dreambridge folder somewhere you own, such as your home folder."},
+	{regexp.MustCompile(`(?i)download stalled|download interrupted|download incomplete`),
+		"The connection kept dropping or stalling, even after resuming by itself several times. On Wi-Fi: turn off power saving for the Wi-Fi adapter (Device Manager, the adapter, Power Management), keep the computer from sleeping and plugged in, or use a cable. Then choose the download again: it resumes from where it stopped."},
 	{regexp.MustCompile(`(?i)no space left|disk full|not enough space`),
 		"The disk is full. Free some space; model files are large."},
 }
