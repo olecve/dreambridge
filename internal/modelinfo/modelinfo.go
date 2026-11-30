@@ -137,11 +137,16 @@ func LoRAFamily(path string) Family {
 			if f := byMetadata(h.metadata); f != Unknown {
 				return f
 			}
+			// A second text encoder and a UNet: SDXL. SD 3 also has a
+			// second text encoder, but a transformer instead of a UNet.
+			var te2, unet bool
 			for name := range h.tensors {
-				// Only SDXL has a second text encoder.
-				if n := strings.ToLower(name); strings.Contains(n, "lora_te2_") || strings.Contains(n, "text_encoder_2") {
-					return SDXL
-				}
+				n := strings.ToLower(name)
+				te2 = te2 || strings.Contains(n, "lora_te2_") || strings.Contains(n, "text_encoder_2")
+				unet = unet || strings.Contains(n, "lora_unet_") || strings.HasPrefix(n, "unet.")
+			}
+			if te2 && unet {
+				return SDXL
 			}
 		}
 	}

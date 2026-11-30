@@ -71,7 +71,14 @@ func TestLoRAFamily(t *testing.T) {
 		}, nil, SDXL},
 		{"meta-only.safetensors", map[string][]int64{"x": {1}}, map[string]string{"ss_base_model_version": "sdxl_base_v1-0"}, SDXL},
 		{"meta-sd15.safetensors", map[string][]int64{"x": {1}}, map[string]string{"modelspec.architecture": "stable-diffusion-v1/lora"}, SD15},
-		{"te2-only.safetensors", map[string][]int64{"lora_te2_text_model_encoder_layers_0_mlp_fc1.lora_down.weight": {8, 1280}}, nil, SDXL},
+		{"te2-unet.safetensors", map[string][]int64{
+			"lora_te2_text_model_encoder_layers_0_mlp_fc1.lora_down.weight": {8, 1280},
+			"lora_unet_output_blocks_0_1_proj_in.lora_down.weight":          {8, 1280},
+		}, nil, SDXL},
+		{"sd3.safetensors", map[string][]int64{
+			"text_encoder_2.text_model.encoder.layers.0.mlp.fc1.lora_A.weight": {8, 1280},
+			"transformer.transformer_blocks.0.attn.to_k.lora_A.weight":         {8, 1536},
+		}, nil, Unknown}, // a second text encoder, but no UNet: not SDXL
 	}
 	for _, c := range cases {
 		path := writeSafetensors(t, c.name, c.tensors, c.meta)
