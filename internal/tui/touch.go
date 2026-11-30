@@ -28,6 +28,10 @@ func keyMsg(name string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyLeft}
 	case "right", "→":
 		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "pgup":
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
 	case "ctrl+c":
 		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	case "ctrl+u":
@@ -75,10 +79,12 @@ func (m model) footer() footer {
 // liveFooter builds the footer from the current state.
 func (m model) liveFooter() footer {
 	switch {
+	case m.menu != nil:
+		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "choose", "esc", "back"}}
 	case m.modeMenu:
 		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "choose", "esc", "cancel"}}
 	case m.loras != nil:
-		return footer{pairs: []string{"↑", "up", "↓", "down", "space", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "close"}}
+		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "back"}}
 	case m.screen == screenPicker:
 		switch {
 		case m.dl != nil:
@@ -88,8 +94,9 @@ func (m model) liveFooter() footer {
 		case m.confirmReset:
 			return footer{above: []string{bannerStyle.Render(" Reset settings to defaults: normal GPU mode, no LoRAs, no last model? ")}, pairs: []string{"y", "yes", "n", "no"}}
 		}
-		pairs := []string{"↑", "up", "↓", "down", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan", "x", "reset settings"}
-		if m.canBack {
+		// The main keys; everything else is in the menu (?).
+		pairs := []string{"↑", "up", "↓", "down", "enter", "choose", "?", "menu"}
+		if m.getView || m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}
 		return footer{pairs: append(pairs, "q", "quit")}
@@ -97,18 +104,14 @@ func (m model) liveFooter() footer {
 	if m.confirmQuit {
 		return footer{above: []string{bannerStyle.Render(" Stop dreambridge and sd-server? ")}, pairs: []string{"y", "yes", "n", "no"}}
 	}
-	full := "full log"
-	if m.logFull {
-		full = "dashboard"
+	if m.showFails || m.showAnalysis || m.logFull {
+		// The same Back everywhere, wide enough to tap, and page keys for
+		// long text.
+		return footer{pairs: []string{"esc", "back", "↑", "up", "↓", "down", "pgup", "page up", "pgdown", "page down"}}
 	}
-	pairs := []string{"t", "test image", "s", "GPU mode", "w", "LoRAs", "d", "report", "o", "outputs", "m", "change model", "l", full}
-	if len(m.opt.Backend.Failures()) > 0 {
-		pairs = append(pairs, "f", "failures")
-	}
-	if m.opt.Analyze != nil {
-		pairs = append(pairs, "a", "analysis")
-	}
-	return footer{pairs: append(pairs, "↑", "log up", "↓", "log down", "q", "quit")}
+	// The main keys, the same however many failures: the rest, the
+	// diagnostics included, is in the menu (?).
+	return footer{pairs: []string{"t", "test image", "m", "change model", "?", "menu", "q", "quit"}}
 }
 
 // hitMap is what one drawn frame shows where: its key bar and, for a
@@ -134,6 +137,7 @@ const (
 	areaPicker
 	areaLoRAs
 	areaModes
+	areaMenu
 )
 
 // target is what a tap hits: a key of the key bar, or a row of a list.
@@ -239,7 +243,12 @@ func (m model) tapped(t target) (tea.Model, tea.Cmd) {
 			return m.Update(keyMsg("space")) // a tap on the selected LoRA turns it on or off
 		}
 		m.loras.cursor = t.row
-	case t.area == areaPicker && m.screen == screenPicker && !m.modeMenu && m.loras == nil && !m.confirmReset:
+	case t.area == areaMenu && m.menu != nil:
+		if t.row == m.menu.cursor {
+			return m.runMenuEntry(t.row)
+		}
+		m.menu.cursor = t.row
+	case t.area == areaPicker && m.screen == screenPicker && !m.modeMenu && m.loras == nil && m.menu == nil && !m.confirmReset:
 		if t.row == m.cursor {
 			return m.Update(keyMsg("enter"))
 		}

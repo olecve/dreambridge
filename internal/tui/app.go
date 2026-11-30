@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,7 @@ const (
 	itemUpscalerCatalog // an upscaler to download
 	itemLoRA            // an installed LoRA
 	itemLoRACatalog     // a LoRA to download
+	itemGet             // opens the list of models, LoRAs and upscalers to get
 )
 
 // item is one row of the model picker.
@@ -104,10 +106,13 @@ type model struct {
 	gpus         []sysstat.GPU
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
+	menu         *actionMenu   // the menu (?), while it is open
 	pressed      *target       // what a press is on, until its release
 	frameFooter  *footer       // the footer of the frame View is building
 	confirmPath  string        // a path entered once despite a LoRA warning
 	confirmReset bool          // the picker asks whether to reset the settings
+	getView      bool          // the picker lists what to download, not the models to start
+	extraModel   string        // a model from outside the folders (the last model), kept in the list
 	pathWarn     []string      // that warning, shown under the path input
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
@@ -305,6 +310,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.note, m.noteErr = "Saved "+msg.path+". "+upscalerNote, false
 			m.buildItems(msg.path)
 		} else {
+			m.getView = false // back to the models, on the new one
 			m.note, m.noteErr = "Saved "+msg.path+". Press Enter to start it.", false
 			m.buildItems(msg.path)
 		}
@@ -333,6 +339,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.loras != nil {
 			return m.loraMenuKey(msg)
 		}
+		if m.menu != nil {
+			return m.menuKey(msg)
+		}
 		if m.screen == screenPicker {
 			return m.pickerKey(msg)
 		}
@@ -354,12 +363,51 @@ func (m *model) buildItems(selectPath string) {
 		found = found || f.Path == selectPath
 	}
 	// A model opened by path from elsewhere (the last model) is not in the
-	// folders: list it first while the file exists, so it can be selected.
-	if !found && selectPath != "" {
-		if st, err := os.Stat(selectPath); err == nil && st.Mode().IsRegular() {
-			items = append([]item{{kind: itemLocal, path: selectPath, size: st.Size(), ready: m.opt.SDServer != "", family: modelFamilyOf(selectPath)}}, items...)
+	// folders: list it first while the file exists, so it can be selected,
+	// and keep it there when the list is built again (Back, a rescan).
+	if !found && selectPath != "" && !isAddon(selectPath) {
+		m.extraModel = selectPath
+	}
+	if extra := m.extraModel; extra != "" && !slices.ContainsFunc(items, func(it item) bool { return it.path == extra }) {
+		if st, err := os.Stat(extra); err == nil && st.Mode().IsRegular() {
+			items = append([]item{{kind: itemLocal, path: extra, size: st.Size(), ready: m.opt.SDServer != "", family: modelFamilyOf(extra)}}, items...)
 		}
 	}
+	if m.getView {
+		items = m.getItems(dirs)
+	} else {
+		if len(m.getItems(dirs)) > 0 { // offered only with something to show
+			items = append(items, item{kind: itemGet})
+		}
+		if m.opt.SDServer != "" {
+			items = append(items, item{kind: itemPath})
+		}
+		items = append(items, item{kind: itemFake})
+	}
+	m.items = items
+
+	m.cursor = 0
+	for i, it := range items {
+		if selectPath != "" && it.path == selectPath {
+			m.cursor = i
+			return
+		}
+	}
+	// With no local models, start on "Get…" (or the first download there).
+	if selectPath == "" && (len(items) == 0 || items[0].kind != itemLocal) {
+		for i, it := range items {
+			if it.kind == itemCatalog || it.kind == itemGet {
+				m.cursor = i
+				return
+			}
+		}
+	}
+}
+
+// getItems lists what the picker's "Get" list offers: models to download,
+// a pasted link, and the upscalers and LoRAs, installed and to download.
+func (m *model) getItems(dirs []string) []item {
+	var items []item
 	if m.canDownload() {
 		for _, c := range Catalog {
 			if _, err := os.Stat(filepath.Join(m.opt.DownloadDir, c.File)); err == nil {
@@ -397,26 +445,21 @@ func (m *model) buildItems(selectPath string) {
 			}
 		}
 	}
-	if m.opt.SDServer != "" {
-		items = append(items, item{kind: itemPath})
-	}
-	items = append(items, item{kind: itemFake})
-	m.items = items
+	return items
+}
 
-	m.cursor = 0
-	for i, it := range items {
-		if selectPath != "" && it.path == selectPath {
+// isAddon reports whether path is a LoRA or an upscaler, not a model.
+func isAddon(path string) bool {
+	dir := filepath.Base(filepath.Dir(path))
+	return dir == LoRAsDir || dir == UpscalersDir
+}
+
+// selectKind moves the cursor to the first item of kind k, if any.
+func (m *model) selectKind(k itemKind) {
+	for i, it := range m.items {
+		if it.kind == k {
 			m.cursor = i
 			return
-		}
-	}
-	// With no local models, start on the first download.
-	if selectPath == "" && (len(items) == 0 || items[0].kind != itemLocal) {
-		for i, it := range items {
-			if it.kind == itemCatalog {
-				m.cursor = i
-				return
-			}
 		}
 	}
 }
@@ -453,20 +496,41 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "up", "k":
-		m.cursor = (m.cursor - 1 + len(m.items)) % len(m.items)
+		if len(m.items) > 0 {
+			m.cursor = (m.cursor - 1 + len(m.items)) % len(m.items)
+		}
 	case "down", "j", "tab":
-		m.cursor = (m.cursor + 1) % len(m.items)
+		if len(m.items) > 0 {
+			m.cursor = (m.cursor + 1) % len(m.items)
+		}
 	case "r":
 		m.buildItems("")
 		m.note = ""
 	case "x":
 		m.confirmReset = true
 		return m, nil
+	case "?":
+		return m.openMenu(), nil
+	case "g":
+		if !m.getView {
+			for i, it := range m.items {
+				if it.kind == itemGet {
+					m.cursor = i
+					return m.choose()
+				}
+			}
+		}
 	case "w":
 		return m.openLoRAMenu(), nil
 	case "s":
 		return m.openModeMenu(), nil
 	case "esc":
+		if m.getView { // back from the "Get" list to the models
+			m.getView, m.note = false, ""
+			m.buildItems("")
+			m.selectKind(itemGet) // where the Get list was opened
+			return m, nil
+		}
 		if m.canBack {
 			m.screen = screenRun
 		}
@@ -483,9 +547,16 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) choose() (tea.Model, tea.Cmd) {
+	if m.cursor >= len(m.items) {
+		return m, nil
+	}
 	it := m.items[m.cursor]
 	m.note = ""
 	switch it.kind {
+	case itemGet:
+		m.getView = true
+		m.buildItems("")
+		return m, nil
 	case itemLocal:
 		if !it.ready {
 			m.note, m.noteErr = "sd-server was not found, so models cannot run. Choose the fake engine, or see README.md.", true
@@ -676,6 +747,8 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
+	case "?":
+		return m.openMenu(), nil
 	case "w":
 		return m.openLoRAMenu(), nil
 	case "s":

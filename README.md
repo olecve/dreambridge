@@ -199,31 +199,35 @@ console; use one of the others there.)
 Started with no flags (or by double-click), it opens the model picker:
 
 ```
-dreambridge v0.0.3  Choose a model
+dreambridge v0.0.13  Choose a model
+
+GPU mode: normal  (s: change it if the computer or the graphics driver crashes under load)
 
 Models on this computer
-› sdxs-512-tinySDdistilled_Q8_0.gguf                651 MB  C:\dreambridge\models
+› sdxs-512-tinySDdistilled_Q8_0.gguf          651 MB  SD 1.5
+  CyberRealisticXLPlay_V10.safetensors       6.46 GB  SDXL
 
-Download
-  ⬇ Stable Diffusion 1.5                          2.0 GB  the classic base model; 512x512, 20 steps, CFG 7
-  ⬇ CyberRealistic (SD 1.5, final)                2.0 GB  photorealistic; 512x768, 25-30 steps, CFG 5
-  ⬇ SDXL base 1.0                                 6.5 GB  better quality, needs ~8 GB of GPU memory; 1024x1024
-  ⬇ Paste a link…                                         Hugging Face, Civitai or a direct link
+More
+  ⬇ Get models, LoRAs and upscalers…
+  Open a model file…
+  Fake engine
+  C:\dreambridge\models\sdxs-512-tinySDdistilled_Q8_0.gguf
 
-Other
-  Enter a path to a model file…
-  Fake engine                                             test images, no model needed
-
- ↑↓  move   enter  choose   r  rescan   q  quit
+ ↑  up   ↓  down   enter  choose   ?  menu   q  quit
 ```
 
+The picker is for choosing a model. The line under the list tells more about the selected row: its folder, or what a
+download is good for.
+
 - **Models on this computer:** model files found in `models` folders next to `dreambridge`, in the current folder and
-  in your home folder. `sd-server` is looked for in a `sdcpp` folder next to `dreambridge` (or in `third_party/` of a
-  source checkout).
-- **Download:** see [Download models](#download-models). The download runs inside the picker with a progress bar;
-  `esc` stops it and choosing it again resumes.
-- **Enter a path:** type or paste a path, or drag a file into the window.
+  in your home folder, each with its family (SD 1.5, SDXL…). `sd-server` is looked for in a `sdcpp` folder next to
+  `dreambridge` (or in `third_party/` of a source checkout).
+- **Get models, LoRAs and upscalers** (or `g`): a second list with the models to download, a **Paste a link…** entry,
+  and the upscalers and LoRAs, installed or to download. See [Download models](#download-models). The download runs
+  there with a progress bar; `esc` stops it and choosing it again resumes. `esc` goes back to the models.
+- **Open a model file:** type or paste a path, or drag a file into the window.
 - **Fake engine:** test images with no model, to check that a client can connect.
+- **Menu** (`?`): GPU mode, LoRAs, Get, Rescan the model folders, Reset settings.
 
 With `-model` or `-engine` on the command line, the picker is skipped.
 
@@ -248,7 +252,7 @@ Requests
 ───────────────────────────────────────────────────────────────────────────────
 Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-122349.log
   ...
- t  test image   o  outputs   m  change model   l  full log   a  analysis   ↑↓  scroll log   q  quit
+ t  test image   m  change model   ?  menu   q  quit
 ```
 
 ### Saved settings
@@ -257,19 +261,26 @@ Your choices in the terminal UI survive a restart: the **GPU mode**, the **activ
 the **last model** you started (the picker starts with it selected; it does not start by itself). They are saved in
 `settings.json` next to the `logs` folder, only when you change them. A mode flag (`-safe`, `-cpu-only`, `-igpu`)
 and the automatic safe mode after a crash apply to that run only and are not saved. To go back to the defaults
-(normal GPU mode, no LoRAs, no last model), press `x` in the picker and confirm, or start with `-reset-settings`.
+(normal GPU mode, no LoRAs, no last model), choose **Reset settings** in the picker's menu (`?`, or press `x`) and confirm, or start with
+`-reset-settings`.
 The diagnostics report shows the file and what it holds.
 
 **Touchscreen and mouse** (for example a handheld PC without a keyboard): tap a key in the key bar to press it; the
-bar wraps onto more lines on a narrow screen, so every key stays reachable. In a list (the picker, the LoRA menu, the
-GPU mode menu), the first tap on a row selects it and a tap on the selected row chooses it, like Enter. Swipe or turn
+bar keeps only the main keys, and `?` opens the menu with all the others. It wraps onto more lines on a narrow screen,
+so every key stays reachable. In a list (the picker, the menu, the LoRA menu, the GPU mode menu), the first tap on a row selects it and a tap on the selected row chooses it, like Enter. Swipe or turn
 the mouse wheel to move through lists and scroll the log. Typing a path or a link needs the on-screen keyboard
 (Windows: the touch keyboard button in the taskbar). Mouse input stops a plain drag from selecting text in the
 terminal; hold Shift to select, or start with `-no-mouse`. On a handheld, the buttons can also be mapped to keys
 (for example the D-pad to the arrow keys, A to Enter, B to Esc).
 
+The key bar shows the main keys: `t`, `m`, `?` and `q`. **`?` opens the menu** with every other action of the screen
+and its key: GPU mode, LoRAs, change model, test image, open the outputs folder, and **Diagnostics** (full log,
+failures, analysis, report). Choose one with the arrow keys and Enter, a tap, or its key. All the keys below also
+work without the menu.
+
 | Key | Action |
 |---|---|
+| `?` | The **menu**; `esc` closes it |
 | `w` | **LoRAs:** turn LoRAs on or off and set their weights (see [LoRAs](#loras)) |
 | `s` | **GPU mode** menu: normal, safe, integrated GPU, CPU only; choosing one restarts the model (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `t` | **Test:** generate one image through dreambridge's own API and save it in the `outputs` folder (see below) |
@@ -322,7 +333,7 @@ an outdated driver, an undervolt, or too much heat. The GPU mode sets how much `
 | **integrated GPU** | `--backend vulkanN` (the built-in GPU, found with `sd-server --list-devices`) | Runs on the computer's built-in GPU instead of the dedicated one: far less power, still much faster than the CPU. Offered only when the computer has one. dreambridge looks for it when you open the GPU mode menu, not at startup, since the check loads the GPU driver |
 | **CPU only** | `--backend cpu --vae-tiling` | The GPU is not used at all. Slow (minutes per SD 1.5 image), but it works when the GPU crashes the computer, and it shows whether the GPU is the cause |
 
-- `s` opens a menu with the four modes and what each does; pick one with the arrow keys and Enter. From the model
+- `s` (or **GPU mode** in the menu, `?`) opens a menu with the four modes and what each does; pick one with the arrow keys and Enter. From the model
   picker it applies to the next model; from the dashboard the running model restarts with it. The integrated GPU is
   shown as not available on computers without one.
 - Start in a mode with `-safe`, `-igpu` or `-cpu-only`. Your own sd-server arguments after `--` come after the mode's, so
@@ -498,8 +509,8 @@ devices are on the same network (some guest Wi-Fi networks block devices from se
 
 ### Download models
 
-The model picker lists predefined models under **Download**, all public files on Hugging Face, and a **Paste a
-link…** entry: SDXS-512, Stable Diffusion 1.5, CyberRealistic, SDXL base 1.0, and these non-anime styles:
+**⬇ Get models, LoRAs and upscalers…** in the model picker (or `g`) lists predefined models under **Models to
+download**, all public files on Hugging Face, and a **Paste a link…** entry: SDXS-512, Stable Diffusion 1.5, CyberRealistic, SDXL base 1.0, and these non-anime styles:
 
 | Model | Size | Use |
 |---|---|---|
@@ -524,7 +535,7 @@ retro look, generate with a pixel art model and reduce the result to that machin
   for 30 seconds, resumes by itself from where it stopped, up to five times with pauses of 2 to 30 seconds; the line
   under the progress bar says so ("connection stalled …; resuming in 4s (2/5)"). Only a lasting problem stops it. If
   it keeps happening, turn off power saving for the Wi-Fi adapter and keep the computer from sleeping.
-- When it finishes, the picker lists the new model and selects it; press Enter to start it.
+- When it finishes, the picker goes back to the models, with the new one selected; press Enter to start it.
 - **Fits this GPU?** The picker marks each predefined model `✓ fits` or `too big for this GPU`, and on a model that
   does not fit, says how much GPU memory it needs. The GPU's memory comes from `system_profiler` on a Mac (an Intel
   Mac's VRAM; two thirds of the RAM on Apple Silicon, about what Metal gives one program), the dedicated memory on
@@ -540,15 +551,15 @@ A LoRA is a small add-on file (usually 10–300 MB) that teaches a model a style
 pixel art, without replacing the model. It is applied on top of the model at a chosen weight.
 
 - **Where they go:** a `loras` folder inside a models folder, for example `models/loras/` (subfolders are fine). The
-  picker lists them in their own **LoRAs** group and offers some to download, each named with its model family:
+  picker's Get list (`g`) shows them in their own **LoRAs** group and offers some to download, each named with its model family:
 
   | For | LoRAs to download (trigger words in the prompt) |
   |---|---|
   | SDXL models (CyberRealistic XL, DreamShaper XL, SDXL base) | Pixel Art XL (`pixel art`), Pixel Art Redmond (`Pixel Art, PixArFK`), Stickers (`Stickers, sticker`), 3D Render (`3D Render Style, 3DRenderAF`), Clay Animation (`Clay Animation, Clay`), Toy (`FnkRedmAF`), Icons (`icredm`) |
   | SD 1.5 models (SD 1.5, CyberRealistic, the pixel art models, Openjourney) | Pixel Art (`Pixel Art`), Stickers (`Stickers`), Clay Animation (`Clay Animation`), Icons (`icons`), Storybook (`KidsRedmAF`) |
 
-- **Choosing them:** the API has no LoRA field, so clients cannot choose LoRAs; press `w` (in the picker or on the dashboard). Space
-  turns a LoRA on (at weight 0.8) or off; ← and → change its weight in steps of 0.1. Active LoRAs apply to every
+- **Choosing them:** the API has no LoRA field, so clients cannot choose LoRAs; press `w` (in the picker or on the dashboard), or
+  choose **LoRAs** in the menu (`?`). Enter or Space turns a LoRA on (at weight 0.8) or off; ← and → change its weight in steps of 0.1. Active LoRAs apply to every
   generation from the next one, and the dashboard shows them. They stay chosen while dreambridge runs, also across
   model switches, but not after a restart.
 - **Matching the model:** a LoRA works only with its model family: SD 1.5 LoRAs with SD 1.5 models, SDXL LoRAs (like
@@ -578,8 +589,8 @@ pixel art, without replacing the model. It is applied on top of the model at a c
 A client sends an image to `/upscale` and gets it back 4× larger. The upscaler is a separate,
 small model; the client chooses which one each time, from the list dreambridge offers.
 
-- **Where they go:** an `upscalers` folder inside a models folder, for example `models/upscalers/`. The picker lists
-  them in their own **Upscalers** group and does not offer them as diffusion models. A link there must point to a
+- **Where they go:** an `upscalers` folder inside a models folder, for example `models/upscalers/`. The picker's Get list
+  (`g`) shows them in their own **Upscalers** group and does not offer them as diffusion models. A link there must point to a
   file inside the same models folder: `sd-server` loads upscalers only from there, so other links are not listed.
 - **Download:** the Upscalers group offers three that `sd-server` runs (each checked in a real `sd-server`):
 

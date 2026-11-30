@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,14 +196,44 @@ var size = tea.WindowSizeMsg{Width: 120, Height: 40}
 func TestPickerListsModelsDownloadsAndFake(t *testing.T) {
 	m := send(newModel(testOptions(t, &fakeBackend{})), size)
 	text := screenText(m)
-	for _, want := range []string{"Choose a model", "local-model.gguf", "⬇ " + Catalog[0].Name, "⬇ Paste a link", "Fake engine", "enter choose"} {
+	for _, want := range []string{"Choose a model", "local-model.gguf", "⬇ Get models, LoRAs and upscalers…", "Open a model file…", "Fake engine", "enter choose"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "Paste a link") || strings.Contains(text, Catalog[0].Name) {
+		t.Errorf("downloads belong in the Get list, not the main one:\n%s", text)
+	}
 	if m.items[m.cursor].kind != itemLocal {
 		t.Fatalf("cursor should start on the local model, is on %v", m.items[m.cursor].kind)
 	}
+	m = openGet(t, m)
+	text = screenText(m)
+	for _, want := range []string{"⬇ " + Catalog[0].Name, "⬇ Paste a link"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in the Get list:\n%s", want, text)
+		}
+	}
+	if m = send(m, key("esc")); m.getView {
+		t.Fatal("esc goes back to the models")
+	}
+}
+
+// openGet opens the picker's "Get" list, as choosing "Get models…" does.
+func openGet(t *testing.T, m model) model {
+	t.Helper()
+	for i, it := range m.items {
+		if it.kind == itemGet {
+			m.cursor = i
+			m = send(m, key("enter"))
+			if !strings.Contains(screenText(m), "Get models, LoRAs and upscalers") {
+				t.Fatalf("the Get list should say what it is:\n%s", screenText(m))
+			}
+			return m
+		}
+	}
+	t.Fatal("no Get row in the picker")
+	return m
 }
 
 func TestPickerStartsLocalModel(t *testing.T) {
@@ -256,6 +287,7 @@ func TestPasteLinkStartsDownload(t *testing.T) {
 		return path, os.WriteFile(path, []byte("x"), 0o644)
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemLink {
 			m.cursor = i
@@ -286,6 +318,7 @@ func TestCatalogDownloadErrorIsShown(t *testing.T) {
 		return "", errors.New("HTTP 404")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -477,8 +510,8 @@ func TestDashboardShowsFailuresAndDetails(t *testing.T) {
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	m := send(newModel(opt), size, startedMsg{})
-	if strings.Contains(screenText(m), "f failures") {
-		t.Fatal("failures key shown without failures")
+	if strings.Contains(screenText(send(m, key("?"))), "Failures") {
+		t.Fatal("the menu offers failures without failures")
 	}
 	b.mu.Lock()
 	b.fails = append(b.fails, diag.Failure{
@@ -487,10 +520,13 @@ func TestDashboardShowsFailuresAndDetails(t *testing.T) {
 	})
 	b.mu.Unlock()
 	text := screenText(m)
-	for _, want := range []string{"⚠ 12:31:00 crash: sd-server exited: exit status 1", "→ The GPU ran out of memory.", "f failures"} {
+	for _, want := range []string{"⚠ 12:31:00 crash: sd-server exited: exit status 1", "→ The GPU ran out of memory."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("dashboard missing %q:\n%s", want, text)
 		}
+	}
+	if text := screenText(send(m, key("?"))); !strings.Contains(text, "Failures") {
+		t.Errorf("the menu lacks the failures:\n%s", text)
 	}
 	text = screenText(send(m, key("f")))
 	for _, want := range []string{"Failures", "model: m.gguf", "likely cause: The GPU ran out of memory.", "ErrorOutOfDeviceMemory"} {
@@ -510,6 +546,7 @@ func TestDownloadFailureIsRecorded(t *testing.T) {
 		return "", errors.New("HTTP 401: this file needs a login")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -593,6 +630,7 @@ func TestStoppedDownloadIsNotAFailure(t *testing.T) {
 		return "", ctx.Err()
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -757,8 +795,11 @@ func TestAnalysisScreen(t *testing.T) {
 	m := newModel(opt)
 	m = run(t, send(m, size, startedMsg{}), m.analyze())
 	text := screenText(m)
-	if !strings.Contains(text, "⚠ Analysis: The run of Nov 1 ended abruptly. (+1 more) (a: details)") || !strings.Contains(text, "a analysis") {
+	if !strings.Contains(text, "⚠ Analysis: The run of Nov 1 ended abruptly. (+1 more) (a: details)") {
 		t.Fatalf("dashboard:\n%s", text)
+	}
+	if text := screenText(send(m, key("?"))); !strings.Contains(text, "Analysis") {
+		t.Fatalf("the menu lacks the analysis:\n%s", text)
 	}
 	next, cmd := m.Update(key("a"))
 	m = run(t, next.(model), cmd)
@@ -879,6 +920,7 @@ func TestPickerMarksWhichModelsFitTheGPU(t *testing.T) {
 	m := newModel(opt)
 	msg := m.readGPUMemory()()
 	m = send(m, size, msg)
+	m = openGet(t, m)
 	text := screenText(m)
 	for _, want := range []string{"marks for Intel Iris Plus Graphics: about 1.5 GB", "✓ fits", "too big for this GPU"} {
 		if !strings.Contains(text, want) {
@@ -931,6 +973,7 @@ func TestFitWarningShowsUnderAModeNote(t *testing.T) {
 	opt.GPUMemory = func() (string, uint64) { return "Intel Iris Plus Graphics", 1536 << 20 }
 	m := newModel(opt)
 	m = send(m, size, m.readGPUMemory()())
+	m = openGet(t, m)
 
 	// Choose safe mode in the picker: it leaves a note.
 	m = send(m, key("s"))
@@ -968,8 +1011,9 @@ func TestPickerListsUpscalersApart(t *testing.T) {
 		return filepath.Join(up, name), nil
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	text := screenText(m)
-	for _, want := range []string{"Upscalers", "have", "installed; clients choose it when they upscale", "⬇ Anime x4"} {
+	for _, want := range []string{"Upscalers", "have", "installed", "⬇ Anime x4"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -995,7 +1039,7 @@ func TestPickerHidesUpscalersWithoutSDServer(t *testing.T) {
 	opt.SDServer = ""
 	os.MkdirAll(filepath.Join(opt.DownloadDir, UpscalersDir), 0o755)
 	os.WriteFile(filepath.Join(opt.DownloadDir, UpscalersDir, "have.pth"), []byte("x"), 0o644)
-	if text := screenText(send(newModel(opt), size)); strings.Contains(text, "Upscalers") {
+	if text := screenText(openGet(t, send(newModel(opt), size))); strings.Contains(text, "Upscalers") {
 		t.Fatalf("upscalers without sd-server:\n%s", text)
 	}
 }
@@ -1061,8 +1105,9 @@ func TestPickerListsLoRAsApart(t *testing.T) {
 		return filepath.Join(opt.DownloadDir, LoRAsDir, name), nil
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	text := screenText(m)
-	for _, want := range []string{"LoRAs", "zx", "installed; turn on with w", "⬇ " + LoRACatalog[0].Name} {
+	for _, want := range []string{"LoRAs", "zx", "for type unknown", "⬇ " + LoRACatalog[0].Name} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -1142,14 +1187,15 @@ func TestPickerScrollsToTheSelectedRow(t *testing.T) {
 	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
 	opt.DownloadUpscaler = opt.DownloadLoRA
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	m = openGet(t, m)                     // the long list
 	for i := 0; i < len(m.items)-1; i++ { // the list wraps around
 		m = send(m, key("down"))
 	}
-	if m.items[m.cursor].kind != itemFake {
-		t.Fatalf("cursor on %v, want the last row", m.items[m.cursor].kind)
+	if m.cursor != len(m.items)-1 {
+		t.Fatalf("cursor on %d, want the last row %d", m.cursor, len(m.items)-1)
 	}
 	text := screenText(m)
-	if !strings.Contains(text, "› Fake engine") || !strings.Contains(text, "more") {
+	if !strings.Contains(text, "› ⬇ "+LoRACatalog[len(LoRACatalog)-1].Name) || !strings.Contains(text, "more") {
 		t.Fatalf("the selected row is not on screen:\n%s", text)
 	}
 }
@@ -1241,12 +1287,12 @@ func TestTappingTheKeyBarPressesTheKey(t *testing.T) {
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	m := send(newModel(opt), size)
-	m = tap(t, m, "w")
-	if m.loras == nil {
-		t.Fatal("tapping w should open the LoRA menu")
+	m = tap(t, m, "?")
+	if m.menu == nil {
+		t.Fatal("tapping ? should open the menu")
 	}
 	m = tap(t, m, "esc")
-	if m.loras != nil {
+	if m.menu != nil {
 		t.Fatal("tapping esc should close it")
 	}
 	m = tap(t, m, "q")
@@ -1265,7 +1311,7 @@ func TestTappingTheKeyBarPressesTheKey(t *testing.T) {
 func TestKeyBarWrapsSoEveryKeyCanBeTapped(t *testing.T) {
 	opt := testOptions(t, &fakeBackend{})
 	opt.Start = &Choice{Fake: true}
-	m := send(newModel(opt), tea.WindowSizeMsg{Width: 60, Height: 30})
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 30, Height: 30})
 	lines := m.footer().lines(m.width)
 	if len(lines) < 2 {
 		t.Fatalf("a narrow screen should wrap the key bar: %q", lines)
@@ -1331,6 +1377,7 @@ func TestTappingARowInAScrolledPicker(t *testing.T) {
 	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
 	opt.DownloadUpscaler = opt.DownloadLoRA
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	m = openGet(t, m) // the long list
 	for i := 0; i < len(m.items)-3; i++ {
 		m = send(m, key("down"))
 	}
@@ -1448,24 +1495,21 @@ func sendMouse(m model, v tea.View, msgs ...tea.MouseMsg) model {
 
 func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
 	b := &fakeBackend{}
-	opt := testOptions(t, b)
-	opt.Start = &Choice{Fake: true}
-	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
-	m := send(newModel(opt), size)
-	frame := m.View() // drawn without a failure: no "f failures" key
-	var analysis keyZone
+	m := send(newModel(testOptions(t, b)), size)
+	frame := m.View() // the main list: no "esc back" key
+	var quit keyZone
 	for _, z := range keyZones(m.width, m.footer().pairs...) {
-		if z.key == "a" {
-			analysis = z
+		if z.key == "q" {
+			quit = z
 		}
 	}
 	top := m.height - len(m.footer().lines(m.width))
-	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"}) // after drawing, before the tap
-	m.View()                                                                        // a newer frame, with "f failures", queued but not on screen yet
-	press := tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft}
+	m.canBack = true // after drawing, before the tap: the key bar gains "esc back"
+	m.View()         // a newer frame, queued but not on screen yet
+	press := tea.MouseClickMsg{X: (quit.x0 + quit.x1) / 2, Y: top + quit.line, Button: tea.MouseLeft}
 	m = sendMouse(m, frame, press, tea.MouseReleaseMsg(press))
-	if !m.showAnalysis || m.showFails {
-		t.Fatalf("tapping the drawn \"a analysis\" key: analysis %v, failures %v", m.showAnalysis, m.showFails)
+	if !m.confirmQuit {
+		t.Fatal("tapping the drawn \"q quit\" key did not ask to quit")
 	}
 }
 
@@ -1490,48 +1534,18 @@ func TestADragOffTheSelectedRowDoesNotChooseIt(t *testing.T) {
 	}
 }
 
-// failingLater is a backend whose first failure appears while a frame is
-// being drawn, between drawing the key bar and building its hit map.
-type failingLater struct {
-	*fakeBackend
-	calls int
-}
-
-func (f *failingLater) Failures() []diag.Failure {
-	f.calls++
-	if f.calls > 1 {
-		return []diag.Failure{{Kind: diag.KindGenerate, Error: "boom"}}
-	}
-	return nil
-}
-
-func TestAFrameDrawsAndMatchesOneFooter(t *testing.T) {
-	fl := &failingLater{fakeBackend: &fakeBackend{}}
-	opt := testOptions(t, fl.fakeBackend)
-	opt.Backend = fl
+func TestTheDashboardKeyBarStaysTheSame(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
-	m := send(newModel(opt), size)
-	fl.calls = 0
-	before := m.liveFooter() // no failure yet: what the frame's key bar shows
-	fl.calls = 0
-	v := m.View() // the failure appears while this frame is drawn
-	if strings.Contains(v.Content, " f  failures") {
-		t.Fatalf("the frame drew a key from state read after its footer")
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 80, Height: 30}, startedMsg{})
+	before := m.footer().lines(m.width)
+	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"})
+	after := m.footer().lines(m.width)
+	if len(before) != 1 || strings.Join(before, "\n") != strings.Join(after, "\n") {
+		t.Fatalf("the key bar should be one line that a failure does not change:\n%q\n%q", before, after)
 	}
-	for _, z := range keyZones(m.width, before.pairs...) {
-		if z.key != "a" {
-			continue
-		}
-		top := m.height - len(before.lines(m.width))
-		press := tea.MouseClickMsg{X: (z.x0 + z.x1) / 2, Y: top + z.line, Button: tea.MouseLeft}
-		m = sendMouse(m, v, press, tea.MouseReleaseMsg(press))
-		if !m.showAnalysis || m.showFails {
-			t.Fatalf("tapping the drawn analysis key: analysis %v, failures %v", m.showAnalysis, m.showFails)
-		}
-		return
-	}
-	t.Fatal("no analysis key")
 }
 
 func TestEdgeRowsOfASmallWindowCanBeTapped(t *testing.T) {
@@ -1581,7 +1595,7 @@ func TestReleasingAnotherButtonDoesNotTap(t *testing.T) {
 	f := m.footer()
 	var z keyZone
 	for _, kz := range keyZones(m.width, f.pairs...) {
-		if kz.key == "w" {
+		if kz.key == "?" {
 			z = kz
 		}
 	}
@@ -1591,12 +1605,12 @@ func TestReleasingAnotherButtonDoesNotTap(t *testing.T) {
 	left, right := at, at
 	left.Button, right.Button = tea.MouseLeft, tea.MouseRight
 	m = sendMouse(m, v, tea.MouseClickMsg(left), tea.MouseReleaseMsg(right))
-	if m.loras != nil {
+	if m.menu != nil {
 		t.Fatal("releasing the right button pressed the key while the left one is down")
 	}
 	noButton := at
 	m = sendMouse(m, v, tea.MouseClickMsg(left), tea.MouseReleaseMsg(noButton))
-	if m.loras == nil {
+	if m.menu == nil {
 		t.Fatal("a release that names no button should complete the tap")
 	}
 }
@@ -1628,12 +1642,13 @@ func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
 	writeHeaderOnly(t, filepath.Join(models, LoRAsDir, "style.safetensors"), map[string][]int64{
 		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
 	})
-	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50}))
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50})
+	text := screenText(m) + "\n" + screenText(openGet(t, m)) // models, then LoRAs in the Get list
 	want := map[string]string{
-		"photo.safetensors":            "SDXL · ",
-		"PixelartSpritesheet_V.1.ckpt": "SD 1.5 · ",
-		"local-model.gguf":             "type unknown · ",
-		"style ":                       "for SD 1.5 models · installed",
+		"photo.safetensors":            "SDXL",
+		"PixelartSpritesheet_V.1.ckpt": "SD 1.5",
+		"local-model.gguf":             "type unknown",
+		"style ":                       "for SD 1.5",
 	}
 	for name, family := range want {
 		found := false
@@ -1739,6 +1754,7 @@ func TestPickerWarnsBeforeStartingAModelThatDoesNotFitTheLoRAs(t *testing.T) {
 		t.Fatalf("no warning before starting:\n%s", text)
 	}
 	// On a model it fits (an SD 1.5 catalog download), no warning.
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog && it.cat.Family == modelinfo.SD15 {
 			m.cursor = i
@@ -1840,6 +1856,7 @@ func TestDownloadShowsItsStatusWhileResuming(t *testing.T) {
 		return "", errors.New("stopped")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -1918,6 +1935,30 @@ func TestTheLastModelFromElsewhereIsListed(t *testing.T) {
 	if it := m.items[m.cursor]; it.kind != itemLocal || it.path != elsewhere {
 		t.Fatalf("cursor on %+v, want the last model from elsewhere", it)
 	}
+	// A trip to the Get list and back, or a rescan, keeps it listed.
+	m = send(openGet(t, m), key("esc"))
+	if it := m.items[m.cursor]; it.kind != itemGet {
+		t.Fatalf("back from Get: cursor on %+v, want the Get row", it)
+	}
+	m = send(m, key("r"))
+	if !slices.ContainsFunc(m.items, func(it item) bool { return it.path == elsewhere }) {
+		t.Fatal("the last model from elsewhere left the list")
+	}
+}
+
+func TestADownloadedLoRAIsNotListedAsAModel(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	lora := filepath.Join(opt.ModelDirs[0], LoRAsDir, "style.safetensors")
+	os.MkdirAll(filepath.Dir(lora), 0o755)
+	os.WriteFile(lora, []byte("x"), 0o644)
+	m := send(newModel(opt), size)
+	m.buildItems(lora) // as after downloading it
+	m = send(m, key("esc"))
+	for _, it := range m.items {
+		if it.kind == itemLocal && it.path == lora {
+			t.Fatal("a LoRA was listed as a model")
+		}
+	}
 }
 
 func TestAResetThatCannotBeSavedSaysSo(t *testing.T) {
@@ -1948,4 +1989,165 @@ func TestDashboardShowsWhatSDServerAppliedOfEachLoRA(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
+}
+
+func TestDiagnosticViewsHaveATappableBack(t *testing.T) {
+	b := &fakeBackend{}
+	for i := 0; i < 40; i++ {
+		b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: fmt.Sprintf("failure %d", i)})
+	}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, key("f"))
+	if !m.showFails {
+		t.Fatal("f should open the failures")
+	}
+	m = tap(t, m, "pgdown")
+	if m.failScroll == 0 {
+		t.Fatal("tapping page down should scroll the failures")
+	}
+	m = tap(t, m, "esc")
+	if m.showFails {
+		t.Fatal("tapping back should close the failures")
+	}
+}
+
+func TestEnterTogglesTheSelectedLoRA(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	os.MkdirAll(filepath.Join(opt.DownloadDir, LoRAsDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "a.safetensors"), []byte("x"), 0o644)
+	m := send(newModel(opt), size, key("w"), key("enter"))
+	if m.loras == nil || len(b.LoRAs()) != 1 {
+		t.Fatalf("Enter should turn the LoRA on and keep the menu open: menu %v, loras %v", m.loras != nil, b.LoRAs())
+	}
+	m = send(m, key("esc"))
+	if m.loras != nil {
+		t.Fatal("esc closes the menu")
+	}
+}
+
+func TestPickerShowsTheSelectedItemsDetailsBelowTheList(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	m := send(newModel(opt), size)
+	local := filepath.Join(filepath.Base(filepath.Dir(m.items[m.cursor].path)), filepath.Base(m.items[m.cursor].path))
+	if text := screenText(m); !strings.Contains(text, local) {
+		t.Fatalf("the selected model's path is not shown:\n%s", text)
+	}
+	m = openGet(t, m)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	if text := screenText(m); !strings.Contains(text, m.items[m.cursor].cat.Note) {
+		t.Fatalf("the selected download's note is not shown:\n%s", text)
+	}
+}
+
+func TestTheMenuListsTheScreensActions(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	m := send(newModel(opt), size, startedMsg{}, key("?"))
+	text := screenText(m)
+	for _, want := range []string{"Menu", "GPU mode", "LoRAs", "Change model", "Test image", "Open the outputs folder", "Diagnostics", "Full log", "Analysis", "Save a diagnostics report"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("dashboard menu lacks %q:\n%s", want, text)
+		}
+	}
+	if m = send(m, key("esc")); m.menu != nil {
+		t.Fatal("esc should close the menu")
+	}
+	// Enter runs the selected entry: the first is the GPU mode.
+	if m = send(m, key("?"), key("enter")); m.menu != nil || !m.modeMenu {
+		t.Fatal("enter on GPU mode should close the menu and open the GPU modes")
+	}
+	// An entry's key runs it too.
+	if m = send(m, key("esc"), key("?"), key("l")); m.menu != nil || !m.logFull {
+		t.Fatal("l in the menu should open the full log")
+	}
+}
+
+func TestThePickerMenu(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	m := send(newModel(opt), size, key("?"))
+	text := screenText(m)
+	for _, want := range []string{"GPU mode", "LoRAs", "Get models, LoRAs and upscalers", "Rescan the model folders", "Reset settings"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("picker menu lacks %q:\n%s", want, text)
+		}
+	}
+	if m = send(m, key("x")); m.menu != nil || !m.confirmReset {
+		t.Fatal("reset settings from the menu should ask first")
+	}
+	m = send(m, key("n"), key("?"), key("g"))
+	if m.menu != nil || !m.getView {
+		t.Fatal("g in the menu should open the Get list")
+	}
+}
+
+func TestTappingAMenuRowSelectsThenRunsIt(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, startedMsg{}, key("?"))
+	_, rows := m.menuLayout()
+	y := -1
+	for line, r := range rows {
+		if m.menu.entries[r].key == "w" {
+			y = line
+		}
+	}
+	if y < 0 {
+		t.Fatal("no LoRAs row")
+	}
+	m = clickAt(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	if m.menu == nil || m.menu.entries[m.menu.cursor].key != "w" {
+		t.Fatal("the first tap should select the row")
+	}
+	m = clickAt(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	if m.menu != nil || m.loras == nil {
+		t.Fatal("the second tap should run it: the LoRA menu")
+	}
+}
+
+func TestTheMenuScrollsOnAShortScreen(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 80, Height: 10}, startedMsg{}, key("?"))
+	for range len(m.menu.entries) - 1 {
+		m = send(m, key("down"))
+	}
+	text := screenText(m)
+	if !strings.Contains(text, "› q Quit") || !strings.Contains(text, "more") {
+		t.Fatalf("the last entry should be shown, selected, under a more line:\n%s", text)
+	}
+	lines, rows := m.menuLayout()
+	for y, e := range rows {
+		if y >= len(lines) || !strings.Contains(visible(lines[y]), m.menu.entries[e].label) {
+			t.Fatalf("tap row %d is not on screen as %q", y, m.menu.entries[e].label)
+		}
+	}
+}
+
+func TestGetIsOfferedOnlyWithSomethingToShow(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.SDServer = "" // upscalers and LoRAs need sd-server
+	opt.Download, opt.DownloadUpscaler = nil, nil
+	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
+	m := send(newModel(opt), size)
+	for _, it := range m.items {
+		if it.kind == itemGet {
+			t.Fatal("Get is offered with an empty list")
+		}
+	}
+	m = send(m, key("g"))
+	m.getView, m.items, m.cursor = true, nil, 0 // an empty list must not crash the keys
+	send(m, key("down"), key("up"), key("enter"))
 }

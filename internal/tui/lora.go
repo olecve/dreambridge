@@ -79,7 +79,7 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.opt.Backend.SetLoRAs(next)
 	}
 	switch msg.String() {
-	case "esc", "w", "q", "enter":
+	case "esc", "w", "q":
 		m.loras = nil
 		return m, nil
 	case "up", "k":
@@ -90,7 +90,7 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if lm.cursor < len(lm.files)-1 {
 			lm.cursor++
 		}
-	case "space", "x":
+	case "space", "x", "enter": // Enter does what a tap on the selected row does
 		if len(lm.files) > 0 {
 			rel := lm.files[lm.cursor].Rel
 			w, on := activeLoRA(active, rel)
