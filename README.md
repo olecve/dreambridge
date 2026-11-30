@@ -544,8 +544,11 @@ pixel art, without replacing the model. It is applied on top of the model at a c
 - **Matching the model:** a LoRA works only with its model family: SD 1.5 LoRAs with SD 1.5 models, SDXL LoRAs (like
   Pixel Art XL) with SDXL models. A mismatch fails the generation or gives garbage. dreambridge shows the families:
   the picker lists each model's family ("SDXL · …") and the family each LoRA is for ("for SD 1.5 models"); the
-  dashboard shows the running model's family; the LoRA menu marks each LoRA `✓ fits SDXL` or `⚠ the model is SDXL`,
-  and warns when you turn on one that does not fit. The family comes from the file's header (the width of the text
+  dashboard shows the running model's family; the LoRA menu marks each LoRA ✓ (fits) or ⚠ (another family), and
+  warns when you turn on one that does not fit; the picker warns before you start a model that an active LoRA does not
+  fit. A LoRA known to be for another family is **not sent** with generations (the dashboard shows it as "not
+  applied"), so no generation runs with a mismatch; it applies again with a model it fits. A LoRA of unknown family
+  is sent. The family comes from the file's header (the width of the text
   embeddings the model attends to: 768 for SD 1.5, 2048 for SDXL, or the base model a LoRA's trainer recorded), else
   from the catalog entry the file came from, else from its name; otherwise it shows as "type unknown".
 - **Trigger words:** many LoRAs need a word in the prompt, given on their download page (Pixel Art XL: `pixel art`).
