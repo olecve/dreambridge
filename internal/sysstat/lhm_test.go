@@ -7,8 +7,8 @@ import (
 )
 
 const lhmSample = `{"Text":"Sensor","Children":[{"Text":"MY-LAPTOP","Children":[
- {"Text":"AMD Ryzen 9 6900HS","Children":[{"Text":"Temperatures","Children":[{"Text":"Core (Tctl/Tdie)","Value":"88,5 °C"}]}]},
- {"Text":"AMD Radeon RX 6800S","Children":[
+ {"Text":"AMD Ryzen 7 7700","Children":[{"Text":"Temperatures","Children":[{"Text":"Core (Tctl/Tdie)","Value":"88,5 °C"}]}]},
+ {"Text":"AMD Radeon RX 7600","Children":[
    {"Text":"Temperatures","Children":[{"Text":"GPU Hot Spot","Value":"95.0 °C"},{"Text":"GPU Core","Value":"81.0 °C"}]},
    {"Text":"Powers","Children":[{"Text":"GPU Package","Value":"92.3 W"}]},
    {"Text":"Load","Children":[{"Text":"GPU Core","Value":"97.0 %"}]}]},
@@ -23,7 +23,7 @@ func TestLHMMerge(t *testing.T) {
 	defer func() { lhmURL = old }()
 
 	var l lhmReader
-	gpus := mergeLHM([]GPU{newGPU("AMD Radeon RX 6800S"), newGPU("AMD Radeon(TM) Graphics")}, l.read())
+	gpus := mergeLHM([]GPU{newGPU("AMD Radeon RX 7600"), newGPU("AMD Radeon(TM) Graphics")}, l.read())
 	if g := gpus[0]; g.TempC != 81 || g.PowerW != 92.3 {
 		t.Errorf("dedicated GPU %+v: want 81 °C (GPU Core, not the hot spot) and 92.3 W", g)
 	}

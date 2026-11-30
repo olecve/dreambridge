@@ -50,8 +50,8 @@ func TestMonitorLogsReadings(t *testing.T) {
 }
 
 func TestGPUSummary(t *testing.T) {
-	g := sysstat.GPU{Name: "AMD Radeon RX 6800S", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92}
-	if got := gpuSummary(g); got != "AMD Radeon RX 6800S 97% 6.0/8.0GB 81C 92W" {
+	g := sysstat.GPU{Name: "AMD Radeon RX 7600", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92}
+	if got := gpuSummary(g); got != "AMD Radeon RX 7600 97% 6.0/8.0GB 81C 92W" {
 		t.Fatalf("summary %q", got)
 	}
 	if got := gpuSummary(sysstat.GPU{Name: "Apple M3", Busy: 5, TempC: -1, PowerW: -1}); got != "Apple M3 5%" {

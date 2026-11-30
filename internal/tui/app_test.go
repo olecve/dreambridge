@@ -724,14 +724,14 @@ func TestDashboardGPULine(t *testing.T) {
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 80, Height: 30}, startedMsg{}, tickMsg{}, statsMsg{
 		sample: sysstat.Sample{MemTotal: 16 << 30},
 		gpus: []sysstat.GPU{
-			{Name: "AMD Radeon RX 6800S", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92},
+			{Name: "AMD Radeon RX 7600", Busy: 97, MemUsed: 6 << 30, MemTotal: 8 << 30, TempC: 81, PowerW: 92},
 			{Name: "AMD Radeon(TM) Graphics", Busy: 3, TempC: -1, PowerW: -1},
 		},
 	})
 	text := screenText(m)
 	var dgpu, igpu bool
 	for _, l := range strings.Split(text, "\n") {
-		dgpu = dgpu || strings.HasPrefix(l, "GPU AMD Radeon RX 6800S") && strings.HasSuffix(l, "97% · 6.0 GB/8.0 GB · 81 °C · 92 W")
+		dgpu = dgpu || strings.HasPrefix(l, "GPU AMD Radeon RX 7600") && strings.HasSuffix(l, "97% · 6.0 GB/8.0 GB · 81 °C · 92 W")
 		igpu = igpu || strings.HasPrefix(l, "AMD Radeon(TM) Graphics") && strings.HasSuffix(l, " 3%")
 	}
 	if !dgpu || !igpu {

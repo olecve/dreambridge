@@ -155,7 +155,7 @@ func TestModeArguments(t *testing.T) {
 func TestIntegratedGPUFromListDevices(t *testing.T) {
 	stub := filepath.Join(t.TempDir(), "sd-server")
 	os.WriteFile(stub, []byte(`#!/bin/sh
-echo 'ggml_vulkan: 0 = AMD Radeon RX 6800S (AMD proprietary driver) | uma: 0 | rebar: 1'
+echo 'ggml_vulkan: 0 = AMD Radeon RX 7600 (AMD proprietary driver) | uma: 0 | rebar: 1'
 echo 'ggml_vulkan: 1 = AMD Radeon(TM) Graphics (AMD proprietary driver) | uma: 1 | rebar: 1'
 `), 0o755)
 	dev, err := integratedGPU(stub)

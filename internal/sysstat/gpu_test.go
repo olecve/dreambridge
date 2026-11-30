@@ -42,7 +42,7 @@ func TestDefaultGPU(t *testing.T) {
 			t.Errorf("%q counted as dedicated: %q, %d", n, name, mem)
 		}
 	}
-	for _, n := range []string{"AMD Radeon RX 6800S", "NVIDIA GeForce RTX 4060 Laptop GPU", "Intel(R) Arc(TM) A770 Graphics"} {
+	for _, n := range []string{"AMD Radeon RX 7600", "NVIDIA GeForce RTX 4060 Laptop GPU", "Intel(R) Arc(TM) A770 Graphics"} {
 		if _, mem := defaultGPU([]GPU{{Name: n, MemTotal: 8 << 30}}); mem != 8<<30 {
 			t.Errorf("%q not counted as dedicated", n)
 		}

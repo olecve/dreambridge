@@ -288,7 +288,7 @@ terminal; hold Shift to select, or start with `-no-mouse`. On a handheld, the bu
   `sd-server`'s CPU is in % of one core, so it goes above 100 % when it uses several cores. The bars turn yellow at
   60 % and red at 85 %. GPU use is not shown; on Apple Silicon, GPU memory is part of the memory figure.
 - **GPU:** one line per GPU with its load, memory in use, and where the system reports them, temperature and power, for example
-  `GPU AMD Radeon RX 6800S 97% · 6.1/8.0 GB · 81 °C · 92 W`. Windows reports load and memory (the same counters as
+  `GPU AMD Radeon RX 7600 97% · 6.1/8.0 GB · 81 °C · 92 W`. Windows reports load and memory (the same counters as
   Task Manager); temperature and power come from LibreHardwareMonitor when it runs (see below); Linux reports all
   four for AMD GPUs; macOS reports load.
 - **GPU temperature and power on Windows:** Windows does not report them itself. Install the free

@@ -30,7 +30,7 @@ func TestAnalyzeLogs(t *testing.T) {
 	writeLog(t, dir, "dreambridge-20261128-150000.log",
 		started,
 		`time=15:00:01 level=INFO msg="model in use" engine=sdserver model=C:\m\sd15.safetensors mode=normal`,
-		`time=15:00:05 level=INFO msg=monitor cpu=20% memory=10.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`,
+		`time=15:00:05 level=INFO msg=monitor cpu=20% memory=10.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 7600 99% 7.9/8.0GB 88C 95W"`,
 		`time=15:00:06 level=INFO msg=generate id=r1 steps=20`,
 		`time=15:00:06 level=INFO msg="generation started" id=r1 queue_ms=0`)
 	writeLog(t, dir, "dreambridge-20261128-152450.log",
@@ -40,7 +40,7 @@ func TestAnalyzeLogs(t *testing.T) {
 		`time=15:25:00 level=INFO msg="generation started" id=r1 queue_ms=0`,
 		`time=15:25:01 level=INFO msg=generate id=r2 steps=20`,
 		`time=15:25:03 level=INFO msg="generation progress" id=r1 step=5 total=20`,
-		`time=15:25:04 level=INFO msg=monitor cpu=30% memory=12.0/31.2GB power=AC,80% gpu0="AMD Radeon RX 6800S 98% 6.0/8.0GB 80C 92W"`,
+		`time=15:25:04 level=INFO msg=monitor cpu=30% memory=12.0/31.2GB power=AC,80% gpu0="AMD Radeon RX 7600 98% 6.0/8.0GB 80C 92W"`,
 		`ggml_vulkan: some sd-server output`)
 	current := writeLog(t, dir, "dreambridge-20261128-153039.log", `time=15:30:39 level=INFO msg=listening addr=:8081`)
 
@@ -70,7 +70,7 @@ func TestAnalyzeLogs(t *testing.T) {
 }
 
 func TestMonitorFindings(t *testing.T) {
-	fs := monitorFindings(`cpu=20% memory=30.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 6800S 99% 7.9/8.0GB 88C 95W"`, "before that crash")
+	fs := monitorFindings(`cpu=20% memory=30.0/31.2GB power=battery,40% gpu0="AMD Radeon RX 7600 99% 7.9/8.0GB 88C 95W"`, "before that crash")
 	var text []string
 	for _, f := range fs {
 		text = append(text, f.Text)
