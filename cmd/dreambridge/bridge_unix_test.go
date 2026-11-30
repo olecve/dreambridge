@@ -501,3 +501,16 @@ func writeSafetensorsHeader(t *testing.T, path string, tensors map[string][]int6
 		t.Fatal(err)
 	}
 }
+
+func TestReportNamesLoRAFamilies(t *testing.T) {
+	dir := t.TempDir()
+	writeSafetensorsHeader(t, filepath.Join(dir, "sd15.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	c := baseConfig()
+	c.loraDir, c.family = dir, "SDXL"
+	got := reportLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}, {Rel: "gone.safetensors", Weight: 1}}, c)
+	if !strings.Contains(got, "sd15.safetensors 0.8 (for SD 1.5, does not fit the SDXL model)") || !strings.Contains(got, "gone.safetensors 1 (for unknown family)") {
+		t.Fatalf("report: %s", got)
+	}
+}

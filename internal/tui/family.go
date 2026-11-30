@@ -18,8 +18,10 @@ func modelFamilyOf(path string) modelinfo.Family {
 	return catalogFamily(Catalog, path)
 }
 
-// loraFamilyOf is the family a LoRA file is for: from its header, else from
+// LoRAFamilyOf is the family a LoRA file is for: from its header, else from
 // the catalog entry it was downloaded from.
+func LoRAFamilyOf(path string) modelinfo.Family { return loraFamilyOf(path) }
+
 func loraFamilyOf(path string) modelinfo.Family {
 	if f := modelinfo.LoRAFamily(path); f != modelinfo.Unknown {
 		return f

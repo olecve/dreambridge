@@ -24,6 +24,7 @@ import (
 
 	"github.com/olecve/dreambridge/internal/diag"
 	"github.com/olecve/dreambridge/internal/engine"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/tui"
@@ -375,7 +376,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if family == "" {
 		family = "unknown"
 	}
-	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+describeLoRAs(r.LoRAs()))
+	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c))
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -1052,4 +1053,31 @@ func userLoRADir(sdArgs []string) string {
 		}
 	}
 	return dir
+}
+
+// reportLoRAs lists the active LoRAs for the diagnostics report, with the
+// family each is for and whether it fits the model, since a mismatch
+// fails generations or spoils them.
+func reportLoRAs(loras []tui.LoRA, c config) string {
+	if len(loras) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(loras))
+	for i, l := range loras {
+		family := modelinfo.Unknown
+		if c.loraDir != "" {
+			family = tui.LoRAFamilyOf(filepath.Join(c.loraDir, filepath.FromSlash(l.Rel)))
+		}
+		note := "for unknown family"
+		if family != modelinfo.Unknown {
+			note = "for " + string(family)
+			if fits, known := modelinfo.Fits(family, c.family); known && fits {
+				note += ", fits the model"
+			} else if known {
+				note += ", does not fit the " + string(c.family) + " model"
+			}
+		}
+		parts[i] = fmt.Sprintf("%s %g (%s)", l.Rel, l.Weight, note)
+	}
+	return strings.Join(parts, ", ")
 }
