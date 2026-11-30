@@ -1086,8 +1086,13 @@ func (r *bridge) SetLoRAs(loras []tui.LoRA) {
 // (header or catalog, never a name): a guess must not drop a LoRA that
 // works. model is the model's family on that evidence.
 func (r *bridge) activeLoRAs(dir string, model modelinfo.Family) []engine.LoRA {
+	return r.toSend(r.LoRAs(), dir, model)
+}
+
+// toSend is activeLoRAs for a given snapshot of the chosen LoRAs.
+func (r *bridge) toSend(chosen []tui.LoRA, dir string, model modelinfo.Family) []engine.LoRA {
 	var out []engine.LoRA
-	for _, l := range r.LoRAs() {
+	for _, l := range chosen {
 		path := filepath.Join(dir, filepath.FromSlash(l.Rel))
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
 			continue
@@ -1255,8 +1260,11 @@ func describeSettings(path string, mode tui.GPUMode, loras int, last string) str
 // that seems to do nothing can be checked: was it sent at all?
 func (r *bridge) loraSender(dir string, family modelinfo.Family) func(id string) []engine.LoRA {
 	return func(id string) []engine.LoRA {
-		loras := r.activeLoRAs(dir, family)
-		if len(r.LoRAs()) > 0 {
+		// One snapshot for what is sent and whether to log it: a change in
+		// between must not send a LoRA without the line that says so.
+		chosen := r.LoRAs()
+		loras := r.toSend(chosen, dir, family)
+		if len(chosen) > 0 {
 			r.log.Info("loras sent", "id", id, "loras", describeSent(loras))
 		}
 		return loras
