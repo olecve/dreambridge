@@ -19,6 +19,11 @@ type speedSample struct {
 
 // add records that done bytes were reached at time at.
 func (s *speedMeter) add(at time.Time, done int64) {
+	if n := len(s.samples); n > 0 && done < s.samples[n-1].done {
+		// A retry started the file over: measure from here, or the drop
+		// would show as a negative speed.
+		s.samples = s.samples[:0]
+	}
 	s.samples = append(s.samples, speedSample{at, done})
 	s.trim(at)
 }

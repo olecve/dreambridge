@@ -275,3 +275,17 @@ func TestLargeDownloadsShowProgressInSmallSteps(t *testing.T) {
 		t.Fatalf("size %q", got)
 	}
 }
+
+func TestSpeedMeterStartsOverWhenTheDownloadDoes(t *testing.T) {
+	var s speedMeter
+	t0 := time.Unix(2000, 0)
+	s.add(t0, 0)
+	s.add(t0.Add(time.Second), 500<<20)
+	// A retry could not resume and starts the file over.
+	s.add(t0.Add(2*time.Second), 0)
+	s.add(t0.Add(3*time.Second), 10<<20)
+	rate, ok := s.rate(t0.Add(3 * time.Second))
+	if !ok || rate < 0 || rate > 11<<20 {
+		t.Fatalf("rate %.0f B/s after starting over, want about 10 MB/s", rate)
+	}
+}
