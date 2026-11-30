@@ -105,6 +105,7 @@ type model struct {
 	gpus         []sysstat.GPU
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
+	menu         *actionMenu   // the menu (?), while it is open
 	pressed      *target       // what a press is on, until its release
 	frameFooter  *footer       // the footer of the frame View is building
 	confirmPath  string        // a path entered once despite a LoRA warning
@@ -336,6 +337,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.loras != nil {
 			return m.loraMenuKey(msg)
 		}
+		if m.menu != nil {
+			return m.menuKey(msg)
+		}
 		if m.screen == screenPicker {
 			return m.pickerKey(msg)
 		}
@@ -479,6 +483,17 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		m.confirmReset = true
 		return m, nil
+	case "?":
+		return m.openMenu(), nil
+	case "g":
+		if !m.getView {
+			for i, it := range m.items {
+				if it.kind == itemGet {
+					m.cursor = i
+					return m.choose()
+				}
+			}
+		}
 	case "w":
 		return m.openLoRAMenu(), nil
 	case "s":
@@ -702,6 +717,8 @@ func (m model) runKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.screen, m.note = screenPicker, ""
 		m.buildItems("")
+	case "?":
+		return m.openMenu(), nil
 	case "w":
 		return m.openLoRAMenu(), nil
 	case "s":

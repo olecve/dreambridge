@@ -27,6 +27,13 @@ func (m model) View() tea.View {
 		for i, mode := range AllModes {
 			rows[2+i], ids[2+i] = i, string(mode) // after the title and a blank line
 		}
+	case m.menu != nil:
+		var lines []string
+		lines, rows = m.menuLayout()
+		content, area = m.frame(lines, m.footer().lines(m.width)...), areaMenu
+		for y, r := range rows {
+			ids[y] = m.menu.entries[r].key
+		}
 	case m.loras != nil:
 		var lines []string
 		lines, rows = m.loraMenuLayout()
@@ -80,8 +87,12 @@ func (m model) frame(lines []string, footer ...string) string {
 // line shows (by line index), so a tap on a row can choose that item.
 func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 	w := m.width
+	title := "Choose a model"
+	if m.getView {
+		title = "Get models, LoRAs and upscalers"
+	}
 	lines = []string{
-		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render("Choose a model"),
+		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render(title),
 		"",
 	}
 	if m.opt.Notice != "" {
