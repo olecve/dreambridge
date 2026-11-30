@@ -9,7 +9,7 @@ func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
 	var w loraWatcher
 	out := strings.Join([]string{
 		"[I] loading tensors completed --- model_loader.cpp:1458",
-		`[I] (722 / 722) LoRA tensors have been applied, lora_file_path = C:\models\loras\pixel-art-xl.safetensors --- lora.hpp:1135`,
+		`[I] (722 / 722) LoRA tensors have been applied, lora_file_path = /m/loras/pixel-art-xl.safetensors --- lora.hpp:1135`,
 		"[W] Only (0 / 192) LoRA tensors have been applied, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1132",
 		"[W] (192 / 192) incompatible LoRA tensors have been skipped, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1139",
 		// Per component, each line counts all of the file's 120 tensors.
@@ -19,7 +19,7 @@ func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
 	// In two pieces, split mid-line, as a pipe delivers it.
 	w.Write([]byte(out[:57]))
 	w.Write([]byte(out[57:]))
-	got := w.Results()
+	got := w.Results("/m/loras")
 	if r := got["pixel-art-xl.safetensors"]; r.Applied != 722 || r.Total != 722 || r.Skipped != 0 {
 		t.Errorf("pixel-art-xl (a Windows path): %+v", r)
 	}
@@ -30,7 +30,17 @@ func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
 		t.Errorf("per component: %+v, want 120 of 120, not of 240", r)
 	}
 	w.reset()
-	if len(w.Results()) != 0 {
+	if len(w.Results("/m/loras")) != 0 {
 		t.Fatal("a new sd-server starts with no results")
+	}
+}
+
+func TestLoRAResultsAreKeptPerSubfolder(t *testing.T) {
+	var w loraWatcher
+	w.Write([]byte(`[I] (10 / 10) LoRA tensors have been applied, lora_file_path = C:\Models\loras\portraits\style.safetensors --- lora.hpp:1135` + "\n" +
+		`[W] Only (0 / 10) LoRA tensors have been applied, lora_file_path = C:\Models\loras\landscapes\style.safetensors --- lora.hpp:1132` + "\n"))
+	got := w.Results(`C:\models\loras`) // Windows paths, any case
+	if got["portraits/style.safetensors"].Applied != 10 || got["landscapes/style.safetensors"].Total != 10 || got["landscapes/style.safetensors"].Applied != 0 {
+		t.Fatalf("results %+v", got)
 	}
 }

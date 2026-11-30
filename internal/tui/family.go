@@ -136,7 +136,7 @@ func loraStatusLine(active []LoRA, st Status) string {
 			continue
 		}
 		// What sd-server reported when it last applied this LoRA, if it has.
-		if res, ok := st.LoRAResults[filepath.Base(l.Rel)]; ok && res.Total > 0 {
+		if res, ok := st.LoRAResults[l.Rel]; ok && res.Total > 0 {
 			switch {
 			case res.Applied == 0:
 				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server applied none of its %d parts: it has no effect)", name, l.Weight, res.Total))

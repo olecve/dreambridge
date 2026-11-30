@@ -49,8 +49,8 @@ type Status struct {
 	// ModelFamilySure is ModelFamily from the model's header or catalog
 	// entry only: the bridge leaves out LoRAs only on that evidence.
 	ModelFamilySure modelinfo.Family
-	// LoRAResults are sd-server's reports on the LoRAs it applied, by file
-	// name, from its output.
+	// LoRAResults are sd-server's reports on the LoRAs it applied, by path
+	// inside the LoRA folder (LoRA.Rel), from its output.
 	LoRAResults map[string]LoRAResult
 }
 

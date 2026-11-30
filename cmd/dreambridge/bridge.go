@@ -401,7 +401,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if family == "" {
 		family = "unknown"
 	}
-	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c, r.loraLog.Results()), "settings: "+r.settingsSummary())
+	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c, r.loraLog.Results(c.loraDir)), "settings: "+r.settingsSummary())
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -674,7 +674,7 @@ func (r *bridge) Status() tui.Status {
 		Hosts: r.hosts(), Listening: listening,
 		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
 		LoRADir: c.loraDir, ModelFamily: c.family, ModelFamilySure: c.familySure,
-		LoRAResults: r.loraLog.Results(),
+		LoRAResults: r.loraLog.Results(c.loraDir),
 	}
 }
 
@@ -1191,7 +1191,7 @@ func reportLoRAs(loras []tui.LoRA, c config, results map[string]tui.LoRAResult) 
 				note += ", does not fit the " + string(c.family) + " model"
 			}
 		}
-		if res, ok := results[filepath.Base(l.Rel)]; ok && res.Total > 0 {
+		if res, ok := results[l.Rel]; ok && res.Total > 0 {
 			note += fmt.Sprintf("; sd-server applied %d of %d parts, skipped %d", res.Applied, res.Total, res.Skipped)
 		}
 		parts[i] = fmt.Sprintf("%s %g (%s)", l.Rel, l.Weight, note)
