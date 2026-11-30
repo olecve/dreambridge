@@ -1406,10 +1406,11 @@ func TestScrollWindowKeepsTheCursorWithLittleRoom(t *testing.T) {
 	}
 }
 
-// clickAt draws the screen, as the program does before any tap, then taps.
+// clickAt draws the screen, as the program does before any tap, then taps:
+// a press and a release at the same place.
 func clickAt(m model, msg tea.MouseClickMsg) model {
 	m.View()
-	return send(m, msg)
+	return send(m, msg, tea.MouseReleaseMsg(msg))
 }
 
 func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
@@ -1427,8 +1428,30 @@ func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
 	}
 	top := m.height - len(m.footer().lines(m.width))
 	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"}) // after drawing, before the tap
-	m = send(m, tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft})
+	press := tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft}
+	m = send(m, press, tea.MouseReleaseMsg(press))
 	if !m.showAnalysis || m.showFails {
 		t.Fatalf("tapping the drawn \"a analysis\" key: analysis %v, failures %v", m.showAnalysis, m.showFails)
+	}
+}
+
+func TestADragOffTheSelectedRowDoesNotChooseIt(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size)
+	_, _, itemAt := m.pickerLayout()
+	y := -1
+	for line, it := range itemAt {
+		if it == m.cursor {
+			y = line
+		}
+	}
+	m.View()
+	m = send(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}) // touch the selected row
+	if m.screen != screenPicker || len(b.used) != 0 {
+		t.Fatal("a press alone must not choose the row")
+	}
+	m = send(m, tea.MouseReleaseMsg{X: 5, Y: m.height - 3, Button: tea.MouseLeft}) // lift elsewhere
+	if m.screen != screenPicker || len(b.used) != 0 {
+		t.Fatal("a drag that ends elsewhere must not choose the row")
 	}
 }

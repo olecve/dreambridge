@@ -99,6 +99,7 @@ type model struct {
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
 	hits         *hitMap       // what the last drawn screen showed where, for taps
+	pressed      *target       // what a press is on, until its release
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
 	showAnalysis bool          // the analysis view instead of the dashboard
@@ -295,6 +296,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.wheel(msg)
 	case tea.MouseClickMsg:
 		return m.click(msg)
+	case tea.MouseReleaseMsg:
+		return m.release(msg)
 	case tea.PasteMsg:
 		if m.input != inputNone {
 			m.inputText += strings.TrimSpace(strings.ReplaceAll(msg.Content, "\n", ""))

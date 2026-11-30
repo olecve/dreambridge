@@ -152,16 +152,32 @@ func (h *hitMap) at(x, y int) (target, bool) {
 	return target{}, false
 }
 
-// click handles a tap.
+// click remembers what a press is on. Nothing happens until the release:
+// a press arrives as soon as the finger touches, so acting on it would
+// start a model on the first touch of a drag.
 func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	m.pressed = nil
 	if msg.Button != tea.MouseLeft || m.hits == nil {
 		return m, nil
 	}
-	t, ok := m.hits.at(msg.X, msg.Y)
-	if !ok {
+	if t, ok := m.hits.at(msg.X, msg.Y); ok {
+		m.pressed = &t
+	}
+	return m, nil
+}
+
+// release completes a tap when the finger lifts on what it pressed; a drag
+// that ends elsewhere does nothing.
+func (m model) release(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	pressed := m.pressed
+	m.pressed = nil
+	if pressed == nil || m.hits == nil {
 		return m, nil
 	}
-	return m.tapped(t)
+	if t, ok := m.hits.at(msg.X, msg.Y); ok && t == *pressed {
+		return m.tapped(t)
+	}
+	return m, nil
 }
 
 // tapped does what a tap on t does: presses a key, or in a list selects
