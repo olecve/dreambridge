@@ -59,6 +59,7 @@ type config struct {
 	controlPort int
 	plain       bool
 	saveImages  bool // save a copy of every generated image
+	noMouse     bool // no mouse or touch input in the terminal UI
 	selfTest    bool
 	mode        tui.GPUMode // how much sd-server uses the GPU
 	igpuBackend string      // sd-server backend of the integrated GPU, for ModeIGPU
@@ -127,6 +128,7 @@ func parseFlags() config {
 	flag.IntVar(&c.port, "port", 8081, "generation port (/generate, /health, /tokenize, /upscale)")
 	flag.IntVar(&c.controlPort, "control-port", 8808, "host-mode control port (/info, /models, /select, /status, /stop); 0 disables it")
 	flag.BoolVar(&c.plain, "plain", false, "plain log output instead of the terminal UI")
+	flag.BoolVar(&c.noMouse, "no-mouse", false, "no mouse or touch input in the terminal UI, so a plain drag selects text")
 	flag.BoolVar(&c.saveImages, "save-images", true, "save a copy of every generated image in the outputs folder (outputs/images/<date>); -save-images=false turns it off")
 	flag.DurationVar(&c.fakeStepDelay, "fake-step-delay", 100*time.Millisecond, "fake engine: time per step")
 	flag.StringVar(&c.sdURL, "sd-url", "http://127.0.0.1:1234", "sdserver engine: sd-server address")
@@ -245,7 +247,8 @@ func run(cfg config) int {
 			Analyze: func() diag.Analysis {
 				return diag.AnalyzeLogs(logDir(), logPath)
 			},
-			Notice: notice,
+			Notice:  notice,
+			NoMouse: cfg.noMouse,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dreambridge:", err)
@@ -590,7 +593,7 @@ func gpuMemory(sdArgs []string) func() (string, uint64) {
 
 // keepsPicker are flags that change no model setting, so the terminal UI
 // still opens the model picker with them.
-var keepsPicker = map[string]bool{"save-images": true}
+var keepsPicker = map[string]bool{"save-images": true, "no-mouse": true}
 
 // choosesModel reports whether the flags or sd-server arguments say what to
 // start, so the model picker is skipped.

@@ -1173,3 +1173,31 @@ func TestNoFitMarksInCPUOnlyBeforeTheFirstTick(t *testing.T) {
 		t.Fatalf("marks in CPU only mode before the first tick:\n%s", text)
 	}
 }
+
+func wheelDown() tea.MouseWheelMsg { return tea.MouseWheelMsg{Button: tea.MouseWheelDown} }
+func wheelUp() tea.MouseWheelMsg   { return tea.MouseWheelMsg{Button: tea.MouseWheelUp} }
+
+func TestWheelMovesThroughThePicker(t *testing.T) {
+	m := send(newModel(testOptions(t, &fakeBackend{})), size)
+	start := m.cursor
+	m = send(m, wheelDown(), wheelDown())
+	if m.cursor != start+2 {
+		t.Fatalf("cursor %d after two wheel turns from %d", m.cursor, start)
+	}
+	m = send(m, wheelUp())
+	if m.cursor != start+1 {
+		t.Fatalf("cursor %d after wheel up", m.cursor)
+	}
+}
+
+func TestMouseIsOnUnlessTurnedOff(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	m := send(newModel(opt), size)
+	if m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("mouse and touch input should be on")
+	}
+	opt.NoMouse = true
+	if send(newModel(opt), size).View().MouseMode != tea.MouseModeNone {
+		t.Fatal("-no-mouse should turn it off")
+	}
+}

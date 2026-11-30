@@ -121,6 +121,9 @@ type Options struct {
 	GPUMemory func() (name string, bytes uint64)
 	// Analyze reads the logs for the analysis screen; nil hides it.
 	Analyze func() diag.Analysis
+	// NoMouse turns off mouse and touch input, so the terminal can select
+	// text again with a plain drag.
+	NoMouse bool
 	// Notice, if set, is shown in the picker and on the dashboard, for
 	// example that the previous run ended abruptly.
 	Notice string

@@ -29,6 +29,9 @@ func (m model) View() tea.View {
 	}
 	v := tea.NewView(content)
 	v.AltScreen = true
+	if !m.opt.NoMouse {
+		v.MouseMode = tea.MouseModeCellMotion // taps and swipes, see touch.go
+	}
 	v.WindowTitle = "dreambridge"
 	return v
 }
