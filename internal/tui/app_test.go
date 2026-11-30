@@ -2005,7 +2005,7 @@ func TestEnterTogglesTheSelectedLoRA(t *testing.T) {
 func TestPickerShowsTheSelectedItemsDetailsBelowTheList(t *testing.T) {
 	opt := testOptions(t, &fakeBackend{})
 	m := send(newModel(opt), size)
-	local := filepath.Base(filepath.Dir(m.items[m.cursor].path)) + "/" + filepath.Base(m.items[m.cursor].path)
+	local := filepath.Join(filepath.Base(filepath.Dir(m.items[m.cursor].path)), filepath.Base(m.items[m.cursor].path))
 	if text := screenText(m); !strings.Contains(text, local) {
 		t.Fatalf("the selected model's path is not shown:\n%s", text)
 	}
