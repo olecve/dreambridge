@@ -28,9 +28,18 @@ type savedLoRA struct {
 
 const settingsVersion = 1
 
-// settingsPath is settings.json next to the logs folder: beside dreambridge,
-// or in the user's cache folder when that cannot be written.
-func settingsPath() string { return filepath.Join(filepath.Dir(logDir()), "settings.json") }
+// settingsPath is settings.json in dreambridge's own folder: next to the
+// "logs" folder beside dreambridge, or, when that cannot be written, in the
+// dreambridge folder of the user's cache, never the shared cache folder.
+func settingsPath() string { return settingsPathFor(logDir()) }
+
+func settingsPathFor(logs string) string {
+	dir := logs
+	if filepath.Base(dir) == "logs" {
+		dir = filepath.Dir(dir) // <app>/logs: beside it, in <app>
+	}
+	return filepath.Join(dir, "settings.json")
+}
 
 // loadSettings reads the settings file. A missing file gives the defaults;
 // a damaged one gives the defaults and the error, so the caller can say so.

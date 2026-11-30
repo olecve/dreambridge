@@ -109,3 +109,14 @@ func TestACrashOverridesTheSavedMode(t *testing.T) {
 		t.Fatal("a mode flag wins over crash recovery")
 	}
 }
+
+func TestSettingsStayInDreambridgesFolder(t *testing.T) {
+	app := filepath.Join("opt", "dreambridge")
+	if got := settingsPathFor(filepath.Join(app, "logs")); got != filepath.Join(app, "settings.json") {
+		t.Fatalf("beside the app: %q", got)
+	}
+	cache := filepath.Join("home", ".cache", "dreambridge") // the fallback: logs go straight in here
+	if got := settingsPathFor(cache); got != filepath.Join(cache, "settings.json") {
+		t.Fatalf("in the cache: %q, want inside dreambridge's folder", got)
+	}
+}
