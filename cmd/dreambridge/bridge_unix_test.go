@@ -511,7 +511,11 @@ func TestReportNamesLoRAFamilies(t *testing.T) {
 	})
 	c := baseConfig()
 	c.loraDir, c.family = dir, "SDXL"
-	got := reportLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}, {Rel: "gone.safetensors", Weight: 1}}, c)
+	got := reportLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}, {Rel: "gone.safetensors", Weight: 1}}, c,
+		map[string]tui.LoRAResult{"sd15.safetensors": {Applied: 0, Skipped: 192, Total: 192}})
+	if !strings.Contains(got, "sd-server applied 0 of 192 parts, skipped 192") {
+		t.Fatalf("report: %s", got)
+	}
 	if !strings.Contains(got, "sd15.safetensors 0.8 (for SD 1.5, does not fit the SDXL model)") || !strings.Contains(got, "gone.safetensors 1 (for unknown family)") {
 		t.Fatalf("report: %s", got)
 	}

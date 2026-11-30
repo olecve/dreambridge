@@ -1,0 +1,35 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
+	var w loraWatcher
+	out := strings.Join([]string{
+		"[I] loading tensors completed --- model_loader.cpp:1458",
+		`[I] (722 / 722) LoRA tensors have been applied, lora_file_path = C:\models\loras\pixel-art-xl.safetensors --- lora.hpp:1135`,
+		"[W] Only (0 / 192) LoRA tensors have been applied, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1132",
+		"[W] (192 / 192) incompatible LoRA tensors have been skipped, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1139",
+		"[I] unet: (100 / 100) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
+		"[I] te: (20 / 20) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
+	}, "\n") + "\n"
+	// In two pieces, split mid-line, as a pipe delivers it.
+	w.Write([]byte(out[:57]))
+	w.Write([]byte(out[57:]))
+	got := w.Results()
+	if r := got["pixel-art-xl.safetensors"]; r.Applied != 722 || r.Total != 722 || r.Skipped != 0 {
+		t.Errorf("pixel-art-xl (a Windows path): %+v", r)
+	}
+	if r := got["sd15-style.safetensors"]; r.Applied != 0 || r.Skipped != 192 || r.Total != 192 {
+		t.Errorf("sd15-style: %+v", r)
+	}
+	if r := got["split.safetensors"]; r.Applied != 120 || r.Total != 120 {
+		t.Errorf("per component, summed: %+v", r)
+	}
+	w.reset()
+	if len(w.Results()) != 0 {
+		t.Fatal("a new sd-server starts with no results")
+	}
+}

@@ -44,7 +44,8 @@ type bridge struct {
 	gen *server.Generation
 
 	failures *diag.Recorder
-	tail     *diag.Tail // sd-server's last output lines, for failures
+	tail     *diag.Tail   // sd-server's last output lines, for failures
+	loraLog  *loraWatcher // sd-server's reports on the LoRAs it applied
 	ctl      *server.Control
 	servers  []*http.Server
 	// serveErr gets the first error of an HTTP server.
@@ -105,6 +106,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		childErr:   make(chan error, 1),
 		failures:   &diag.Recorder{},
 		tail:       diag.NewTail(30),
+		loraLog:    &loraWatcher{},
 		dirs:       modelDirs,
 		lanAddrs:   tui.LANAddrs,
 	}
@@ -270,7 +272,8 @@ func (r *bridge) Use(choice tui.Choice) error {
 				sd.UpscalerBackend = upscalerBackend(c)
 			}
 			r.tail.Reset()
-			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail), r.log)
+			r.loraLog.reset()
+			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail, r.loraLog), r.log)
 			if err != nil {
 				r.sw.Set(nil, err)
 				r.record(diag.KindStart, err, c.model)
@@ -398,7 +401,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if family == "" {
 		family = "unknown"
 	}
-	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c), "settings: "+r.settingsSummary())
+	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c, r.loraLog.Results()), "settings: "+r.settingsSummary())
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -671,6 +674,7 @@ func (r *bridge) Status() tui.Status {
 		Hosts: r.hosts(), Listening: listening,
 		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
 		LoRADir: c.loraDir, ModelFamily: c.family, ModelFamilySure: c.familySure,
+		LoRAResults: r.loraLog.Results(),
 	}
 }
 
@@ -1168,7 +1172,7 @@ func userLoRADir(sdArgs []string) string {
 // reportLoRAs lists the active LoRAs for the diagnostics report, with the
 // family each is for and whether it fits the model, since a mismatch
 // fails generations or spoils them.
-func reportLoRAs(loras []tui.LoRA, c config) string {
+func reportLoRAs(loras []tui.LoRA, c config, results map[string]tui.LoRAResult) string {
 	if len(loras) == 0 {
 		return "none"
 	}
@@ -1186,6 +1190,9 @@ func reportLoRAs(loras []tui.LoRA, c config) string {
 			} else if known {
 				note += ", does not fit the " + string(c.family) + " model"
 			}
+		}
+		if res, ok := results[filepath.Base(l.Rel)]; ok && res.Total > 0 {
+			note += fmt.Sprintf("; sd-server applied %d of %d parts, skipped %d", res.Applied, res.Total, res.Skipped)
 		}
 		parts[i] = fmt.Sprintf("%s %g (%s)", l.Rel, l.Weight, note)
 	}

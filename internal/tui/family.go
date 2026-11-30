@@ -135,6 +135,18 @@ func loraStatusLine(active []LoRA, st Status) string {
 			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s (for %s: not applied to this %s model)", name, sure, st.ModelFamilySure))
 			continue
 		}
+		// What sd-server reported when it last applied this LoRA, if it has.
+		if res, ok := st.LoRAResults[filepath.Base(l.Rel)]; ok && res.Total > 0 {
+			switch {
+			case res.Applied == 0:
+				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server applied none of its %d parts: it has no effect)", name, l.Weight, res.Total))
+			case res.Skipped > 0:
+				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server skipped %d of %d parts: likely for another model family)", name, l.Weight, res.Skipped, res.Total))
+			default:
+				parts[i] = okStyle.Render(fmt.Sprintf("%s %.1f ✓ applied %d/%d", name, l.Weight, res.Applied, res.Total))
+			}
+			continue
+		}
 		fits, known := modelinfo.Fits(family, st.ModelFamily)
 		switch {
 		case known && !fits:

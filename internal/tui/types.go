@@ -49,6 +49,9 @@ type Status struct {
 	// ModelFamilySure is ModelFamily from the model's header or catalog
 	// entry only: the bridge leaves out LoRAs only on that evidence.
 	ModelFamilySure modelinfo.Family
+	// LoRAResults are sd-server's reports on the LoRAs it applied, by file
+	// name, from its output.
+	LoRAResults map[string]LoRAResult
 }
 
 // Backend is what the terminal UI controls.
@@ -83,6 +86,12 @@ type Backend interface {
 	// mode for the next start, no LoRAs, no last model. An error means they
 	// were reset for this run but could not be saved.
 	ResetSettings() error
+}
+
+// LoRAResult is what sd-server reported when it last applied a LoRA: how
+// many of its weight tensors it applied and skipped, out of Total.
+type LoRAResult struct {
+	Applied, Skipped, Total int
 }
 
 // LoRA is an active LoRA: its path inside the LoRA folder (LoRAFile.Rel)

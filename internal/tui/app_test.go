@@ -40,19 +40,20 @@ type fakeBackend struct {
 
 	reportSections []diag.Section
 
-	mode       GPUMode
-	restarts   int
-	engine     string // "" means sd-server
-	pid        int
-	igpu       string // integrated GPU name, "" for none
-	detects    int    // DetectIGPU calls
-	pending    bool   // still looking for the integrated GPU
-	loras      []LoRA
-	resets     int
-	resetErr   error
-	loraDir    string // the running sd-server's LoRA folder
-	family     modelinfo.Family
-	familySure modelinfo.Family
+	mode        GPUMode
+	restarts    int
+	engine      string // "" means sd-server
+	pid         int
+	igpu        string // integrated GPU name, "" for none
+	detects     int    // DetectIGPU calls
+	pending     bool   // still looking for the integrated GPU
+	loras       []LoRA
+	resets      int
+	resetErr    error
+	loraResults map[string]LoRAResult
+	loraDir     string // the running sd-server's LoRA folder
+	family      modelinfo.Family
+	familySure  modelinfo.Family
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -130,7 +131,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, ModelFamily: b.family, ModelFamilySure: b.familySure, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, ModelFamily: b.family, ModelFamilySure: b.familySure, LoRAResults: b.loraResults, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -1924,5 +1925,26 @@ func TestAResetThatCannotBeSavedSaysSo(t *testing.T) {
 	m := send(newModel(testOptions(t, b)), size, key("x"), key("y"))
 	if !m.noteErr || !strings.Contains(m.note, "for this run only") || !strings.Contains(m.note, "permission denied") {
 		t.Fatalf("note %q", m.note)
+	}
+}
+
+func TestDashboardShowsWhatSDServerAppliedOfEachLoRA(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"good.safetensors", "dud.safetensors", "half.safetensors"} {
+		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644)
+	}
+	b := &fakeBackend{loraDir: dir, loraResults: map[string]LoRAResult{
+		"good.safetensors": {Applied: 722, Total: 722},
+		"dud.safetensors":  {Applied: 0, Total: 192},
+		"half.safetensors": {Applied: 22, Skipped: 700, Total: 722},
+	}}
+	b.loras = []LoRA{{Rel: "good.safetensors", Weight: 0.8}, {Rel: "dud.safetensors", Weight: 1}, {Rel: "half.safetensors", Weight: 1}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 400, Height: 40}))
+	for _, want := range []string{"good 0.8 ✓ applied 722/722", "dud 1.0 (sd-server applied none of its 192 parts", "half 1.0 (sd-server skipped 700 of 722 parts"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
 	}
 }
