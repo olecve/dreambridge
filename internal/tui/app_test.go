@@ -1719,7 +1719,7 @@ func TestPickerWarnsBeforeStartingAModelThatDoesNotFitTheLoRAs(t *testing.T) {
 			m.cursor = i
 		}
 	}
-	if text := screenText(m); !strings.Contains(text, "The active LoRA sd15-style is for SD 1.5; this model is SDXL") {
+	if text := screenText(m); !strings.Contains(text, "The active LoRA sd15-style (SD 1.5) does not fit this SDXL model") {
 		t.Fatalf("no warning before starting:\n%s", text)
 	}
 	// On a model it fits (an SD 1.5 catalog download), no warning.
@@ -1731,5 +1731,35 @@ func TestPickerWarnsBeforeStartingAModelThatDoesNotFitTheLoRAs(t *testing.T) {
 	}
 	if text := screenText(m); strings.Contains(text, "The active LoRA") {
 		t.Fatalf("a warning for a model the LoRA fits:\n%s", text)
+	}
+}
+
+func TestManyMismatchedLoRAsMakeOneWarningLine(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	models := opt.ModelDirs[0]
+	writeHeaderOnly(t, filepath.Join(models, "photo-xl.safetensors"), map[string][]int64{
+		"model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": {640, 2048},
+	})
+	os.MkdirAll(filepath.Join(models, LoRAsDir), 0o755)
+	for i := 0; i < 6; i++ {
+		name := fmt.Sprintf("sd15-%d.safetensors", i)
+		writeHeaderOnly(t, filepath.Join(models, LoRAsDir, name), map[string][]int64{
+			"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+		})
+		b.loras = append(b.loras, LoRA{Rel: name, Weight: 0.8})
+	}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 400, Height: 14})
+	for i, it := range m.items {
+		if it.kind == itemLocal && filepath.Base(it.path) == "photo-xl.safetensors" {
+			m.cursor = i
+		}
+	}
+	text := screenText(m)
+	if strings.Count(text, "do not fit") != 1 || !strings.Contains(text, "6 active LoRAs") {
+		t.Fatalf("want one summary line:\n%s", text)
+	}
+	if !hasRow(text, "› ", "photo-xl.safetensors") {
+		t.Fatalf("the selected model is off screen:\n%s", text)
 	}
 }

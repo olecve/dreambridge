@@ -156,18 +156,25 @@ func (m model) loraMismatchLines(it item) []string {
 	if dir == "" {
 		dir, _ = FindLoRAs(m.loraDirs())
 	}
-	var lines []string
+	var names []string
 	for _, l := range active {
 		lora := modelinfo.Unknown
 		if dir != "" {
 			lora = loraFamilyOf(filepath.Join(dir, filepath.FromSlash(l.Rel)))
 		}
 		if fits, known := modelinfo.Fits(lora, family); known && !fits {
-			name := strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))
-			lines = append(lines, warnStyle.Render(fmt.Sprintf("⚠ The active LoRA %s is for %s; this model is %s, so it will not be applied. Change LoRAs with w.", name, lora, family)))
+			names = append(names, strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))+" ("+string(lora)+")")
 		}
 	}
-	return lines
+	// One line however many, so the warnings never push the selected model
+	// off a short screen.
+	switch len(names) {
+	case 0:
+		return nil
+	case 1:
+		return []string{warnStyle.Render(fmt.Sprintf("⚠ The active LoRA %s does not fit this %s model and will not be applied. Change LoRAs with w.", names[0], family))}
+	}
+	return []string{warnStyle.Render(fmt.Sprintf("⚠ %d active LoRAs do not fit this %s model and will not be applied: %s. Change LoRAs with w.", len(names), family, strings.Join(names, ", ")))}
 }
 
 // ModelFamilySure is a model's family when there is evidence enough to act
