@@ -134,7 +134,14 @@ const (
 
 // retryable marks an error after which resuming may work: the connection
 // dropped or stalled, or the server had a passing problem.
-type retryable struct{ err error }
+type retryable struct {
+	err   error
+	after time.Duration // the wait the server asked for (Retry-After), if any
+}
+
+// maxRetryAfter is the longest wait a server may ask for before the
+// download stops and says to try again later instead.
+const maxRetryAfter = 5 * time.Minute
 
 // errStalled is a connection that sent no data for the stall timeout.
 var errStalled = errors.New("download stalled")
@@ -190,32 +197,36 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	if progress == nil {
 		progress = func(int64, int64) {}
 	}
-	max := d.Retries
-	if max == 0 {
-		max = DefaultRetries
+	tries := d.Retries
+	if tries == 0 {
+		tries = DefaultRetries
 	}
 	status := statusFrom(ctx)
 	for attempt := 1; ; attempt++ {
 		path, err := d.fetchOnce(ctx, &req, progress)
 		var r retryable
-		if err == nil || !errors.As(err, &r) || ctx.Err() != nil || attempt > max {
+		if err == nil || !errors.As(err, &r) || ctx.Err() != nil || attempt > tries {
 			if err == nil && attempt > 1 {
 				status("")
 			}
 			return path, err
 		}
 		wait := d.retryWait(attempt)
+		if r.after > maxRetryAfter {
+			return "", fmt.Errorf("%w; the server asks to wait %s, so try again later", err, r.after.Round(time.Minute))
+		}
+		wait = max(wait, r.after)
 		what := fmt.Sprintf("connection lost (%s)", shortErr(err))
 		if errors.Is(err, errStalled) {
 			what = fmt.Sprintf("connection stalled (no data for %s)", d.stallTimeout())
 		}
-		status(fmt.Sprintf("%s; resuming in %s (%d/%d)", what, wait.Round(time.Second), attempt, max))
+		status(fmt.Sprintf("%s; resuming in %s (%d/%d)", what, wait.Round(time.Second), attempt, tries))
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-time.After(wait):
 		}
-		status(fmt.Sprintf("resuming (%d/%d)…", attempt, max))
+		status(fmt.Sprintf("resuming (%d/%d)…", attempt, tries))
 	}
 }
 
@@ -275,10 +286,10 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 	headerTimer.Stop()
 	if err != nil {
 		if noHeaders.Load() && ctx.Err() == nil {
-			return "", retryable{fmt.Errorf("%w: no answer for %s", errStalled, d.stallTimeout())}
+			return "", retryable{err: fmt.Errorf("%w: no answer for %s", errStalled, d.stallTimeout())}
 		}
 		if ctx.Err() == nil {
-			return "", retryable{err} // could not connect, or the connection broke
+			return "", retryable{err: err} // could not connect, or the connection broke
 		}
 		return "", err
 	}
@@ -306,7 +317,9 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 	default:
 		err := fmt.Errorf("HTTP %d from %s", resp.StatusCode, resp.Request.URL.Host)
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout {
-			return "", retryable{err} // a passing problem on the server's side
+			// A passing problem on the server's side; it may say how long
+			// to wait.
+			return "", retryable{err: err, after: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 		}
 		return "", err
 	}
@@ -384,10 +397,10 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 	}
 	if copyErr != nil {
 		if stalled() {
-			return "", retryable{fmt.Errorf("%w: no data for %s", errStalled, d.stallTimeout())}
+			return "", retryable{err: fmt.Errorf("%w: no data for %s", errStalled, d.stallTimeout())}
 		}
 		if ctx.Err() == nil {
-			return "", retryable{fmt.Errorf("download interrupted (run it again to resume): %w", copyErr)}
+			return "", retryable{err: fmt.Errorf("download interrupted (run it again to resume): %w", copyErr)}
 		}
 		return "", fmt.Errorf("download interrupted (run it again to resume): %w", copyErr)
 	}
@@ -395,7 +408,7 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 		return "", closeErr
 	}
 	if total >= 0 && w.done != total {
-		return "", retryable{fmt.Errorf("download incomplete: got %d of %d bytes (run it again to resume)", w.done, total)}
+		return "", retryable{err: fmt.Errorf("download incomplete: got %d of %d bytes (run it again to resume)", w.done, total)}
 	}
 	if err := finish(dest); err != nil {
 		return "", err
@@ -633,4 +646,19 @@ func (d *Downloader) watchStall(ctx context.Context, cancel context.CancelFunc, 
 		}
 	}()
 	return hit.Load
+}
+
+// retryAfter reads a Retry-After header: seconds, or an HTTP date. It is 0
+// when missing or not understood.
+func retryAfter(v string, now time.Time) time.Duration {
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil && t.After(now) {
+		return t.Sub(now)
+	}
+	return 0
 }
