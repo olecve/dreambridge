@@ -1,6 +1,10 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"sync"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 // Touch and mouse: on a handheld PC there is often no keyboard,
 // and Windows Terminal turns taps into mouse clicks and swipes into wheel
@@ -94,64 +98,97 @@ func (m model) footer() footer {
 	return footer{pairs: append(pairs, "↑", "log up", "↓", "log down", "q", "quit")}
 }
 
-// click handles a tap: on the key bar it presses the key under it.
-func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
-		return m, nil
-	}
-	f := m.footer()
-	lines := f.lines(m.width)
-	top := max(m.height, 1) - len(lines)
-	if msg.Y >= top {
-		if k, ok := keyAt(m.width, f.pairs, msg.Y-top-len(f.above), msg.X); ok {
-			return m.Update(keyMsg(k))
-		}
-		return m, nil
-	}
-	return m.clickRow(msg.Y)
+// hitMap is what the last drawn screen showed where: its key bar and,
+// for a list, the row on each line. View records it and taps are matched
+// against it, not against a screen rebuilt at tap time, which may differ
+// (a new "f failures" key would shift the keys after it).
+type hitMap struct {
+	mu     sync.Mutex
+	footer footer
+	width  int
+	height int
+	area   hitArea
+	rows   map[int]int // screen line: row in the list
 }
 
-// clickRow handles a tap above the key bar. In a list, the first tap on a
-// row selects it and a tap on the selected row chooses it, like Enter, so
-// a stray tap never starts a model or a download.
-func (m model) clickRow(y int) (tea.Model, tea.Cmd) {
+// hitArea is the list a screen shows, if any.
+type hitArea int
+
+const (
+	areaNone hitArea = iota
+	areaPicker
+	areaLoRAs
+	areaModes
+)
+
+// target is what a tap hits: a key of the key bar, or a row of a list.
+type target struct {
+	key  string
+	area hitArea
+	row  int
+}
+
+func (h *hitMap) record(f footer, width, height int, area hitArea, rows map[int]int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.footer, h.width, h.height, h.area, h.rows = f, width, height, area, rows
+}
+
+// at returns the target at cell x, y of the last drawn screen.
+func (h *hitMap) at(x, y int) (target, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	lines := h.footer.lines(h.width)
+	top := max(h.height, 1) - len(lines)
+	if y >= top {
+		if k, ok := keyAt(h.width, h.footer.pairs, y-top-len(h.footer.above), x); ok {
+			return target{key: k}, true
+		}
+		return target{}, false
+	}
+	if r, ok := h.rows[y]; ok && h.area != areaNone {
+		return target{area: h.area, row: r}, true
+	}
+	return target{}, false
+}
+
+// click handles a tap.
+func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseLeft || m.hits == nil {
+		return m, nil
+	}
+	t, ok := m.hits.at(msg.X, msg.Y)
+	if !ok {
+		return m, nil
+	}
+	return m.tapped(t)
+}
+
+// tapped does what a tap on t does: presses a key, or in a list selects
+// the row, and on the selected row chooses it, like Enter, so a stray tap
+// never starts a model or a download.
+func (m model) tapped(t target) (tea.Model, tea.Cmd) {
+	if t.key != "" {
+		return m.Update(keyMsg(t.key))
+	}
 	switch {
-	case m.modeMenu:
-		if i, ok := m.modeMenuLayout(y); ok {
-			if i == m.modeCursor {
-				return m.Update(keyMsg("enter"))
-			}
-			if m.modeAvailable(AllModes[i]) {
-				m.modeCursor = i
-			}
-		}
-		return m, nil
-	case m.loras != nil:
-		_, rowAt := m.loraMenuLayout()
-		if i, ok := rowAt[y]; ok {
-			if i == m.loras.cursor {
-				return m.Update(keyMsg("space")) // a tap on the selected LoRA turns it on or off
-			}
-			m.loras.cursor = i
-		}
-		return m, nil
-	case m.screen == screenPicker && m.dl == nil && m.input == inputNone:
-		_, _, itemAt := m.pickerLayout()
-		it, ok := itemAt[y]
-		if !ok {
-			return m, nil
-		}
-		if it == m.cursor {
+	case t.area == areaModes && m.modeMenu:
+		if t.row == m.modeCursor {
 			return m.Update(keyMsg("enter"))
 		}
-		m.cursor = it
+		if m.modeAvailable(AllModes[t.row]) {
+			m.modeCursor = t.row
+		}
+	case t.area == areaLoRAs && m.loras != nil:
+		if t.row == m.loras.cursor {
+			return m.Update(keyMsg("space")) // a tap on the selected LoRA turns it on or off
+		}
+		m.loras.cursor = t.row
+	case t.area == areaPicker && m.screen == screenPicker && !m.modeMenu && m.loras == nil:
+		if t.row == m.cursor {
+			return m.Update(keyMsg("enter"))
+		}
+		m.cursor = t.row
 	}
 	return m, nil
-}
-
-// modeMenuLayout returns the GPU mode on screen line y of the mode menu: the
-// title and a blank line come first, then one line per mode.
-func (m model) modeMenuLayout(y int) (int, bool) {
-	i := y - 2
-	return i, i >= 0 && i < len(AllModes)
 }

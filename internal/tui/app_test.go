@@ -1210,7 +1210,7 @@ func tap(t *testing.T, m model, k string) model {
 	top := max(m.height, 1) - len(lines)
 	for _, z := range keyZones(m.width, f.pairs...) {
 		if z.key == k {
-			return send(m, tea.MouseClickMsg{X: (z.x0 + z.x1) / 2, Y: top + len(f.above) + z.line, Button: tea.MouseLeft})
+			return clickAt(m, tea.MouseClickMsg{X: (z.x0 + z.x1) / 2, Y: top + len(f.above) + z.line, Button: tea.MouseLeft})
 		}
 	}
 	t.Fatalf("no %q in the key bar %v", k, f.pairs)
@@ -1269,7 +1269,7 @@ func TestTapBetweenKeysDoesNothing(t *testing.T) {
 	f := m.footer()
 	z := keyZones(m.width, f.pairs...)[0]
 	top := m.height - len(f.lines(m.width))
-	m = send(m, tea.MouseClickMsg{X: z.x1, Y: top + z.line, Button: tea.MouseLeft}) // the gap after the first key
+	m = clickAt(m, tea.MouseClickMsg{X: z.x1, Y: top + z.line, Button: tea.MouseLeft}) // the gap after the first key
 	if m.loras != nil || m.modeMenu || m.confirmQuit {
 		t.Fatal("a tap between keys pressed something")
 	}
@@ -1281,7 +1281,7 @@ func tapRow(t *testing.T, m model, it int) model {
 	_, _, itemAt := m.pickerLayout()
 	for y, i := range itemAt {
 		if i == it {
-			return send(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+			return clickAt(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
 		}
 	}
 	t.Fatalf("item %d is not on screen", it)
@@ -1343,7 +1343,7 @@ func TestTappingLoRAMenuRows(t *testing.T) {
 		t.Fatalf("LoRA %d is not on screen", i)
 		return 0
 	}
-	click := func(m model, y int) model { return send(m, tea.MouseClickMsg{X: 4, Y: y, Button: tea.MouseLeft}) }
+	click := func(m model, y int) model { return clickAt(m, tea.MouseClickMsg{X: 4, Y: y, Button: tea.MouseLeft}) }
 	m = click(m, yOf(1)) // select b
 	if m.loras.cursor != 1 || len(b.LoRAs()) != 0 {
 		t.Fatalf("first tap: cursor %d, loras %v", m.loras.cursor, b.LoRAs())
@@ -1369,7 +1369,7 @@ func TestTappingGPUModeRows(t *testing.T) {
 			safe = i
 		}
 	}
-	click := func(m model) model { return send(m, tea.MouseClickMsg{X: 4, Y: 2 + safe, Button: tea.MouseLeft}) }
+	click := func(m model) model { return clickAt(m, tea.MouseClickMsg{X: 4, Y: 2 + safe, Button: tea.MouseLeft}) }
 	m = click(m)
 	if m.modeCursor != safe || b.mode == ModeSafe {
 		t.Fatalf("first tap should select safe: cursor %d, mode %q", m.modeCursor, b.mode)
@@ -1403,5 +1403,32 @@ func TestScrollWindowKeepsTheCursorWithLittleRoom(t *testing.T) {
 				t.Fatalf("room %d, cursor %d: rows %v from %d", room, cursor, got, first)
 			}
 		}
+	}
+}
+
+// clickAt draws the screen, as the program does before any tap, then taps.
+func clickAt(m model, msg tea.MouseClickMsg) model {
+	m.View()
+	return send(m, msg)
+}
+
+func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	m := send(newModel(opt), size)
+	m.View() // drawn without a failure: no "f failures" key
+	var analysis keyZone
+	for _, z := range keyZones(m.width, m.footer().pairs...) {
+		if z.key == "a" {
+			analysis = z
+		}
+	}
+	top := m.height - len(m.footer().lines(m.width))
+	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"}) // after drawing, before the tap
+	m = send(m, tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft})
+	if !m.showAnalysis || m.showFails {
+		t.Fatalf("tapping the drawn \"a analysis\" key: analysis %v, failures %v", m.showAnalysis, m.showFails)
 	}
 }

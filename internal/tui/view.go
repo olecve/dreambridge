@@ -15,17 +15,31 @@ import (
 
 func (m model) View() tea.View {
 	var content string
+	area, rows := areaNone, map[int]int(nil)
 	switch {
 	case m.width == 0:
 		content = ""
 	case m.modeMenu:
 		content = m.viewModeMenu()
+		area, rows = areaModes, map[int]int{}
+		for i := range AllModes {
+			rows[2+i] = i // after the title and a blank line
+		}
 	case m.loras != nil:
-		content = m.viewLoRAMenu()
+		var lines []string
+		lines, rows = m.loraMenuLayout()
+		content, area = m.frame(lines, m.footer().lines(m.width)...), areaLoRAs
 	case m.screen == screenPicker:
-		content = m.viewPicker()
+		lines, footer, itemAt := m.pickerLayout()
+		content = m.frame(lines, footer...)
+		if m.dl == nil && m.input == inputNone {
+			area, rows = areaPicker, itemAt
+		}
 	default:
 		content = m.viewRun()
+	}
+	if m.hits != nil {
+		m.hits.record(m.footer(), m.width, m.height, area, rows)
 	}
 	v := tea.NewView(content)
 	v.AltScreen = true
@@ -54,11 +68,6 @@ func (m model) frame(lines []string, footer ...string) string {
 }
 
 // --- Picker ------------------------------------------------------------------
-
-func (m model) viewPicker() string {
-	lines, footer, _ := m.pickerLayout()
-	return m.frame(lines, footer...)
-}
 
 // pickerLayout draws the picker: its lines, its footer, and which item each
 // line shows (by line index), so a tap on a row can choose that item.

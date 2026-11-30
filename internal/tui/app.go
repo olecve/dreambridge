@@ -98,6 +98,7 @@ type model struct {
 	gpus         []sysstat.GPU
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
+	hits         *hitMap       // what the last drawn screen showed where, for taps
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
 	showAnalysis bool          // the analysis view instead of the dashboard
@@ -143,7 +144,7 @@ type (
 )
 
 func newModel(opt Options) model {
-	m := model{opt: opt}
+	m := model{opt: opt, hits: &hitMap{}}
 	// The first status at once, not at the first tick: the fit marks read
 	// it, and must not take a -cpu-only start for normal mode meanwhile.
 	m.status = opt.Backend.Status()

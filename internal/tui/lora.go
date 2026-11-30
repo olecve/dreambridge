@@ -109,11 +109,6 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) viewLoRAMenu() string {
-	lines, _ := m.loraMenuLayout()
-	return m.frame(lines, m.footer().lines(m.width)...)
-}
-
 // loraMenuLayout draws the LoRA menu: its lines, and which LoRA each line
 // shows (by line index), so a tap on a row can select it.
 func (m model) loraMenuLayout() ([]string, map[int]int) {
