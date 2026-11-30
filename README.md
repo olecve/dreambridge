@@ -562,6 +562,11 @@ pixel art, without replacing the model. It is applied on top of the model at a c
   not fit" warning, and the LoRA is still sent, so a guess never drops a LoRA that works. The family comes from the file's header (the width of the text
   embeddings the model attends to: 768 for SD 1.5, 2048 for SDXL, or the base model a LoRA's trainer recorded), else
   from the catalog entry the file came from, else from its name; otherwise it shows as "type unknown".
+- **Did it work?** With LoRAs on, each generation logs `loras sent` with its request ID and the LoRAs and weights
+  sent (or `none` when all were left out). After a generation the dashboard shows what `sd-server` reported for
+  each LoRA: `✓ applied 722/722`, or a warning when it applied none of a LoRA's parts or skipped some (usually
+  another model family). The diagnostics report has the same numbers. If a LoRA is applied but changes little, add
+  its trigger word and raise its weight.
 - **Trigger words:** many LoRAs need a word in the prompt, given on their download page (Pixel Art XL: `pixel art`).
 - **Weight:** 0.6–1.0 is usual. Lower is subtler; above 1 often overdoes it. Several LoRAs can be on at once, but
   their effects add up, so lower each one.
