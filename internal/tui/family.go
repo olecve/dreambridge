@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/olecve/dreambridge/internal/modelinfo"
 )
@@ -23,11 +26,35 @@ func modelFamilyOf(path string) modelinfo.Family {
 func LoRAFamilyOf(path string) modelinfo.Family { return loraFamilyOf(path) }
 
 func loraFamilyOf(path string) modelinfo.Family {
-	if f := modelinfo.LoRAFamily(path); f != modelinfo.Unknown {
-		return f
+	st, err := os.Stat(path)
+	if err != nil {
+		return catalogFamily(LoRACatalog, path)
 	}
-	return catalogFamily(LoRACatalog, path)
+	// Each generation and redraw asks, so the header is read once per
+	// version of the file.
+	loraFamilies.mu.Lock()
+	defer loraFamilies.mu.Unlock()
+	if c, ok := loraFamilies.byPath[path]; ok && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
+		return c.family
+	}
+	f := modelinfo.LoRAFamily(path)
+	if f == modelinfo.Unknown {
+		f = catalogFamily(LoRACatalog, path)
+	}
+	loraFamilies.byPath[path] = cachedFamily{st.Size(), st.ModTime(), f}
+	return f
 }
+
+type cachedFamily struct {
+	size   int64
+	mod    time.Time
+	family modelinfo.Family
+}
+
+var loraFamilies = struct {
+	mu     sync.Mutex
+	byPath map[string]cachedFamily
+}{byPath: map[string]cachedFamily{}}
 
 func catalogFamily(list []CatalogModel, path string) modelinfo.Family {
 	for _, c := range list {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/tui"
 )
 
@@ -388,7 +389,7 @@ func TestChosenLoRAsReachSDServer(t *testing.T) {
 	if !strings.Contains(args, "--lora-model-dir "+filepath.Join(models, "loras")) {
 		t.Fatalf("args %q", args)
 	}
-	got := b.activeLoRAs(filepath.Join(models, "loras"))
+	got := b.activeLoRAs(filepath.Join(models, "loras"), "")
 	if len(got) != 1 || got[0].Path != "pixel.safetensors" || got[0].Multiplier != 0.8 {
 		t.Fatalf("active loras %+v: a LoRA no longer in the folder must be left out", got)
 	}
@@ -424,7 +425,7 @@ func TestLoRAFolderExistsBeforeTheFirstLoRA(t *testing.T) {
 	// The first LoRA arrives while the model runs: it applies at once.
 	os.WriteFile(filepath.Join(loras, "pixel.safetensors"), []byte("x"), 0o644)
 	b.SetLoRAs([]tui.LoRA{{Rel: "pixel.safetensors", Weight: 0.8}})
-	if got := b.activeLoRAs(loras); len(got) != 1 {
+	if got := b.activeLoRAs(loras, ""); len(got) != 1 {
 		t.Fatalf("active %+v", got)
 	}
 }
@@ -461,7 +462,7 @@ func TestUsersLoRAFolderWins(t *testing.T) {
 		t.Fatalf("status LoRADir %q", st.LoRADir)
 	}
 	b.SetLoRAs([]tui.LoRA{{Rel: "mine.safetensors", Weight: 1}})
-	if got := b.activeLoRAs(own); len(got) != 1 {
+	if got := b.activeLoRAs(own, ""); len(got) != 1 {
 		t.Fatalf("active %+v", got)
 	}
 }
@@ -512,5 +513,29 @@ func TestReportNamesLoRAFamilies(t *testing.T) {
 	got := reportLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}, {Rel: "gone.safetensors", Weight: 1}}, c)
 	if !strings.Contains(got, "sd15.safetensors 0.8 (for SD 1.5, does not fit the SDXL model)") || !strings.Contains(got, "gone.safetensors 1 (for unknown family)") {
 		t.Fatalf("report: %s", got)
+	}
+}
+
+func TestLoRAsForAnotherFamilyAreNotSent(t *testing.T) {
+	dir := t.TempDir()
+	writeSafetensorsHeader(t, filepath.Join(dir, "sd15.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	writeSafetensorsHeader(t, filepath.Join(dir, "xl.safetensors"), map[string][]int64{
+		"lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight": {16, 2048},
+	})
+	os.WriteFile(filepath.Join(dir, "mystery.safetensors"), []byte("not a header"), 0o644)
+	b := testBridge(t)
+	b.SetLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}, {Rel: "xl.safetensors", Weight: 0.7}, {Rel: "mystery.safetensors", Weight: 1}})
+	got := b.activeLoRAs(dir, modelinfo.SDXL)
+	var names []string
+	for _, l := range got {
+		names = append(names, l.Path)
+	}
+	if strings.Join(names, ",") != "xl.safetensors,mystery.safetensors" {
+		t.Fatalf("sent %v: the SD 1.5 LoRA must be left out on an SDXL model, the unknown one kept", names)
+	}
+	if got := b.activeLoRAs(dir, modelinfo.SD15); len(got) != 2 || got[0].Path != "sd15.safetensors" {
+		t.Fatalf("on SD 1.5: %+v", got)
 	}
 }

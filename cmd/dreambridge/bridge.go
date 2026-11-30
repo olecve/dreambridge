@@ -84,6 +84,9 @@ type bridge struct {
 	closed bool
 	// loras are the LoRAs chosen in the terminal UI, for every generation.
 	loras []tui.LoRA
+	// skippedLoRAs records LoRA and model family pairs already logged as
+	// not applied, so the warning is not repeated every generation.
+	skippedLoRAs map[string]bool
 }
 
 func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, events server.Events) *bridge {
@@ -235,7 +238,8 @@ func (r *bridge) Use(choice tui.Choice) error {
 		if c.sdServerBin != "" && c.model != "" {
 			if dir := r.loraFolder(); dir != "" {
 				c.loraDir = dir
-				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir) }
+				family := c.family
+				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir, family) }
 			}
 			// Upscaling needs our own sd-server, started over the files.
 			for _, f := range tui.FindUpscalers(r.dirs()) {
@@ -989,17 +993,42 @@ func (r *bridge) SetLoRAs(loras []tui.LoRA) {
 	r.log.Info("loras", "active", describeLoRAs(loras))
 }
 
-// activeLoRAs are the chosen LoRAs that are still in dir, for sd-server: it
-// fails the whole generation on a LoRA path it does not know.
-func (r *bridge) activeLoRAs(dir string) []engine.LoRA {
+// activeLoRAs are the chosen LoRAs to send with a generation: those still
+// in dir (sd-server fails the whole generation on a LoRA path it does not
+// know), and not known to be for another family than the model's
+// (sd-server would skip their weights and the image would look as if they
+// were off). A LoRA whose family is not known is sent.
+func (r *bridge) activeLoRAs(dir string, model modelinfo.Family) []engine.LoRA {
 	var out []engine.LoRA
 	for _, l := range r.LoRAs() {
-		if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(l.Rel))); err != nil || !st.Mode().IsRegular() {
+		path := filepath.Join(dir, filepath.FromSlash(l.Rel))
+		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		lora := tui.LoRAFamilyOf(path)
+		if fits, known := modelinfo.Fits(lora, model); known && !fits {
+			r.logSkippedLoRA(l.Rel, lora, model)
 			continue
 		}
 		out = append(out, engine.LoRA{Path: l.Rel, Multiplier: l.Weight})
 	}
 	return out
+}
+
+// logSkippedLoRA logs, once per LoRA and model family, that a LoRA is left
+// out of generations because it is for another family.
+func (r *bridge) logSkippedLoRA(rel string, lora, model modelinfo.Family) {
+	key := rel + "|" + string(model)
+	r.mu.Lock()
+	if r.skippedLoRAs == nil {
+		r.skippedLoRAs = map[string]bool{}
+	}
+	seen := r.skippedLoRAs[key]
+	r.skippedLoRAs[key] = true
+	r.mu.Unlock()
+	if !seen {
+		r.log.Warn("lora not applied: it is for another model family", "lora", rel, "lora_family", string(lora), "model_family", string(model))
+	}
 }
 
 // describeLoRAs lists LoRAs for the log and the report, like
