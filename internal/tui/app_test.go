@@ -1763,3 +1763,36 @@ func TestManyMismatchedLoRAsMakeOneWarningLine(t *testing.T) {
 		t.Fatalf("the selected model is off screen:\n%s", text)
 	}
 }
+
+func TestAPathEnteredModelWarnsAboutLoRAsFirst(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	models := opt.ModelDirs[0]
+	elsewhere := filepath.Join(t.TempDir(), "photo-xl.safetensors")
+	writeHeaderOnly(t, elsewhere, map[string][]int64{
+		"model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": {640, 2048},
+	})
+	os.MkdirAll(filepath.Join(models, LoRAsDir), 0o755)
+	writeHeaderOnly(t, filepath.Join(models, LoRAsDir, "sd15-style.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	b.loras = []LoRA{{Rel: "sd15-style.safetensors", Weight: 0.8}}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 200, Height: 50})
+	for i, it := range m.items {
+		if it.kind == itemPath {
+			m.cursor = i
+		}
+	}
+	m = send(m, key("enter"), tea.PasteMsg{Content: elsewhere}, key("enter"))
+	if len(b.used) != 0 || m.screen != screenPicker {
+		t.Fatal("the first Enter should warn, not start")
+	}
+	if text := screenText(m); !strings.Contains(text, "does not fit this SDXL model") || !strings.Contains(text, "Press Enter again") {
+		t.Fatalf("no warning:\n%s", text)
+	}
+	next, cmd := m.Update(key("enter"))
+	m = next.(model)
+	if m.screen != screenRun || cmd == nil {
+		t.Fatalf("the second Enter should start it, screen %v", m.screen)
+	}
+}

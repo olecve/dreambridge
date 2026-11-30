@@ -103,6 +103,8 @@ type model struct {
 	loras        *loraMenu     // the LoRA menu, while it is open
 	pressed      *target       // what a press is on, until its release
 	frameFooter  *footer       // the footer of the frame View is building
+	confirmPath  string        // a path entered once despite a LoRA warning
+	pathWarn     []string      // that warning, shown under the path input
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
 	showAnalysis bool          // the analysis view instead of the dashboard
@@ -477,6 +479,7 @@ func (m model) inputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.input, m.inputText = inputNone, ""
+		m.confirmPath, m.pathWarn = "", nil
 	case "enter":
 		text := strings.Trim(strings.TrimSpace(m.inputText), `"'`)
 		kind := m.input
@@ -492,6 +495,16 @@ func (m model) inputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		abs, _ := filepath.Abs(text)
+		// Warn about active LoRAs that do not fit, as the list does, and
+		// start only on a second Enter with the same path.
+		if warn := m.loraMismatchLines(item{kind: itemLocal, path: abs, family: modelFamilyOf(abs)}); len(warn) > 0 && m.confirmPath != abs {
+			m.confirmPath = abs
+			m.input, m.inputText = inputPath, text
+			m.note, m.noteErr = "Press Enter again to start it anyway.", true
+			m.pathWarn = warn
+			return m, nil
+		}
+		m.confirmPath, m.pathWarn = "", nil
 		return m.start(Choice{ModelPath: abs})
 	case "backspace":
 		if r := []rune(m.inputText); len(r) > 0 {

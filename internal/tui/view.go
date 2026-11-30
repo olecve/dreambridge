@@ -152,6 +152,10 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 	case m.input == inputPath:
 		lines = append(lines, boldStyle.Render("Path to a model file")+dimStyle.Render(" (you can drag the file into this window)"),
 			"› "+m.inputText+cursorStyle.Render("▌"))
+		lines = append(lines, m.pathWarn...)
+		if m.note != "" {
+			lines = append(lines, errStyle.Render(m.note))
+		}
 	case m.note != "":
 		if m.noteErr {
 			lines = append(lines, errStyle.Render(m.note))
