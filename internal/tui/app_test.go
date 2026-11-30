@@ -1162,3 +1162,14 @@ func TestPickerRedrawDoesNotAskStatusPerRow(t *testing.T) {
 		t.Fatalf("%d Status calls for 5 redraws with %d rows", cb.statuses, len(m.items))
 	}
 }
+
+func TestNoFitMarksInCPUOnlyBeforeTheFirstTick(t *testing.T) {
+	b := &fakeBackend{mode: ModeCPU}
+	opt := testOptions(t, b)
+	opt.GPUMemory = func() (string, uint64) { return "GPU", 1536 << 20 }
+	m := newModel(opt)
+	m = send(m, size, m.readGPUMemory()()) // no tickMsg yet
+	if text := screenText(m); strings.Contains(text, "fits") || strings.Contains(text, "too big") {
+		t.Fatalf("marks in CPU only mode before the first tick:\n%s", text)
+	}
+}
