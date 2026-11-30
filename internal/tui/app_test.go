@@ -1638,7 +1638,7 @@ func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
 }
 
 func TestLoRAMenuMarksWhichLoRAsFitTheModel(t *testing.T) {
-	b := &fakeBackend{family: modelinfo.SDXL, loraDir: "x"}
+	b := &fakeBackend{family: modelinfo.SDXL, familySure: modelinfo.SDXL, loraDir: "x"}
 	opt := testOptions(t, b)
 	dir := t.TempDir()
 	b.loraDir = dir
@@ -1668,7 +1668,7 @@ func TestLoRAMenuMarksWhichLoRAsFitTheModel(t *testing.T) {
 		}
 	}
 	m = send(m, key("space")) // turn on the SD 1.5 LoRA, the first row
-	if text := screenText(m); !strings.Contains(text, "sd15-style is for SD 1.5 models, but m.gguf is SDXL") {
+	if text := strings.Join(strings.Fields(screenText(m)), " "); !strings.Contains(text, "sd15-style is for SD 1.5 models, but m.gguf is SDXL: it stays selected but is not applied to this model.") {
 		t.Fatalf("no warning for a LoRA that does not fit:\n%s", text)
 	}
 }

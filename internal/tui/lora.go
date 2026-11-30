@@ -100,10 +100,7 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			set(rel, w, !on)
 			lm.warn = ""
 			if st := m.opt.Backend.Status(); !on {
-				if _, fits := loraMatch(lm.families[lm.cursor], st); !fits {
-					lm.warn = fmt.Sprintf("%s is for %s models, but %s is %s: it will fail or look wrong.",
-						strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel)), lm.families[lm.cursor], st.Model, st.ModelFamily)
-				}
+				lm.warn = mismatchWarning(rel, lm.dir, lm.families[lm.cursor], st)
 			}
 		}
 	case "left", "h", "right", "l", "-", "+", "=":
@@ -142,7 +139,8 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 			okStyle.Render("✓")+dimStyle.Render(" fits it,  ")+warnStyle.Render("⚠")+dimStyle.Render(" made for another family"), "")
 	}
 	if lm.warn != "" {
-		lines = append(lines, warnStyle.Render("⚠ "+lm.warn), "")
+		lines = append(lines, wrapStyled(warnStyle, "⚠ ", "  ", lm.warn, m.width)...) // wrapped: it must be read whole
+		lines = append(lines, "")
 	}
 	if len(lm.files) == 0 {
 		where := "a \"loras\" folder inside your models folder"

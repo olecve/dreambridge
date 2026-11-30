@@ -171,15 +171,33 @@ func (m model) loraMismatchLines(it item) []string {
 	if dir == "" {
 		dir = loraFolder(m.loraDirs())
 	}
+	// "Will not be applied" only on firm evidence for both, as the bridge
+	// decides; a mismatch seen from a name "may not fit".
+	sureModel := modelinfo.Unknown
+	switch it.kind {
+	case itemLocal:
+		sureModel = ModelFamilySure(it.path)
+	case itemCatalog:
+		sureModel = it.cat.Family
+	}
 	var names []string
+	allSure := true
 	for _, l := range active {
+		path := filepath.Join(dir, filepath.FromSlash(l.Rel))
 		lora := modelinfo.Unknown
 		if dir != "" {
-			lora = loraFamilyOf(filepath.Join(dir, filepath.FromSlash(l.Rel)))
+			lora = loraFamilyOf(path)
 		}
 		if fits, known := modelinfo.Fits(lora, family); known && !fits {
 			names = append(names, strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))+" ("+string(lora)+")")
+			if f, k := modelinfo.Fits(LoRAFamilySure(path), sureModel); !k || f {
+				allSure = false
+			}
 		}
+	}
+	effect := "will not be applied"
+	if !allSure {
+		effect = "may not work with it"
 	}
 	// One line however many, so the warnings never push the selected model
 	// off a short screen.
@@ -187,9 +205,9 @@ func (m model) loraMismatchLines(it item) []string {
 	case 0:
 		return nil
 	case 1:
-		return []string{warnStyle.Render(fmt.Sprintf("⚠ The active LoRA %s does not fit this %s model and will not be applied. Change LoRAs with w.", names[0], family))}
+		return []string{warnStyle.Render(fmt.Sprintf("⚠ The active LoRA %s does not fit this %s model and %s. Change LoRAs with w.", names[0], family, effect))}
 	}
-	return []string{warnStyle.Render(fmt.Sprintf("⚠ %d active LoRAs do not fit this %s model and will not be applied: %s. Change LoRAs with w.", len(names), family, strings.Join(names, ", ")))}
+	return []string{warnStyle.Render(fmt.Sprintf("⚠ %d active LoRAs do not fit this %s model and %s: %s. Change LoRAs with w.", len(names), family, effect, strings.Join(names, ", ")))}
 }
 
 // ModelFamilySure is a model's family when there is evidence enough to act
@@ -211,4 +229,19 @@ func LoRAFamilySure(path string) modelinfo.Family {
 		return f
 	}
 	return catalogFamily(LoRACatalog, path)
+}
+
+// mismatchWarning says what happens to a LoRA just turned on that does not
+// fit the running model, as the bridge will do it: left out on firm
+// evidence (header or catalog), sent but likely ineffective on a guess.
+// It is "" when the LoRA fits or the families are not known.
+func mismatchWarning(rel, dir string, family modelinfo.Family, st Status) string {
+	name := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+	if fits, known := modelinfo.Fits(LoRAFamilySure(filepath.Join(dir, filepath.FromSlash(rel))), st.ModelFamilySure); known && !fits {
+		return fmt.Sprintf("%s is for %s models, but %s is %s: it stays selected but is not applied to this model.", name, family, st.Model, st.ModelFamilySure)
+	}
+	if fits, known := modelinfo.Fits(family, st.ModelFamily); known && !fits {
+		return fmt.Sprintf("%s seems to be for %s models and %s seems to be %s: it may have no effect.", name, family, st.Model, st.ModelFamily)
+	}
+	return ""
 }
