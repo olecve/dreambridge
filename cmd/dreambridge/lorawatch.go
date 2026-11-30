@@ -84,8 +84,10 @@ func (w *loraWatcher) set(path, component string, r tui.LoRAResult) {
 	w.results[key][component] = r
 }
 
-// Results returns the latest result of each LoRA file, by file name, summed
-// over its components.
+// Results returns the latest result of each LoRA file, by file name. Each
+// component's line counts all of the file's tensors as its total, so the
+// applied and skipped counts add up over components while the total is the
+// file's, not their sum.
 func (w *loraWatcher) Results() map[string]tui.LoRAResult {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -95,8 +97,10 @@ func (w *loraWatcher) Results() map[string]tui.LoRAResult {
 		for _, r := range parts {
 			sum.Applied += r.Applied
 			sum.Skipped += r.Skipped
-			sum.Total += r.Total
+			sum.Total = max(sum.Total, r.Total)
 		}
+		sum.Applied = min(sum.Applied, sum.Total)
+		sum.Skipped = min(sum.Skipped, sum.Total)
 		out[name] = sum
 	}
 	return out

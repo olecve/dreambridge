@@ -12,8 +12,9 @@ func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
 		`[I] (722 / 722) LoRA tensors have been applied, lora_file_path = C:\models\loras\pixel-art-xl.safetensors --- lora.hpp:1135`,
 		"[W] Only (0 / 192) LoRA tensors have been applied, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1132",
 		"[W] (192 / 192) incompatible LoRA tensors have been skipped, lora_file_path = /m/loras/sd15-style.safetensors --- lora.hpp:1139",
-		"[I] unet: (100 / 100) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
-		"[I] te: (20 / 20) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
+		// Per component, each line counts all of the file's 120 tensors.
+		"[I] diffusion: (100 / 120) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
+		"[I] te: (20 / 120) LoRA tensors have been applied, lora_file_path = /m/loras/split.safetensors --- lora.hpp:1135",
 	}, "\n") + "\n"
 	// In two pieces, split mid-line, as a pipe delivers it.
 	w.Write([]byte(out[:57]))
@@ -26,7 +27,7 @@ func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
 		t.Errorf("sd15-style: %+v", r)
 	}
 	if r := got["split.safetensors"]; r.Applied != 120 || r.Total != 120 {
-		t.Errorf("per component, summed: %+v", r)
+		t.Errorf("per component: %+v, want 120 of 120, not of 240", r)
 	}
 	w.reset()
 	if len(w.Results()) != 0 {
