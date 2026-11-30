@@ -66,3 +66,17 @@ func loraMatch(lora modelinfo.Family, st Status) (mark string, ok bool) {
 		return warnStyle.Render("⚠ the model is " + string(st.ModelFamily)), false
 	}
 }
+
+// loraMark is a one-cell mark for the LoRA menu: ✓ when a LoRA of family
+// lora fits the running model, ⚠ when it does not, a space when unknown.
+func loraMark(lora modelinfo.Family, st Status) string {
+	fits, known := modelinfo.Fits(lora, st.ModelFamily)
+	switch {
+	case !known:
+		return " "
+	case fits:
+		return okStyle.Render("✓")
+	default:
+		return warnStyle.Render("⚠")
+	}
+}

@@ -138,7 +138,8 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 		lines = append(lines, warnStyle.Render("Not applied now: "+loraInactive(st)+". The choice is kept for a model you start."), "")
 	}
 	if st.Model != "" && st.ModelFamily != "" {
-		lines = append(lines, dimStyle.Render("The model is ")+st.Model+dimStyle.Render(" ("+string(st.ModelFamily)+"): its LoRAs are marked ✓."), "")
+		lines = append(lines, dimStyle.Render("The model is ")+st.Model+dimStyle.Render(" ("+string(st.ModelFamily)+"):  ")+
+			okStyle.Render("✓")+dimStyle.Render(" fits it,  ")+warnStyle.Render("⚠")+dimStyle.Render(" made for another family"), "")
 	}
 	if lm.warn != "" {
 		lines = append(lines, warnStyle.Render("⚠ "+lm.warn), "")
@@ -158,9 +159,10 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 		if w, on := activeLoRA(active, f.Rel); on {
 			box, weight = okStyle.Render("[x]"), fmt.Sprintf("weight %.1f", w)
 		}
-		fam := "for " + familyLabel(lm.families[i])
-		mark, _ := loraMatch(lm.families[i], st)
-		row := fmt.Sprintf("%s %-40s %8s  %-18s %-12s %s", box, strings.TrimSuffix(f.Rel, filepath.Ext(f.Rel)), humanSize(f.Size), fam, weight, mark)
+		// The mark and the columns come first and the name last, so a
+		// narrow terminal cuts the name, never whether the LoRA fits.
+		row := fmt.Sprintf("%s %s %-16s %-10s %8s  %s", box, loraMark(lm.families[i], st), "for "+familyLabel(lm.families[i]),
+			weight, humanSize(f.Size), strings.TrimSuffix(f.Rel, filepath.Ext(f.Rel)))
 		if i == lm.cursor {
 			row = cursorStyle.Render("› ") + row
 		} else {

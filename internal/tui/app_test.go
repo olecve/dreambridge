@@ -995,7 +995,7 @@ func TestLoRAMenuTurnsLoRAsOnAndSetsTheirWeight(t *testing.T) {
 	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "pixel.safetensors"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "zx.safetensors"), []byte("x"), 0o644)
 	m := send(newModel(opt), size, key("w"))
-	if text := screenText(m); !strings.Contains(text, "LoRAs") || !strings.Contains(text, "[ ] pixel") || !strings.Contains(text, "[ ] zx") {
+	if text := screenText(m); !strings.Contains(text, "LoRAs") || !hasRow(text, "[ ]", "pixel") || !hasRow(text, "[ ]", "zx") {
 		t.Fatalf("menu:\n%s", text)
 	}
 	m = send(m, key("space"))                                        // pixel on at 0.8
@@ -1114,7 +1114,7 @@ func TestLoRAMenuScrollsToTheSelectedRow(t *testing.T) {
 		m = send(m, key("down"))
 	}
 	text := screenText(m)
-	if !strings.Contains(text, "› [ ] lora15") || !strings.Contains(text, "more") {
+	if !hasRow(text, "› [ ]", "lora15") || !strings.Contains(text, "more") {
 		t.Fatalf("the selected LoRA is not on screen:\n%s", text)
 	}
 	if len(strings.Split(text, "\n")) > 14 {
@@ -1649,9 +1649,9 @@ func TestLoRAMenuMarksWhichLoRAsFitTheModel(t *testing.T) {
 	if text := screenText(m); !strings.Contains(text, "m.gguf") || !strings.Contains(text, "(SDXL)") {
 		t.Fatalf("the dashboard should show the model's family:\n%s", text)
 	}
-	m = send(m, key("w"))
+	m = send(m, key("w"), tea.WindowSizeMsg{Width: 80, Height: 40}) // an 80-column terminal
 	text := screenText(m)
-	rows := map[string]string{"sd15-style": "⚠ the model is SDXL", "xl-style": "✓ fits SDXL"}
+	rows := map[string]string{"sd15-style": "⚠ for SD 1.5", "xl-style": "✓ for SDXL"}
 	for name, mark := range rows {
 		found := false
 		for _, line := range strings.Split(text, "\n") {
@@ -1667,4 +1667,18 @@ func TestLoRAMenuMarksWhichLoRAsFitTheModel(t *testing.T) {
 	if text := screenText(m); !strings.Contains(text, "sd15-style is for SD 1.5 models, but m.gguf is SDXL") {
 		t.Fatalf("no warning for a LoRA that does not fit:\n%s", text)
 	}
+}
+
+// hasRow reports whether one line of text contains all parts.
+func hasRow(text string, parts ...string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		all := true
+		for _, p := range parts {
+			all = all && strings.Contains(line, p)
+		}
+		if all {
+			return true
+		}
+	}
+	return false
 }
