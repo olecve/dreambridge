@@ -1,5 +1,6 @@
-// Command dreambridge serves the Local Dream HTTP API on a desktop machine and
-// forwards the work to an image generation engine.
+// Command dreambridge serves an image generation HTTP API on a desktop
+// machine, for now compatible with the Local Dream app's, and forwards the
+// work to an image generation engine.
 //
 // Engines:
 //
@@ -128,7 +129,7 @@ func parseFlags() config {
 	flag.BoolVar(&c.report, "report", false, "write a diagnostics report (system, GPU, sd-server, last run's log) into the outputs folder and exit")
 	addModeFlags(flag.CommandLine, &c.mode)
 	flag.BoolVar(&c.localOnly, "local-only", false, "listen on 127.0.0.1 only, so other devices cannot connect")
-	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces, like Local Dream's host mode)")
+	flag.StringVar(&c.host, "host", "", "address to listen on (default: all interfaces)")
 	flag.Bool("listen-all", false, "deprecated: listening on all interfaces is now the default")
 	flag.IntVar(&c.port, "port", 8081, "generation port (/generate, /health, /tokenize, /upscale)")
 	flag.IntVar(&c.controlPort, "control-port", 8808, "host-mode control port (/info, /models, /select, /status, /stop); 0 disables it")
@@ -145,7 +146,7 @@ func parseFlags() config {
 	flag.BoolVar(&c.isSDXL, "sdxl", false, "mark the model as SDXL in the catalog")
 	flag.IntVar(&c.steps, "default-steps", defaultSteps, "default steps in the catalog (also used by -test)")
 	flag.Float64Var(&c.cfg, "default-cfg", defaultCFG, "default CFG in the catalog (also used by -test)")
-	flag.StringVar(&c.scheduler, "default-scheduler", "dpm", "default scheduler in the catalog (Local Dream name)")
+	flag.StringVar(&c.scheduler, "default-scheduler", "dpm", "default scheduler in the catalog (an API scheduler name, like dpm or euler_a)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [-- sd-server args]\n\nWith no flags in a terminal, a model picker opens.\n\n", filepath.Base(os.Args[0]))

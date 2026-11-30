@@ -1,5 +1,5 @@
-// Package server implements the Local Dream HTTP protocol on top of an
-// engine: the generation port (/generate, /health, /tokenize, /upscale) and
+// Package server implements dreambridge's HTTP API, for now compatible with
+// the Local Dream app's, on top of an engine: the generation port (/generate, /health, /tokenize, /upscale) and
 // the host-mode control port (/info, /models, /select, /status, /stop).
 package server
 
@@ -26,7 +26,7 @@ import (
 // /upscale sends raw RGB, so this is far larger than the control port's.
 const maxBodyBytes = 64 << 20
 
-// Generation serves the Local Dream generation port.
+// Generation serves the generation port.
 type Generation struct {
 	Engine engine.Engine
 	Log    *slog.Logger

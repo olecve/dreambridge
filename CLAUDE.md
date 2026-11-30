@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-dreambridge serves the Local Dream HTTP API on macOS, Windows and Linux. A web UI written for the
-Local Dream Android app can use a desktop GPU without changes. dreambridge forwards each request to an
-engine: `fake` (test patterns, no model) or `sdserver` (stable-diffusion.cpp's `sd-server`).
+dreambridge serves an image generation HTTP API on macOS, Windows and Linux, so a web UI or app can use a desktop
+GPU. For now the API is the Local Dream Android app's, so the same client works with both; it may drift later.
+dreambridge forwards each request to an engine: `fake` (test patterns, no model) or `sdserver`
+(stable-diffusion.cpp's `sd-server`).
 
 User-facing docs are in `README.md`. Keep it up to date when behavior, flags or setup steps change.
 
@@ -21,7 +22,7 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 | Path | What |
 |---|---|
 | `cmd/dreambridge` | Flags; `bridge` owns both ports and an `engine.Switch`, starts/stops `sd-server`, and implements `tui.Backend`; plain and `-test` modes |
-| `internal/server` | Local Dream protocol: `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
+| `internal/server` | The HTTP API (currently Local Dream compatible): `/generate` parsing and event stream, `/health`, `/tokenize`, `/upscale`, control port, `Events` hooks |
 | `internal/tui` | Bubble Tea UI: model picker (download catalog in `catalog.go`) and dashboard; `State` collects server events and logs |
 | `internal/diag` | Failure records (start, crash, generate, download) with sd-server's output tail; `Explain` maps known error texts to hints — add a rule there for each new failure you learn to recognize; `AnalyzeLogs` reads the last runs' logs (dashboard `a`, `-check-logs`), so keep its log message names in step with the code; `winevents.go` reads Windows crash records (`wevtutil`) and matches them to runs |
 | `internal/modelinfo` | A model's or LoRA's family (SD 1.5, SDXL…) from its safetensors header (cross-attention width, trainer metadata), else its name |
@@ -38,15 +39,17 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 - **Dependencies:** Charm's Bubble Tea v2 and Lip Gloss v2 (and `x/ansi`) for the terminal UI only, the same stack as
   the sibling `devrun` project. Everything else uses the standard library. All dependencies must be pure Go, so
   `CGO_ENABLED=0` cross-compiling to Windows and Intel Macs keeps working.
-- **Match Local Dream's API exactly.** Field names, defaults, event names, error bodies and CORS headers
-  come from Local Dream's source, not from guesses. The sources of truth in
+- **Keep the API compatible with Local Dream's for now.** dreambridge reuses that API so one client works with both;
+  mention Local Dream only in that sense, never as what dreambridge is. Field names, defaults, event names, error
+  bodies and CORS headers come from Local Dream's source, not from guesses. A deliberate change away from it is
+  allowed, but say so in the README's API section. The reference in
   [xororz/local-dream](https://github.com/xororz/local-dream):
   - `app/src/main/cpp/src/main.cpp`: routes, the event stream, `/upscale`, `/tokenize`, CORS headers
   - `app/src/main/cpp/src/RequestParser.hpp`: `/generate` fields and defaults
   - `app/src/main/java/io/github/xororz/localdream/remote/RemoteProtocol.kt`, `RemoteHostServer.kt`: control port
 - **sd-server API:** the A1111-compatible routes in stable-diffusion.cpp `examples/server/routes_sdapi.cpp`.
   Check flags against `sd-server --help`.
-- **Network:** listen on all interfaces by default, like Local Dream's host mode (`-local-only` for 127.0.0.1).
+- **Network:** listen on all interfaces by default (`-local-only` for 127.0.0.1).
   Clients reach the generation port at the control host's IP, always on 8081 unless configured.
 - **TUI:** a Bubble Tea program (`internal/tui`) with two screens: the model picker and the dashboard. It talks to the
   bridge only through the `tui.Backend` interface, and reads requests, progress and logs from `tui.State`. Logs go to

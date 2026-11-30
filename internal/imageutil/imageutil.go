@@ -1,5 +1,5 @@
-// Package imageutil converts images between the formats the Local Dream
-// protocol uses on the wire: base64 "raw" RGB bytes, PNG and JPEG.
+// Package imageutil converts images between the formats the API uses on the
+// wire: base64 "raw" RGB bytes, PNG and JPEG.
 package imageutil
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 // Format names as used in the "format", "preview_format" and "output_format"
-// fields of the Local Dream /generate protocol.
+// fields of the /generate request.
 const (
 	FormatRaw  = "raw"
 	FormatPNG  = "png"

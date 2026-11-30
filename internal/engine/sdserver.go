@@ -36,7 +36,7 @@ type SDServer struct {
 	// false. sd-server must have been started with --model-dir over them.
 	UpscalerFile func(path string) (file string, ok bool)
 	// LoRAs, if set, returns the LoRAs to apply to each generation, as
-	// chosen in the terminal UI; Local Dream's API has no field for them.
+	// chosen in the terminal UI; the API has no field for them.
 	LoRAs func() []LoRA
 	// UpscalerBackend is the backend the upscaler runs on, like "cpu" in CPU
 	// only mode or "vulkan1" for the integrated GPU; "" is sd-server's
@@ -356,7 +356,7 @@ func (s *SDServer) getJSONTimeout(ctx context.Context, path string, out any, tim
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// MapScheduler converts a Local Dream scheduler name to an sd-server sampler
+// MapScheduler converts an API scheduler name to an sd-server sampler
 // and scheduler. An empty scheduler keeps sd-server's default for the model.
 func MapScheduler(name string) (sampler, scheduler string) {
 	base, karras := strings.CutSuffix(name, "_karras")

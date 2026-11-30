@@ -120,14 +120,14 @@ var UpscalerCatalog = []CatalogModel{
 		File: "RealESRGAN_x4plus_anime_6B.pth",
 		URL:  "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
 		Size: 17938799,
-		Note: "4x, anime and illustrations; Local Dream's anime upscaler",
+		Note: "4x, anime and illustrations",
 	},
 	{
 		Name: "4x-UltraSharp",
 		File: "4x-UltraSharp.pth",
 		URL:  "https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth",
 		Size: 66961958,
-		Note: "4x, sharp detail for photos and art; an earlier version of Local Dream's realistic one",
+		Note: "4x, sharp detail for photos and art",
 	},
 	{
 		Name: "RealESRGAN x4plus",

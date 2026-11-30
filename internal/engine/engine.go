@@ -1,5 +1,5 @@
 // Package engine defines the image generation backends the adapter can
-// forward Local Dream requests to.
+// forward API requests to.
 package engine
 
 import (
@@ -10,7 +10,7 @@ import (
 )
 
 // Request is one generation request, already parsed and validated from the
-// Local Dream /generate JSON body.
+// API's /generate JSON body.
 type Request struct {
 	Prompt         string
 	NegativePrompt string
@@ -18,7 +18,7 @@ type Request struct {
 	CFG            float64
 	Seed           uint32
 	Width, Height  int
-	// Scheduler uses Local Dream names: dpm, dpm_karras, euler, euler_karras,
+	// Scheduler uses the API's names: dpm, dpm_karras, euler, euler_karras,
 	// euler_a, euler_a_karras, lcm, dpm_sde, dpm_sde_karras.
 	Scheduler string
 

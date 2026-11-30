@@ -75,7 +75,7 @@ type Backend interface {
 	// integrated GPU mode is offered when Status().IGPU is set.
 	DetectIGPU()
 	// LoRAs returns the LoRAs applied to every generation; SetLoRAs
-	// replaces them. Local Dream's API has no LoRA field, so they are
+	// replaces them. The API has no LoRA field, so they are
 	// chosen here and take effect from the next generation.
 	LoRAs() []LoRA
 	SetLoRAs([]LoRA)

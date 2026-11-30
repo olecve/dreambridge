@@ -39,7 +39,7 @@ type Options struct {
 	Width     int
 	Height    int
 	Seed      uint32
-	Scheduler string // Local Dream name, "" for the server's default
+	Scheduler string // API scheduler name, "" for the server's default
 	Client    *http.Client
 	// Progress, if set, is called for each progress event.
 	Progress func(step, total int)

@@ -5,11 +5,10 @@
 > at any time. Nobody should expect anything from it: no fixes, no answers to issues, no releases on any schedule.
 > Use it at your own risk.
 
-Run Local Dream's image generation API on your Mac or Windows PC.
+An image generation HTTP API for your Mac or Windows PC, so a web UI or app can use a desktop GPU.
 
-[Local Dream](https://github.com/xororz/local-dream) is an Android app that runs Stable Diffusion on the phone.
-Its backend talks plain HTTP. `dreambridge` speaks the same HTTP API on a desktop machine, so a web UI made for
-Local Dream can use a desktop GPU without changes.
+For now the API is the one the [Local Dream](https://github.com/xororz/local-dream) Android app uses, so the same
+client works with both, and the Local Dream app can use `dreambridge` too. The API may drift from it later.
 
 `dreambridge` does not generate images itself. It forwards each request to an **engine**:
 
@@ -234,7 +233,7 @@ With `-model` or `-engine` on the command line, the picker is skipped.
 dreambridge v0.0.3  ● ready  engine: sd-server  model: sdxs-512-tinySDdistilled_Q8_0.gguf
 CPU █░░░░░░░░░  13%   Memory ████████░░ 13.4 GB / 16.0 GB   sd-server 0.7 GB · 0% CPU
 ───────────────────────────────────────────────────────────────────────────────
-Connect your web UI or the Local Dream app to:
+Connect a client to:
   192.168.1.20    control :8808   generation :8081
   localhost       control :8808   generation :8081
 Client selected: sdxs-512-tinySDdistilled_Q8_0 512x512  at 12:23:52
@@ -460,21 +459,18 @@ Point the web UI at the machine running `dreambridge`, the same way you point it
 
 - **Same machine:** `http://localhost:8081`.
 - **Another device on the LAN** (a phone, another PC): use the computer's IP that the dashboard shows,
-  for example `http://192.168.1.20:8081`. In the Local Dream app, enter just the IP; it uses 8808 and 8081 itself.
-- **The Local Dream app always sends generation requests to port 8081**, whatever control port you enter. Keep
-  `-port` at 8081 when you use the app; only other clients can use a different generation port.
+  for example `http://192.168.1.20:8081`. The Local Dream app, as a client of the same API, takes just the IP and
+  uses 8808 and 8081 itself; it always sends generation requests to port 8081, so keep `-port` at 8081 for it.
 - **Host mode:** a client that calls `/select` sees `running` in `/status` as soon as `sd-server` has a model.
-- **Switching models from the client:** like Local Dream, `/models` lists the model in use first, then every other
-  model file in the models folders (named by file name, without the extension). Selecting another one in the Local
-  Dream app starts it the way the picker would, in the current GPU mode; `/status` says `starting` until it has
-  loaded, or `error` with the reason. The dashboard follows. Switching is off without `sd-server`, with an
-  `sd-server` you started yourself (`-sd-url`), and with `-model-id`. Anyone who can reach the control port can
-  switch models, the same as in Local Dream.
+- **Switching models from the client:** `/models` lists the model in use first, then every other model file in the
+  models folders (named by file name, without the extension). Selecting another one with `/select` starts it the way
+  the picker would, in the current GPU mode; `/status` says `starting` until it has loaded, or `error` with the
+  reason. The dashboard follows. Switching is off without `sd-server`, with an `sd-server` you started yourself
+  (`-sd-url`), and with `-model-id`. Anyone who can reach the control port can switch models.
 - Set what the catalog shows for the model in use with `-model-id`, `-model-name`, `-model-size`, `-sdxl` and the
   `-default-*` flags.
 
-`dreambridge` listens on all network interfaces, like Local Dream's host mode. There is no authentication, the same
-as Local Dream, so run it only on a network you trust. Use `-local-only` to accept connections from this computer only.
+`dreambridge` listens on all network interfaces. There is no authentication, so run it only on a network you trust. Use `-local-only` to accept connections from this computer only.
 
 ### Firewall
 
@@ -551,7 +547,7 @@ pixel art, without replacing the model. It is applied on top of the model at a c
   | SDXL models (CyberRealistic XL, DreamShaper XL, SDXL base) | Pixel Art XL (`pixel art`), Pixel Art Redmond (`Pixel Art, PixArFK`), Stickers (`Stickers, sticker`), 3D Render (`3D Render Style, 3DRenderAF`), Clay Animation (`Clay Animation, Clay`), Toy (`FnkRedmAF`), Icons (`icredm`) |
   | SD 1.5 models (SD 1.5, CyberRealistic, the pixel art models, Openjourney) | Pixel Art (`Pixel Art`), Stickers (`Stickers`), Clay Animation (`Clay Animation`), Icons (`icons`), Storybook (`KidsRedmAF`) |
 
-- **Choosing them:** the Local Dream app has no LoRA setting, so press `w` (in the picker or on the dashboard). Space
+- **Choosing them:** the API has no LoRA field, so clients cannot choose LoRAs; press `w` (in the picker or on the dashboard). Space
   turns a LoRA on (at weight 0.8) or off; ← and → change its weight in steps of 0.1. Active LoRAs apply to every
   generation from the next one, and the dashboard shows them. They stay chosen while dreambridge runs, also across
   model switches, but not after a restart.
@@ -574,7 +570,7 @@ pixel art, without replacing the model. It is applied on top of the model at a c
 
 ### Upscalers
 
-Local Dream's upscale button sends an image to `/upscale` and gets it back 4× larger. The upscaler is a separate,
+A client sends an image to `/upscale` and gets it back 4× larger. The upscaler is a separate,
 small model; the client chooses which one each time, from the list dreambridge offers.
 
 - **Where they go:** an `upscalers` folder inside a models folder, for example `models/upscalers/`. The picker lists
@@ -584,14 +580,13 @@ small model; the client chooses which one each time, from the list dreambridge o
 
   | Upscaler | Size | Good for |
   |---|---|---|
-  | RealESRGAN x4plus anime 6B | 18 MB | Anime and illustrations. The anime upscaler Local Dream uses |
-  | 4x-UltraSharp | 67 MB | Sharp detail in photos and art. An earlier version of Local Dream's realistic upscaler |
+  | RealESRGAN x4plus anime 6B | 18 MB | Anime and illustrations |
+  | 4x-UltraSharp | 67 MB | Sharp detail in photos and art |
   | RealESRGAN x4plus | 67 MB | General photos |
 
 - **Which files work:** `sd-server` runs 4× ESRGAN models (`.pth` or `.safetensors`) and MoSR models. Others do not
-  load, for example RealESRGAN x2plus or the 4x-UltraSharpV2 models (Local Dream's realistic upscaler is
-  UltraSharpV2 Lite, converted for the phone). The failure then says so.
-- **Only 4×:** like Local Dream, the result is 4× the input; the Local Dream app makes smaller sizes by shrinking it.
+  load, for example RealESRGAN x2plus or the 4x-UltraSharpV2 models. The failure then says so.
+- **Only 4×:** the result is always 4× the input; a client makes smaller sizes by shrinking it.
   `sd-server` makes at most 64 megapixels, so the input may have at most 4,194,304 pixels (for example 2048×2048 or
   1024×4096). Upscaling an upscaled image again therefore works from 512×512 (to 2048, then 8192), not from 1024×1024;
   it is slow, needs a lot of memory, and mostly sharpens the first pass's artifacts.
@@ -643,7 +638,8 @@ under load on its dedicated GPU ran fine on its integrated GPU and CPU only.
 
 ## API
 
-The API follows Local Dream's backend (`app/src/main/cpp/src/main.cpp` and `RequestParser.hpp` in the Local Dream repo).
+For now the API is compatible with Local Dream's backend (`app/src/main/cpp/src/main.cpp` and `RequestParser.hpp` in
+the Local Dream repo), so clients of either work with both. It may drift from it later.
 
 ### `POST /generate`
 
@@ -680,7 +676,7 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 - An invalid request gets HTTP 400 with `{"error":{"message":"...","type":"request_error"}}` before any stream starts.
 - `raw` means base64 of packed RGB bytes, `width × height × 3`.
 - Closing the connection cancels the generation, and `dreambridge` interrupts `sd-server`.
-- For SDXL models the size works the way Local Dream does it: the canvas is always 1024×1024, whatever `width`,
+- For SDXL models the canvas is always 1024×1024, whatever `width`,
   `height` or `size` say, and `aspect_ratio` (for example `16:9`) shapes it: the longest side stays 1024, the other
   is scaled and aligned down to a multiple of 8 (16:9 gives 1024×576). For other models `aspect_ratio` is ignored.
 - `ultrafix` and `reference_images` are not supported yet and return 400. Other unknown fields are ignored.
@@ -690,15 +686,15 @@ data: {"type":"complete","image":"<base64>","format":"png","seed":42,"width":512
 | Route | Notes |
 |---|---|
 | `GET /health` | 200 when ready. 503 with a reason, for example when `sd-server` has no model |
-| `POST /tokenize` | `{"prompt":"..."}` → `{"count":N,"max_length":0,"overflow_offset":-1}`. The count is an estimate; the real CLIP tokenizer splits rare words into more tokens. `max_length` 0 means no limit (the Local Dream app shows `N/∞`): `sd-server` splits a long prompt into 75-token chunks instead of cutting it at 77, like Local Dream's CPU models |
+| `POST /tokenize` | `{"prompt":"..."}` → `{"count":N,"max_length":0,"overflow_offset":-1}`. The count is an estimate; the real CLIP tokenizer splits rare words into more tokens. `max_length` 0 means no limit (clients show it as `N/∞`): `sd-server` splits a long prompt into 75-token chunks instead of cutting it at 77 |
 | `POST /upscale` | Raw RGB body plus `X-Image-Width`, `X-Image-Height`, `X-Upscaler-Path` headers → 4× JPEG. With `sdserver`, `X-Upscaler-Path` must be one of the upscalers in `/models` (see [Upscalers](#upscalers)); without any, it returns 501 |
-| `GET /info`, `GET /models`, `POST /select`, `GET /status`, `POST /stop` | Host-mode control port, as in Local Dream's `RemoteProtocol.kt`. `/select` of another listed model switches to it |
+| `GET /info`, `GET /models`, `POST /select`, `GET /status`, `POST /stop` | Host-mode control port, compatible with Local Dream's `RemoteProtocol.kt`. `/select` of another listed model switches to it |
 
 All routes answer CORS preflights, so a browser page on another origin can call them.
 
 ### Scheduler mapping
 
-| Local Dream | sd-server sampler |
+| API scheduler | sd-server sampler |
 |---|---|
 | `dpm` | `dpm++2m` |
 | `euler_a` | `euler_a` |
@@ -759,7 +755,7 @@ uses only the Go standard library. All of it is pure Go, so cross-compiling need
 | Path | What |
 |---|---|
 | `cmd/dreambridge` | Flags, the bridge (both ports, switching models, starting `sd-server`), plain and `-test` modes |
-| `internal/server` | The Local Dream HTTP protocol: request parsing, event stream, control port, events for the dashboard |
+| `internal/server` | The HTTP API (currently Local Dream compatible): request parsing, event stream, control port, events for the dashboard |
 | `internal/tui` | The Bubble Tea terminal UI: model picker (with the download catalog) and dashboard |
 | `internal/selftest` | The test generation behind `t` and `-test` |
 | `internal/diag` | Failure records, sd-server output tail, and hints for known errors |

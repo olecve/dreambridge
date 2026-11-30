@@ -47,7 +47,7 @@ type Upscaler struct {
 	Path string `json:"path"`
 }
 
-// Control serves Local Dream's host-mode control port. Clients use it to list
+// Control serves the host-mode control port, compatible with Local Dream's. Clients use it to list
 // models, pick one and poll until the backend is ready, then talk to the
 // generation port.
 type Control struct {

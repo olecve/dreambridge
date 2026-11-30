@@ -11,7 +11,7 @@ import (
 	"github.com/olecve/dreambridge/internal/modelinfo"
 )
 
-// The LoRA menu (w): Local Dream's API has no LoRA field, so the LoRAs a
+// The LoRA menu (w): the API has no LoRA field, so the LoRAs a
 // generation uses are chosen here, with a weight each.
 
 // loraMenu is the LoRA menu's state while it is open.

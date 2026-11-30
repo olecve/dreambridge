@@ -15,7 +15,7 @@ import (
 	"github.com/olecve/dreambridge/internal/imageutil"
 )
 
-// generateBody is the Local Dream /generate JSON body. Pointer fields tell
+// generateBody is the /generate JSON body, with Local Dream's fields. Pointer fields tell
 // "missing" apart from a zero value, so defaults match Local Dream's
 // RequestParser.hpp.
 type generateBody struct {

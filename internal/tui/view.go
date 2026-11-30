@@ -407,7 +407,7 @@ func (m model) viewRun() string {
 	}
 
 	if !m.logFull {
-		lines = append(lines, rule(w), boldStyle.Render("Connect your web UI or the Local Dream app to:"))
+		lines = append(lines, rule(w), boldStyle.Render("Connect a client to:"))
 		ports := fmt.Sprintf("generation :%d", st.GenPort)
 		if st.ControlPort != 0 {
 			ports = fmt.Sprintf("control :%d   ", st.ControlPort) + ports

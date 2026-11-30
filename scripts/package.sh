@@ -148,7 +148,8 @@ for dir in "${PACKAGES[@]}"; do
   cp README.md "$dir/README.md"
   sed -e "s/@VERSION@/$VERSION/" -e "s/@SDCPP@/$SDCPP_RELEASE/" > "$dir/README.txt" <<'EOF'
 dreambridge @VERSION@
-Serves the Local Dream HTTP API on this computer.
+Serves an image generation HTTP API on this computer (for now compatible with the
+Local Dream app's API, so either kind of client works).
 Engine: stable-diffusion.cpp sd-server, release @SDCPP@ (in the sdcpp folder).
 
 QUICK START
@@ -161,7 +162,7 @@ QUICK START
      Hugging Face or Civitai link. "Fake engine" = test images, no model needed.
   3. The dashboard shows the addresses to use, for example:
        192.168.1.20   control :8808   generation :8081
-     Point your web UI there, or enter the IP in the Local Dream app.
+     Point your client there (a web UI, or the Local Dream app: enter just the IP).
 
   Press t in the dashboard to generate a test image into the "outputs" folder.
   Logs of the last 10 runs are in the "logs" folder; d writes a diagnostics report.
@@ -169,7 +170,7 @@ QUICK START
   q (or Ctrl+C) stops dreambridge and sd-server.
 
 OTHER DEVICES (phone, another PC)
-  dreambridge listens on the whole network, like Local Dream's host mode.
+  dreambridge listens on the whole network.
   Allow it in the firewall when asked (Windows: private networks).
   Use -local-only to allow this computer only.
 

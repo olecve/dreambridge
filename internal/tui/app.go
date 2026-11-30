@@ -565,7 +565,7 @@ func (m model) start(c Choice) (tea.Model, tea.Cmd) {
 }
 
 // upscalerNote explains how an installed upscaler is used.
-const upscalerNote = "Clients pick an upscaler when they upscale an image (Local Dream lists them). New ones are offered from the next model start."
+const upscalerNote = "Clients pick an upscaler when they upscale an image, from the list dreambridge offers. New ones are offered from the next model start."
 
 func (m model) startDownload(fetch DownloadFunc, rawURL, fileName, name string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
