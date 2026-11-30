@@ -124,3 +124,19 @@ func TestAPipeIsNotRead(t *testing.T) {
 		t.Fatal("reading a named pipe blocked")
 	}
 }
+
+func TestLoRAShapesWinOverCheckpointNames(t *testing.T) {
+	// Trained on an SD 1.5 checkpoint with "V20" in its name.
+	path := writeSafetensors(t, "rv.safetensors", map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	}, map[string]string{"ss_sd_model_name": "realisticVisionV20_v20.safetensors"})
+	if got := LoRAFamily(path); got != SD15 {
+		t.Fatalf("family %q, want SD 1.5", got)
+	}
+	// Without shapes, a checkpoint name alone is not evidence.
+	path = writeSafetensors(t, "name-only.safetensors", map[string][]int64{"x": {1}},
+		map[string]string{"ss_sd_model_name": "realisticVisionV20_v20.safetensors"})
+	if got := LoRAFamily(path); got != Unknown {
+		t.Fatalf("family %q from a checkpoint name", got)
+	}
+}

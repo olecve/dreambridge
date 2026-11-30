@@ -118,15 +118,12 @@ func ModelFamily(path string) Family {
 	return byName(path)
 }
 
-// LoRAFamily returns the family a LoRA file is for: from the base model its
-// trainer recorded, else from its cross-attention weights, else from its
-// name.
+// LoRAFamily returns the family a LoRA file is for: from its
+// cross-attention weights, else from the architecture its trainer
+// recorded, else from its name.
 func LoRAFamily(path string) Family {
 	if strings.EqualFold(filepath.Ext(path), ".safetensors") {
 		if h, ok := readHeader(path); ok {
-			if f := byMetadata(h.metadata); f != Unknown {
-				return f
-			}
 			for name, shape := range h.tensors {
 				// The down (A) matrix of a to_k LoRA: [rank, context].
 				n := strings.ToLower(name)
@@ -136,6 +133,9 @@ func LoRAFamily(path string) Family {
 						return f
 					}
 				}
+			}
+			if f := byMetadata(h.metadata); f != Unknown {
+				return f
 			}
 			for name := range h.tensors {
 				// Only SDXL has a second text encoder.
@@ -148,20 +148,29 @@ func LoRAFamily(path string) Family {
 	return byName(path)
 }
 
-// byMetadata reads the base model kohya's trainer and the modelspec
-// standard record in a LoRA's metadata.
+// byMetadata reads the architecture the modelspec standard and kohya's
+// trainer record in a LoRA's metadata, like "stable-diffusion-xl-v1-base/lora"
+// or "sd_v1". Only these architecture names count: a checkpoint's name,
+// like "realisticVisionV20", carries release numbers that look like
+// versions.
 func byMetadata(meta map[string]string) Family {
-	for _, k := range []string{"modelspec.architecture", "ss_base_model_version", "ss_sd_model_name"} {
-		v := strings.ToLower(meta[k])
-		switch {
-		case v == "":
-		case strings.Contains(v, "xl"):
-			return SDXL
-		case strings.Contains(v, "v2") || strings.Contains(v, "sd2") || strings.Contains(v, "2-1") || strings.Contains(v, "2.1"):
-			return SD2
-		case strings.Contains(v, "v1") || strings.Contains(v, "sd15") || strings.Contains(v, "1-5") || strings.Contains(v, "1.5"):
-			return SD15
-		}
+	arch := strings.ToLower(meta["modelspec.architecture"])
+	switch {
+	case strings.HasPrefix(arch, "stable-diffusion-xl"):
+		return SDXL
+	case strings.HasPrefix(arch, "stable-diffusion-v2"):
+		return SD2
+	case strings.HasPrefix(arch, "stable-diffusion-v1"):
+		return SD15
+	}
+	base := strings.ToLower(meta["ss_base_model_version"])
+	switch {
+	case strings.HasPrefix(base, "sdxl"):
+		return SDXL
+	case strings.HasPrefix(base, "sd_v2"):
+		return SD2
+	case strings.HasPrefix(base, "sd_v1"):
+		return SD15
 	}
 	return Unknown
 }
