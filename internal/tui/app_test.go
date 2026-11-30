@@ -1514,3 +1514,16 @@ func TestAFrameDrawsAndMatchesOneFooter(t *testing.T) {
 	}
 	t.Fatal("no analysis key")
 }
+
+func TestEdgeRowsOfASmallWindowCanBeTapped(t *testing.T) {
+	if !hasMoreLine(5, 0, 2, 10) || !hasMoreLine(5, 4, 2, 10) || hasMoreLine(5, 2, 2, 10) {
+		t.Fatal("a 5-row window has more lines at its cut edges only")
+	}
+	for shown := 1; shown <= 2; shown++ {
+		for r := 0; r < shown; r++ {
+			if hasMoreLine(shown, r, 3, 10) {
+				t.Fatalf("a %d-row window draws no more lines, but row %d was taken for one", shown, r)
+			}
+		}
+	}
+}

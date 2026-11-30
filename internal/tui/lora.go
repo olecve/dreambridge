@@ -149,7 +149,7 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 	shown, first := scrollWindowAt(rows, lm.cursor, room)
 	rowAt := map[int]int{}
 	for r := range shown {
-		cut := (r == 0 && first > 0) || (r == len(shown)-1 && first+len(shown) < len(rows))
+		cut := hasMoreLine(len(shown), r, first, len(rows))
 		if !cut {
 			rowAt[len(lines)+r] = first + r
 		}

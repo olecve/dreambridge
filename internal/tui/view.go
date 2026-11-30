@@ -173,7 +173,7 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 	list, first := scrollWindowAt(lines[listStart:listEnd], cursorLine-listStart, room)
 	itemAt = map[int]int{}
 	for r := range list {
-		cut := (r == 0 && first > 0) || (r == len(list)-1 && first+len(list) < listEnd-listStart)
+		cut := hasMoreLine(len(list), r, first, listEnd-listStart)
 		if it := listItem[first+r]; it >= 0 && !cut {
 			itemAt[listStart+r] = it
 		}
@@ -187,6 +187,17 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 func scrollWindow(rows []string, cursor, room int) []string {
 	out, _ := scrollWindowAt(rows, cursor, room)
 	return out
+}
+
+// hasMoreLine reports whether row r of a window of shown rows, starting at
+// first of total, is a "more" line instead of a row: scrollWindowAt draws
+// them only with room for three or more rows, so a one- or two-row window
+// shows real rows at its edges, and they can be tapped.
+func hasMoreLine(shown, r, first, total int) bool {
+	if shown < 3 {
+		return false
+	}
+	return (r == 0 && first > 0) || (r == shown-1 && first+shown < total)
 }
 
 // scrollWindowAt is scrollWindow that also returns the index of the first
