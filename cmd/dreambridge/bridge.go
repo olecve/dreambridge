@@ -294,7 +294,14 @@ func (r *bridge) Use(choice tui.Choice) error {
 	r.mu.Lock()
 	r.cur = c
 	r.choice = &choice
+	remember := choice.ModelPath != "" && choice.ModelPath != r.lastModel
+	if remember {
+		r.lastModel = choice.ModelPath // the picker starts on it next time
+	}
 	r.mu.Unlock()
+	if remember {
+		r.saveSettings()
+	}
 	// Keep the run marker current, so an abrupt end names the model.
 	if m, ok := readMarker(); ok && m.PID == os.Getpid() {
 		m.Model, m.Mode = c.model, string(c.mode)
@@ -1170,4 +1177,11 @@ func reportLoRAs(loras []tui.LoRA, c config) string {
 		parts[i] = fmt.Sprintf("%s %g (%s)", l.Rel, l.Weight, note)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// LastModel is the model file started last, saved across runs, or "".
+func (r *bridge) LastModel() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastModel
 }

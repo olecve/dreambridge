@@ -158,7 +158,7 @@ func newModel(opt Options) model {
 	// The first status at once, not at the first tick: the fit marks read
 	// it, and must not take a -cpu-only start for normal mode meanwhile.
 	m.status = opt.Backend.Status()
-	m.buildItems("")
+	m.buildItems(opt.LastModel)
 	if opt.Start != nil {
 		m.screen, m.starting, m.canBack = screenRun, true, true
 	}

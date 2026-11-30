@@ -128,6 +128,9 @@ type Options struct {
 	GPUMemory func() (name string, bytes uint64)
 	// Analyze reads the logs for the analysis screen; nil hides it.
 	Analyze func() diag.Analysis
+	// LastModel is the model file started last; the picker starts with it
+	// selected.
+	LastModel string
 	// NoMouse turns off mouse and touch input, so the terminal can select
 	// text again with a plain drag.
 	NoMouse bool

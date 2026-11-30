@@ -262,8 +262,9 @@ func run(cfg config) int {
 			Analyze: func() diag.Analysis {
 				return diag.AnalyzeLogs(logDir(), logPath)
 			},
-			Notice:  notice,
-			NoMouse: cfg.noMouse,
+			Notice:    notice,
+			NoMouse:   cfg.noMouse,
+			LastModel: rt.LastModel(),
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dreambridge:", err)

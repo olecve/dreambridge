@@ -554,3 +554,27 @@ func TestNameGuessesDoNotDropLoRAs(t *testing.T) {
 		t.Fatalf("a name guess dropped the LoRA: %+v", got)
 	}
 }
+
+func TestTheLastModelIsSaved(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755)
+	b := testBridge(t)
+	path := filepath.Join(dir, "settings.json")
+	b.restore(path, settings{})
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := loadSettings(path); s.LastModel != "" {
+		t.Fatalf("the fake engine is not a model to remember: %q", s.LastModel)
+	}
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	model := filepath.Join(dir, "m.gguf")
+	if err := b.Use(tui.Choice{ModelPath: model}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := loadSettings(path); s.LastModel != model {
+		t.Fatalf("saved last model %q, want %q", s.LastModel, model)
+	}
+}

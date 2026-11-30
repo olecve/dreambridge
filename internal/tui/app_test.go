@@ -1847,3 +1847,18 @@ func TestDownloadShowsItsStatusWhileResuming(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestPickerStartsOnTheLastModel(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	second := filepath.Join(opt.ModelDirs[0], "z-second.gguf")
+	os.WriteFile(second, []byte("x"), 0o644)
+	opt.LastModel = second
+	m := send(newModel(opt), size)
+	if m.items[m.cursor].path != second {
+		t.Fatalf("cursor on %q, want the last model %q", m.items[m.cursor].path, second)
+	}
+	opt.LastModel = filepath.Join(opt.ModelDirs[0], "gone.gguf") // deleted since
+	if m := send(newModel(opt), size); m.items[m.cursor].kind != itemLocal {
+		t.Fatal("a missing last model should leave the usual start")
+	}
+}
