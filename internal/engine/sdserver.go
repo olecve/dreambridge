@@ -35,9 +35,10 @@ type SDServer struct {
 	// X-Upscaler-Path to one of the upscaler files offered, or reports
 	// false. sd-server must have been started with --model-dir over them.
 	UpscalerFile func(path string) (file string, ok bool)
-	// LoRAs, if set, returns the LoRAs to apply to each generation, as
-	// chosen in the terminal UI; the API has no field for them.
-	LoRAs func() []LoRA
+	// LoRAs, if set, returns the LoRAs to apply to the generation with
+	// this request ID, as chosen in the terminal UI; the API has no field
+	// for them.
+	LoRAs func(id string) []LoRA
 	// UpscalerBackend is the backend the upscaler runs on, like "cpu" in CPU
 	// only mode or "vulkan1" for the integrated GPU; "" is sd-server's
 	// default. DGL jobs choose their own backend, not sd-server's --backend.
@@ -260,7 +261,7 @@ func (s *SDServer) buildRequest(req Request) (sdapiRequest, string, error) {
 		IDTask:         newTaskID(),
 	}
 	if s.LoRAs != nil {
-		body.LoRA = s.LoRAs()
+		body.LoRA = s.LoRAs(req.ID)
 	}
 	endpoint := "/sdapi/v1/txt2img"
 	if req.InitImage != nil {

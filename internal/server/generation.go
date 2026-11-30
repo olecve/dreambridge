@@ -218,6 +218,7 @@ func (g *Generation) generate(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	var progressTime time.Duration // delivering progress, not the engine's work
 	lastQuarter := 0
+	req.Request.ID = id
 	res, err := g.Engine.Generate(ctx, req.Request, func(step, total int, preview image.Image) (err error) {
 		began := time.Now()
 		defer func() { progressTime += time.Since(began) }()

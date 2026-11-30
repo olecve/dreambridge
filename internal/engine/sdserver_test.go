@@ -254,7 +254,7 @@ func TestSDServerSendsTheChosenLoRAs(t *testing.T) {
 	}
 	m.mu.Unlock()
 
-	e.LoRAs = func() []LoRA { return []LoRA{{Path: "pixel-art-xl.safetensors", Multiplier: 0.8}} }
+	e.LoRAs = func(string) []LoRA { return []LoRA{{Path: "pixel-art-xl.safetensors", Multiplier: 0.8}} }
 	if _, err := e.Generate(context.Background(), Request{Prompt: "a cat", Steps: 1, Width: 8, Height: 8}, noProgress); err != nil {
 		t.Fatal(err)
 	}

@@ -246,7 +246,7 @@ func (r *bridge) Use(choice tui.Choice) error {
 			if dir := r.loraFolder(); dir != "" {
 				c.loraDir = dir
 				family := c.familySure
-				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir, family) }
+				sd.LoRAs = r.loraSender(dir, family)
 			}
 			// Upscaling needs our own sd-server, started over the files.
 			for _, f := range tui.FindUpscalers(r.dirs()) {
@@ -1239,4 +1239,30 @@ func describeSettings(path string, mode tui.GPUMode, loras int, last string) str
 		last = "none"
 	}
 	return fmt.Sprintf("%s (gpu mode %s, %d LoRAs, last model %s)", path, m, loras, last)
+}
+
+// loraSender gives the engine the LoRAs for each generation, and logs
+// which were sent with its request ID whenever some are chosen, so a LoRA
+// that seems to do nothing can be checked: was it sent at all?
+func (r *bridge) loraSender(dir string, family modelinfo.Family) func(id string) []engine.LoRA {
+	return func(id string) []engine.LoRA {
+		loras := r.activeLoRAs(dir, family)
+		if len(r.LoRAs()) > 0 {
+			r.log.Info("loras sent", "id", id, "loras", describeSent(loras))
+		}
+		return loras
+	}
+}
+
+// describeSent lists the LoRAs sent with a generation, like
+// "pixel-art-xl.safetensors:0.8", or "none" when all were left out.
+func describeSent(loras []engine.LoRA) string {
+	if len(loras) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(loras))
+	for i, l := range loras {
+		parts[i] = fmt.Sprintf("%s:%g", l.Path, l.Multiplier)
+	}
+	return strings.Join(parts, ",")
 }

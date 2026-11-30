@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -576,5 +577,24 @@ func TestTheLastModelIsSaved(t *testing.T) {
 	}
 	if s, _ := loadSettings(path); s.LastModel != model {
 		t.Fatalf("saved last model %q, want %q", s.LastModel, model)
+	}
+}
+
+func TestEachGenerationLogsTheLoRAsSent(t *testing.T) {
+	var logs strings.Builder
+	b := testBridge(t)
+	b.log = slog.New(slog.NewTextHandler(&logs, nil))
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "style.safetensors"), []byte("x"), 0o644)
+	send := b.loraSender(dir, "")
+	if got := send("r6"); len(got) != 0 || strings.Contains(logs.String(), "loras sent") {
+		t.Fatalf("no LoRAs chosen: sent %v, log:\n%s", got, logs.String())
+	}
+	b.SetLoRAs([]tui.LoRA{{Rel: "style.safetensors", Weight: 0.8}})
+	if got := describeSent(send("r7")); got != "style.safetensors:0.8" {
+		t.Fatalf("sent %q", got)
+	}
+	if !strings.Contains(logs.String(), `msg="loras sent" id=r7 loras=style.safetensors:0.8`) {
+		t.Fatalf("log:\n%s", logs.String())
 	}
 }

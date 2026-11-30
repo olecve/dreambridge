@@ -12,6 +12,8 @@ import (
 // Request is one generation request, already parsed and validated from the
 // API's /generate JSON body.
 type Request struct {
+	// ID is the request's ID (r42), for log lines about it.
+	ID             string
 	Prompt         string
 	NegativePrompt string
 	Steps          int
