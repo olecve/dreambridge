@@ -2135,3 +2135,19 @@ func TestTheMenuScrollsOnAShortScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestGetIsOfferedOnlyWithSomethingToShow(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.SDServer = "" // upscalers and LoRAs need sd-server
+	opt.Download, opt.DownloadUpscaler = nil, nil
+	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
+	m := send(newModel(opt), size)
+	for _, it := range m.items {
+		if it.kind == itemGet {
+			t.Fatal("Get is offered with an empty list")
+		}
+	}
+	m = send(m, key("g"))
+	m.getView, m.items, m.cursor = true, nil, 0 // an empty list must not crash the keys
+	send(m, key("down"), key("up"), key("enter"))
+}

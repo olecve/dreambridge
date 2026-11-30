@@ -376,7 +376,7 @@ func (m *model) buildItems(selectPath string) {
 	if m.getView {
 		items = m.getItems(dirs)
 	} else {
-		if m.canDownload() || m.canDownloadUpscalers() || m.opt.DownloadLoRA != nil {
+		if len(m.getItems(dirs)) > 0 { // offered only with something to show
 			items = append(items, item{kind: itemGet})
 		}
 		if m.opt.SDServer != "" {
@@ -496,9 +496,13 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "up", "k":
-		m.cursor = (m.cursor - 1 + len(m.items)) % len(m.items)
+		if len(m.items) > 0 {
+			m.cursor = (m.cursor - 1 + len(m.items)) % len(m.items)
+		}
 	case "down", "j", "tab":
-		m.cursor = (m.cursor + 1) % len(m.items)
+		if len(m.items) > 0 {
+			m.cursor = (m.cursor + 1) % len(m.items)
+		}
 	case "r":
 		m.buildItems("")
 		m.note = ""
@@ -543,6 +547,9 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) choose() (tea.Model, tea.Cmd) {
+	if m.cursor >= len(m.items) {
+		return m, nil
+	}
 	it := m.items[m.cursor]
 	m.note = ""
 	switch it.kind {
