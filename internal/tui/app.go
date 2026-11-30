@@ -743,6 +743,7 @@ func (m model) modeMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // restarting a running sd-server from the dashboard.
 func (m model) chooseMode(mode GPUMode) (tea.Model, tea.Cmd) {
 	m.opt.Backend.SetMode(mode)
+	m.status = m.opt.Backend.Status() // marks and labels follow at once, not at the next tick
 	if m.screen == screenPicker {
 		m.note, m.noteErr = modeNote(mode, "the next model you start"), false
 		return m, nil
@@ -772,11 +773,15 @@ func (m model) readGPUMemory() tea.Cmd {
 // fits reports whether a catalog model fits the GPU's memory, and whether
 // that is known. It is not known in CPU only mode (no GPU memory used) or
 // integrated GPU mode (the marks are for the default GPU).
+//
+// It reads the status the tick keeps (m.status), not Backend.Status():
+// the picker asks for every row on every redraw, and Status scans the
+// network interfaces, which made the arrow keys lag on Windows.
 func (m model) fits(c CatalogModel) (fits, known bool) {
 	if m.gpuMem == 0 || c.GPUNeed <= 0 {
 		return false, false
 	}
-	switch m.opt.Backend.Status().ModeNext {
+	switch m.status.ModeNext {
 	case ModeCPU, ModeIGPU:
 		return false, false
 	}

@@ -890,6 +890,7 @@ func TestPickerMarksWhichModelsFitTheGPU(t *testing.T) {
 
 	// CPU only uses no GPU memory, so the marks go away.
 	b.mode = ModeCPU
+	m = send(m, tickMsg{})
 	if text := screenText(m); strings.Contains(text, "fits") || strings.Contains(text, "too big") {
 		t.Errorf("marks in CPU only mode:\n%s", text)
 	}
@@ -1131,5 +1132,33 @@ func TestPickerScrollsToTheSelectedRow(t *testing.T) {
 	text := screenText(m)
 	if !strings.Contains(text, "› Fake engine") || !strings.Contains(text, "more") {
 		t.Fatalf("the selected row is not on screen:\n%s", text)
+	}
+}
+
+// countingBackend counts Status calls, which scan the network interfaces.
+type countingBackend struct {
+	*fakeBackend
+	statuses int
+}
+
+func (c *countingBackend) Status() Status {
+	c.statuses++
+	return c.fakeBackend.Status()
+}
+
+func TestPickerRedrawDoesNotAskStatusPerRow(t *testing.T) {
+	cb := &countingBackend{fakeBackend: &fakeBackend{}}
+	opt := testOptions(t, cb.fakeBackend)
+	opt.Backend = cb
+	opt.GPUMemory = func() (string, uint64) { return "GPU", 8 << 30 }
+	m := newModel(opt)
+	m = send(m, size, m.readGPUMemory()(), tickMsg{})
+	cb.statuses = 0
+	for i := 0; i < 5; i++ {
+		m = send(m, key("down"))
+		screenText(m)
+	}
+	if cb.statuses > 10 { // the header asks once per redraw; rows must not
+		t.Fatalf("%d Status calls for 5 redraws with %d rows", cb.statuses, len(m.items))
 	}
 }
