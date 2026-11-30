@@ -241,7 +241,7 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	switch it.kind {
 	case itemLocal:
 		label, size = filepath.Base(it.path), humanSize(it.size)
-		note = filepath.Dir(it.path)
+		note = familyLabel(it.family) + " · " + filepath.Dir(it.path)
 		if !it.ready {
 			note = "needs sd-server"
 		}
@@ -257,7 +257,7 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	case itemUpscalerCatalog, itemLoRACatalog:
 		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
 	case itemLoRA:
-		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "installed; turn on with w"
+		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "for "+familyLabel(it.family)+" models · installed; turn on with w"
 	case itemLink:
 		label = "⬇ Paste a link…"
 		note = "Hugging Face, Civitai or a direct link"

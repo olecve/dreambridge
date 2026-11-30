@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 )
@@ -57,6 +58,8 @@ type item struct {
 	size  int64
 	cat   CatalogModel // itemCatalog, itemUpscalerCatalog
 	ready bool         // itemLocal: false when sd-server is missing
+	// family is a local model's family, or the one a LoRA is for.
+	family modelinfo.Family
 }
 
 type download struct {
@@ -332,7 +335,7 @@ func (m *model) buildItems(selectPath string) {
 	}
 	var items []item
 	for _, f := range FindModels(dirs) {
-		items = append(items, item{kind: itemLocal, path: f.Path, size: f.Size, ready: m.opt.SDServer != ""})
+		items = append(items, item{kind: itemLocal, path: f.Path, size: f.Size, ready: m.opt.SDServer != "", family: modelFamilyOf(f.Path)})
 	}
 	if m.canDownload() {
 		for _, c := range Catalog {
@@ -360,7 +363,7 @@ func (m *model) buildItems(selectPath string) {
 		// LoRAs: chosen with w, since clients cannot choose them.
 		_, loras := FindLoRAs(dirs)
 		for _, f := range loras {
-			items = append(items, item{kind: itemLoRA, path: f.Path, size: f.Size})
+			items = append(items, item{kind: itemLoRA, path: f.Path, size: f.Size, family: loraFamilyOf(f.Path)})
 		}
 		if m.opt.DownloadDir != "" && m.opt.DownloadLoRA != nil {
 			for _, c := range LoRACatalog {

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -1579,5 +1581,52 @@ func TestReleasingAnotherButtonDoesNotTap(t *testing.T) {
 	m = sendMouse(m, v, tea.MouseClickMsg(left), tea.MouseReleaseMsg(noButton))
 	if m.loras == nil {
 		t.Fatal("a release that names no button should complete the tap")
+	}
+}
+
+// writeHeaderOnly writes a safetensors file with only a header, enough for
+// modelinfo to tell its family.
+func writeHeaderOnly(t *testing.T, path string, tensors map[string][]int64) {
+	t.Helper()
+	h := map[string]any{}
+	for k, shape := range tensors {
+		h[k] = map[string]any{"dtype": "F16", "shape": shape, "data_offsets": []int{0, 0}}
+	}
+	raw, _ := json.Marshal(h)
+	buf := make([]byte, 8)
+	binary.LittleEndian.PutUint64(buf, uint64(len(raw)))
+	if err := os.WriteFile(path, append(buf, raw...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	models := opt.ModelDirs[0]
+	writeHeaderOnly(t, filepath.Join(models, "photo.safetensors"), map[string][]int64{
+		"model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": {640, 2048},
+	})
+	os.WriteFile(filepath.Join(models, "PixelartSpritesheet_V.1.ckpt"), []byte("x"), 0o644) // known from the catalog
+	os.MkdirAll(filepath.Join(models, LoRAsDir), 0o755)
+	writeHeaderOnly(t, filepath.Join(models, LoRAsDir, "style.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50}))
+	want := map[string]string{
+		"photo.safetensors":            "SDXL · ",
+		"PixelartSpritesheet_V.1.ckpt": "SD 1.5 · ",
+		"local-model.gguf":             "type unknown · ",
+		"style ":                       "for SD 1.5 models · installed",
+	}
+	for name, family := range want {
+		found := false
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, name) && strings.Contains(line, family) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no row with %q and %q in:\n%s", name, family, text)
+		}
 	}
 }
