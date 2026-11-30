@@ -516,7 +516,7 @@ func TestReportNamesLoRAFamilies(t *testing.T) {
 	if !strings.Contains(got, "sd-server applied 0 of 192 parts, skipped 192") {
 		t.Fatalf("report: %s", got)
 	}
-	if !strings.Contains(got, "sd15.safetensors 0.8 (for SD 1.5, does not fit the SDXL model)") || !strings.Contains(got, "gone.safetensors 1 (for unknown family)") {
+	if !strings.Contains(got, "sd15.safetensors 0.8 (for SD 1.5, does not fit the SDXL model;") || !strings.Contains(got, "gone.safetensors 1 (for unknown family)") {
 		t.Fatalf("report: %s", got)
 	}
 }
