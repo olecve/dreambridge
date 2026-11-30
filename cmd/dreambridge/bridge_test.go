@@ -420,3 +420,41 @@ func TestLANAddressesAreListedOnceInAWhile(t *testing.T) {
 		t.Fatalf("addrs %v", got)
 	}
 }
+
+func TestUpscaledImagesAreSaved(t *testing.T) {
+	c := baseConfig()
+	c.host, c.localOnly = "127.0.0.1", true
+	c.port = freePort(t)
+	c.saveImages = true
+	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
+	b.outputsDir = t.TempDir()
+	if err := b.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(c.port)+"/upscale", bytes.NewReader(make([]byte, 4*3*3)))
+	req.Header.Set("X-Image-Width", "4")
+	req.Header.Set("X-Image-Height", "3")
+	req.Header.Set("X-Upscaler-Path", "fake-4x")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.gen.WaitKept(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(b.outputsDir, "images", "*", "*-r*-upscaled.jpg"))
+	if len(files) != 1 {
+		t.Fatalf("saved upscales: %v", files)
+	}
+	if data, _ := os.ReadFile(files[0]); !bytes.Equal(data, sent) {
+		t.Fatal("the copy differs from the JPEG sent")
+	}
+}

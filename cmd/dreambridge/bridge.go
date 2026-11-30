@@ -104,7 +104,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
 	if base.saveImages {
-		r.gen.Keep = r.keepImage
+		r.gen.Keep, r.gen.KeepUpscale = r.keepImage, r.keepUpscale
 	}
 	r.servers = []*http.Server{{Addr: net.JoinHostPort(base.host, fmt.Sprint(base.port)), Handler: r.gen.Handler()}}
 	if base.controlPort != 0 {
@@ -856,6 +856,17 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 		}
 		pngData = buf.Bytes()
 	}
+	r.saveCopy(id, fmt.Sprintf("seed%d", seed), ".png", pngData)
+}
+
+// keepUpscale saves a copy of an upscaled image, the JPEG the client got,
+// next to the generated images: a 4x PNG would be tens of MB.
+func (r *bridge) keepUpscale(id string, jpg []byte) {
+	r.saveCopy(id, "upscaled", ".jpg", jpg)
+}
+
+// saveCopy writes an image copy as images/<date>/<time>-<id>-<what><ext>.
+func (r *bridge) saveCopy(id, what, ext string, data []byte) {
 	now := time.Now()
 	dir := filepath.Join(r.imagesDir(), now.Format("2006-01-02"))
 	// Owner only: these are the clients' real images, saved without being
@@ -864,7 +875,7 @@ func (r *bridge) keepImage(id string, img image.Image, pngData []byte, seed uint
 		r.saveFailed(id, err)
 		return
 	}
-	path, err := writeNew(filepath.Join(dir, fmt.Sprintf("%s-%s-seed%d", now.Format("150405"), id, seed)), ".png", pngData)
+	path, err := writeNew(filepath.Join(dir, fmt.Sprintf("%s-%s-%s", now.Format("150405"), id, what)), ext, data)
 	if err != nil {
 		r.saveFailed(id, err)
 		return
