@@ -252,6 +252,14 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
  t  test image   o  outputs   m  change model   l  full log   a  analysis   ↑↓  scroll log   q  quit
 ```
 
+**Touchscreen and mouse** (for example a ROG Ally, which has no keyboard): tap a key in the key bar to press it; the
+bar wraps onto more lines on a narrow screen, so every key stays reachable. In a list (the picker, the LoRA menu, the
+GPU mode menu), the first tap on a row selects it and a tap on the selected row chooses it, like Enter. Swipe or turn
+the mouse wheel to move through lists and scroll the log. Typing a path or a link needs the on-screen keyboard
+(Windows: the touch keyboard button in the taskbar). Mouse input stops a plain drag from selecting text in the
+terminal; hold Shift to select, or start with `-no-mouse`. On a handheld, the buttons can also be mapped to keys
+(for example the D-pad to the arrow keys, A to Enter, B to Esc).
+
 | Key | Action |
 |---|---|
 | `w` | **LoRAs:** turn LoRAs on or off and set their weights (see [LoRAs](#loras)) |
@@ -695,6 +703,7 @@ Run `dreambridge -h` for the full list.
 | `-host` | all interfaces | Listen address |
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
+| `-no-mouse` | off | No mouse or touch input in the terminal UI, so a plain drag selects text |
 | `-plain` | off | Plain log lines instead of the terminal UI |
 | `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |
 | `-igpu` | off | Integrated GPU: run on the built-in GPU instead of the dedicated one |
