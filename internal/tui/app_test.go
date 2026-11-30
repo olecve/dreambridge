@@ -49,6 +49,7 @@ type fakeBackend struct {
 	pending    bool   // still looking for the integrated GPU
 	loras      []LoRA
 	resets     int
+	resetErr   error
 	loraDir    string // the running sd-server's LoRA folder
 	family     modelinfo.Family
 	familySure modelinfo.Family
@@ -95,10 +96,11 @@ func (b *fakeBackend) SetLoRAs(l []LoRA) {
 	b.loras = append([]LoRA(nil), l...)
 }
 
-func (b *fakeBackend) ResetSettings() {
+func (b *fakeBackend) ResetSettings() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.mode, b.loras, b.resets = ModeNormal, nil, b.resets+1
+	return b.resetErr
 }
 
 func (b *fakeBackend) DetectIGPU() {
@@ -1914,5 +1916,13 @@ func TestTheLastModelFromElsewhereIsListed(t *testing.T) {
 	m := send(newModel(opt), size)
 	if it := m.items[m.cursor]; it.kind != itemLocal || it.path != elsewhere {
 		t.Fatalf("cursor on %+v, want the last model from elsewhere", it)
+	}
+}
+
+func TestAResetThatCannotBeSavedSaysSo(t *testing.T) {
+	b := &fakeBackend{resetErr: errors.New("permission denied")}
+	m := send(newModel(testOptions(t, b)), size, key("x"), key("y"))
+	if !m.noteErr || !strings.Contains(m.note, "for this run only") || !strings.Contains(m.note, "permission denied") {
+		t.Fatalf("note %q", m.note)
 	}
 }

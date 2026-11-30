@@ -460,8 +460,9 @@ func (r *bridge) restore(path string, s settings) {
 }
 
 // saveSettings writes the user's current choices, if there is a settings
-// file. A failure is logged: the choices still apply to this run.
-func (r *bridge) saveSettings() {
+// file. A failure is logged and returned: the choices still apply to this
+// run.
+func (r *bridge) saveSettings() error {
 	// One save at a time, snapshot and write together: otherwise a save
 	// that took its snapshot first could finish last and put older choices
 	// back over newer ones.
@@ -475,11 +476,13 @@ func (r *bridge) saveSettings() {
 	}
 	r.mu.Unlock()
 	if path == "" {
-		return
+		return nil
 	}
 	if err := saveSettings(path, s); err != nil {
 		r.log.Warn("cannot save settings", "path", path, "err", err)
+		return err
 	}
+	return nil
 }
 
 // Mode is the GPU mode for the next start.
@@ -1198,12 +1201,12 @@ func (r *bridge) LastModel() string {
 
 // ResetSettings puts the user's choices back to the defaults and saves
 // them: normal GPU mode from the next start, no LoRAs, no last model.
-func (r *bridge) ResetSettings() {
+func (r *bridge) ResetSettings() error {
 	r.mu.Lock()
 	r.mode, r.savedMode, r.loras, r.lastModel = tui.ModeNormal, "", nil, ""
 	r.mu.Unlock()
 	r.log.Info("settings reset to the defaults")
-	r.saveSettings()
+	return r.saveSettings()
 }
 
 // settingsSummary describes the saved settings for the diagnostics report.
