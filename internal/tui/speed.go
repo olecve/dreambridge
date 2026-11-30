@@ -46,6 +46,9 @@ func (s *speedMeter) rate(now time.Time) (float64, bool) {
 		return 0, false
 	}
 	first, last := s.samples[0], s.samples[len(s.samples)-1]
+	if now.Sub(last.at) >= speedWindow {
+		return 0, true // nothing arrived in the whole window: stalled
+	}
 	secs := now.Sub(first.at).Seconds()
 	if secs < 0.5 {
 		return 0, false

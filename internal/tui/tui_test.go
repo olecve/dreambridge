@@ -289,3 +289,13 @@ func TestSpeedMeterStartsOverWhenTheDownloadDoes(t *testing.T) {
 		t.Fatalf("rate %.0f B/s after starting over, want about 10 MB/s", rate)
 	}
 }
+
+func TestSpeedMeterShowsZeroWhenNothingArrives(t *testing.T) {
+	var s speedMeter
+	t0 := time.Unix(3000, 0)
+	s.add(t0, 0)
+	s.add(t0.Add(time.Second), 100<<20) // 100 MB just before a stall
+	if rate, ok := s.rate(t0.Add(30 * time.Second)); !ok || rate != 0 {
+		t.Fatalf("rate %.0f B/s, %v, 29 s into a stall: want 0", rate, ok)
+	}
+}
