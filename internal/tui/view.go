@@ -182,8 +182,13 @@ func scrollWindow(rows []string, cursor, room int) []string {
 // scrollWindowAt is scrollWindow that also returns the index of the first
 // row shown.
 func scrollWindowAt(rows []string, cursor, room int) ([]string, int) {
-	if len(rows) <= room || room < 3 {
+	if len(rows) <= room || room < 1 {
 		return rows, 0
+	}
+	if room < 3 {
+		// No room for the "more" lines: still keep the selected row shown.
+		first := min(max(cursor-room+1, 0), len(rows)-room)
+		return append([]string(nil), rows[first:first+room]...), first
 	}
 	first := 0
 	if cursor > room/2 {

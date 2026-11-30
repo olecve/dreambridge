@@ -1393,3 +1393,15 @@ func TestTappingUpAndDownMoves(t *testing.T) {
 		t.Fatalf("cursor %d after tapping ↑", m.cursor)
 	}
 }
+
+func TestScrollWindowKeepsTheCursorWithLittleRoom(t *testing.T) {
+	rows := []string{"a", "b", "c", "d", "e"}
+	for room := 1; room <= 2; room++ {
+		for cursor := range rows {
+			got, first := scrollWindowAt(rows, cursor, room)
+			if len(got) != room || cursor < first || cursor >= first+room {
+				t.Fatalf("room %d, cursor %d: rows %v from %d", room, cursor, got, first)
+			}
+		}
+	}
+}
