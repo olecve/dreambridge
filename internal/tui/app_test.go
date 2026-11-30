@@ -1201,3 +1201,76 @@ func TestMouseIsOnUnlessTurnedOff(t *testing.T) {
 		t.Fatal("-no-mouse should turn it off")
 	}
 }
+
+// tap clicks the middle of the key in the key bar, as a finger would.
+func tap(t *testing.T, m model, k string) model {
+	t.Helper()
+	f := m.footer()
+	lines := f.lines(m.width)
+	top := max(m.height, 1) - len(lines)
+	for _, z := range keyZones(m.width, f.pairs...) {
+		if z.key == k {
+			return send(m, tea.MouseClickMsg{X: (z.x0 + z.x1) / 2, Y: top + len(f.above) + z.line, Button: tea.MouseLeft})
+		}
+	}
+	t.Fatalf("no %q in the key bar %v", k, f.pairs)
+	return m
+}
+
+func TestTappingTheKeyBarPressesTheKey(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	m = tap(t, m, "w")
+	if m.loras == nil {
+		t.Fatal("tapping w should open the LoRA menu")
+	}
+	m = tap(t, m, "esc")
+	if m.loras != nil {
+		t.Fatal("tapping esc should close it")
+	}
+	m = tap(t, m, "q")
+	if !m.confirmQuit {
+		t.Fatal("tapping q should ask to quit")
+	}
+	if text := screenText(m); !strings.Contains(text, "Stop dreambridge") {
+		t.Fatalf("quit question:\n%s", text)
+	}
+	m = tap(t, m, "n")
+	if m.confirmQuit {
+		t.Fatal("tapping n should cancel quitting")
+	}
+}
+
+func TestKeyBarWrapsSoEveryKeyCanBeTapped(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 60, Height: 30})
+	lines := m.footer().lines(m.width)
+	if len(lines) < 2 {
+		t.Fatalf("a narrow screen should wrap the key bar: %q", lines)
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "…") {
+			t.Fatalf("a key was cut off: %q", l)
+		}
+	}
+	m = tap(t, m, "q") // on the last line
+	if !m.confirmQuit {
+		t.Fatal("q on a wrapped line should still work")
+	}
+}
+
+func TestTapBetweenKeysDoesNothing(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	f := m.footer()
+	z := keyZones(m.width, f.pairs...)[0]
+	top := m.height - len(f.lines(m.width))
+	m = send(m, tea.MouseClickMsg{X: z.x1, Y: top + z.line, Button: tea.MouseLeft}) // the gap after the first key
+	if m.loras != nil || m.modeMenu || m.confirmQuit {
+		t.Fatal("a tap between keys pressed something")
+	}
+}

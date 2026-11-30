@@ -292,6 +292,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.MouseWheelMsg:
 		return m.wheel(msg)
+	case tea.MouseClickMsg:
+		return m.click(msg)
 	case tea.PasteMsg:
 		if m.input != inputNone {
 			m.inputText += strings.TrimSpace(strings.ReplaceAll(msg.Content, "\n", ""))

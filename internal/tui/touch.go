@@ -44,3 +44,72 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// footer is the bottom of a screen: lines above the key bar (like the quit
+// question) and the key bar's key and label pairs. The view draws it and a
+// tap is matched against it, so both always agree.
+type footer struct {
+	above []string
+	pairs []string
+}
+
+func (f footer) lines(width int) []string {
+	return append(append([]string(nil), f.above...), keyBarLines(width, f.pairs...)...)
+}
+
+// footer returns the current screen's footer.
+func (m model) footer() footer {
+	switch {
+	case m.modeMenu:
+		return footer{pairs: []string{"↑↓", "move", "enter", "choose", "esc", "cancel"}}
+	case m.loras != nil:
+		return footer{pairs: []string{"↑↓", "move", "space", "on/off", "←→", "weight", "esc", "close"}}
+	case m.screen == screenPicker:
+		switch {
+		case m.dl != nil:
+			return footer{pairs: []string{"esc", "stop download (resume later)", "ctrl+c", "quit"}}
+		case m.input != inputNone:
+			return footer{pairs: []string{"enter", "ok", "esc", "cancel", "ctrl+u", "clear"}}
+		}
+		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
+		if m.canBack {
+			pairs = append(pairs, "esc", "back")
+		}
+		return footer{pairs: append(pairs, "q", "quit")}
+	}
+	if m.confirmQuit {
+		return footer{above: []string{bannerStyle.Render(" Stop dreambridge and sd-server? ")}, pairs: []string{"y", "yes", "n", "no"}}
+	}
+	full := "full log"
+	if m.logFull {
+		full = "dashboard"
+	}
+	pairs := []string{"t", "test image", "s", "GPU mode", "w", "LoRAs", "d", "report", "o", "outputs", "m", "change model", "l", full}
+	if len(m.opt.Backend.Failures()) > 0 {
+		pairs = append(pairs, "f", "failures")
+	}
+	if m.opt.Analyze != nil {
+		pairs = append(pairs, "a", "analysis")
+	}
+	return footer{pairs: append(pairs, "↑↓", "scroll log", "q", "quit")}
+}
+
+// click handles a tap: on the key bar it presses the key under it.
+func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseLeft {
+		return m, nil
+	}
+	f := m.footer()
+	lines := f.lines(m.width)
+	top := max(m.height, 1) - len(lines)
+	if msg.Y >= top {
+		if k, ok := keyAt(m.width, f.pairs, msg.Y-top-len(f.above), msg.X); ok {
+			return m.Update(keyMsg(k))
+		}
+		return m, nil
+	}
+	return m.clickRow(msg.Y)
+}
+
+// clickRow handles a tap above the key bar.
+func (m model) clickRow(y int) (tea.Model, tea.Cmd) { return m, nil }

@@ -143,11 +143,12 @@ func (m model) viewLoRAMenu() string {
 		rows = append(rows, fit(row, m.width))
 	}
 	// Header, the three lines below and the key bar stay; the list scrolls.
-	lines = append(lines, scrollWindow(rows, lm.cursor, max(m.height, 1)-len(lines)-4)...)
+	room := max(m.height, 1) - len(lines) - 3 - len(m.footer().lines(m.width))
+	lines = append(lines, scrollWindow(rows, lm.cursor, room)...)
 	lines = append(lines, "",
 		dimStyle.Render("A LoRA must match the model's family: SD 1.5 LoRAs for SD 1.5 models, SDXL LoRAs for SDXL."),
 		dimStyle.Render("Many need a trigger word in the prompt; see the LoRA's page."))
-	return m.frame(lines, keyBar(m.width, "↑↓", "move", "space", "on/off", "←→", "weight", "esc", "close"))
+	return m.frame(lines, m.footer().lines(m.width)...)
 }
 
 // loraSummary describes the active LoRAs for the dashboard, or "".

@@ -145,26 +145,13 @@ func (m model) viewPicker() string {
 		}
 	}
 
-	var footer string
-	switch {
-	case m.dl != nil:
-		footer = keyBar(w, "esc", "stop download (resume later)", "ctrl+c", "quit")
-	case m.input != inputNone:
-		footer = keyBar(w, "enter", "ok", "esc", "cancel", "ctrl+u", "clear")
-	default:
-		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
-		if m.canBack {
-			pairs = append(pairs, "esc", "back")
-		}
-		pairs = append(pairs, "q", "quit")
-		footer = keyBar(w, pairs...)
-	}
+	footer := m.footer().lines(w)
 	// Keep the selected row on screen when the list is taller than the
 	// window, so Enter never acts on a row the user cannot see.
-	room := max(m.height, 1) - 1 - (len(lines) - (listEnd - listStart))
+	room := max(m.height, 1) - len(footer) - (len(lines) - (listEnd - listStart))
 	list := scrollWindow(lines[listStart:listEnd], cursorLine-listStart, room)
 	lines = append(append(append([]string(nil), lines[:listStart]...), list...), lines[listEnd:]...)
-	return m.frame(lines, footer)
+	return m.frame(lines, footer...)
 }
 
 // scrollWindow returns at most room of rows, keeping row cursor in view,
@@ -625,24 +612,7 @@ func (m model) failureLines(fails []diag.Failure, w int) []string {
 	return lines
 }
 
-func (m model) runFooter(w int) []string {
-	if m.confirmQuit {
-		return []string{bannerStyle.Render(" Stop dreambridge and sd-server? ") + "  " + keyBar(w-40, "y", "yes", "n", "no")}
-	}
-	full := "full log"
-	if m.logFull {
-		full = "dashboard"
-	}
-	pairs := []string{"t", "test image", "s", "GPU mode", "w", "LoRAs", "d", "report", "o", "outputs", "m", "change model", "l", full}
-	if len(m.opt.Backend.Failures()) > 0 {
-		pairs = append(pairs, "f", "failures")
-	}
-	if m.opt.Analyze != nil {
-		pairs = append(pairs, "a", "analysis")
-	}
-	pairs = append(pairs, "↑↓", "scroll log", "q", "quit")
-	return []string{keyBar(w, pairs...)}
-}
+func (m model) runFooter(w int) []string { return m.footer().lines(w) }
 
 // viewModeMenu lets the user pick the GPU mode.
 func (m model) viewModeMenu() string {
@@ -687,7 +657,7 @@ func (m model) viewModeMenu() string {
 	lines = append(lines, "",
 		dimStyle.Render("If the computer crashes or restarts while generating, try safe mode, then the integrated GPU,"),
 		dimStyle.Render("then CPU only. CPU only never uses the GPU."))
-	return m.frame(lines, keyBar(m.width, "↑↓", "move", "enter", "choose", "esc", "cancel"))
+	return m.frame(lines, m.footer().lines(m.width)...)
 }
 
 // topFinding is the most serious finding of the log analysis, as one

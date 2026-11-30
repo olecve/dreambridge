@@ -23,14 +23,72 @@ var (
 
 // keyBar renders "key label" pairs, cut to width.
 func keyBar(width int, pairs ...string) string {
-	var b strings.Builder
-	for i := 0; i+1 < len(pairs); i += 2 {
-		if i > 0 {
-			b.WriteString("  ")
-		}
-		b.WriteString(keyStyle.Render(" "+pairs[i]+" ") + " " + pairs[i+1])
+	lines := keyBarLines(width, pairs...)
+	if len(lines) == 0 {
+		return ""
 	}
-	return fit(b.String(), width)
+	return lines[0]
+}
+
+// keyZone is where one key of a key bar is drawn: line, and cells x0 to x1
+// (exclusive), so a tap there can press it.
+type keyZone struct {
+	key       string
+	line, x0  int
+	x1        int
+	text      string // rendered: the key in its box and the label
+	textWidth int
+}
+
+// keyZones lays out key and label pairs in lines of at most width cells,
+// starting a new line instead of cutting a key off, so every key can be
+// seen and tapped.
+func keyZones(width int, pairs ...string) []keyZone {
+	var zones []keyZone
+	line, x := 0, 0
+	for i := 0; i+1 < len(pairs); i += 2 {
+		text := keyStyle.Render(" "+pairs[i]+" ") + " " + pairs[i+1]
+		w := ansi.StringWidth(text)
+		if x > 0 {
+			if width > 0 && x+2+w > width {
+				line, x = line+1, 0
+			} else {
+				x += 2
+			}
+		}
+		zones = append(zones, keyZone{key: pairs[i], line: line, x0: x, x1: x + w, text: text, textWidth: w})
+		x += w
+	}
+	return zones
+}
+
+// keyBarLines draws a key bar, in more than one line when it is wider than
+// width.
+func keyBarLines(width int, pairs ...string) []string {
+	var lines []string
+	for _, z := range keyZones(width, pairs...) {
+		for len(lines) <= z.line {
+			lines = append(lines, "")
+		}
+		if lines[z.line] != "" {
+			lines[z.line] += "  "
+		}
+		lines[z.line] += z.text
+	}
+	for i := range lines {
+		lines[i] = fit(lines[i], width)
+	}
+	return lines
+}
+
+// keyAt returns the key drawn at cell x of key bar line line, if any.
+func keyAt(width int, pairs []string, line, x int) (string, bool) {
+	for _, z := range keyZones(width, pairs...) {
+		if z.line == line && x >= z.x0 && x < z.x1 {
+			return z.key, true
+		}
+	}
+	return "", false
 }
 
 // fit cuts a line with ANSI styles to width visible cells.
