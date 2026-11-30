@@ -422,7 +422,7 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.confirmReset {
 		m.confirmReset = false
 		switch msg.String() {
-		case "y", "enter":
+		case "y": // only an explicit yes: Enter, or a tap on a row, must not reset
 			m.opt.Backend.ResetSettings()
 			m.status = m.opt.Backend.Status()
 			m.note, m.noteErr = "Settings reset: normal GPU mode, no LoRAs, no last model.", false

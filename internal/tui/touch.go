@@ -239,7 +239,7 @@ func (m model) tapped(t target) (tea.Model, tea.Cmd) {
 			return m.Update(keyMsg("space")) // a tap on the selected LoRA turns it on or off
 		}
 		m.loras.cursor = t.row
-	case t.area == areaPicker && m.screen == screenPicker && !m.modeMenu && m.loras == nil:
+	case t.area == areaPicker && m.screen == screenPicker && !m.modeMenu && m.loras == nil && !m.confirmReset:
 		if t.row == m.cursor {
 			return m.Update(keyMsg("enter"))
 		}

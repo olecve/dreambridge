@@ -1886,3 +1886,22 @@ func TestResetSettingsAsksFirst(t *testing.T) {
 		t.Fatalf("resets %d, loras %v, note %q", b.resets, b.LoRAs(), m.note)
 	}
 }
+
+func TestOnlyAnExplicitYesResetsSettings(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size, key("x"), key("enter"))
+	if b.resets != 0 {
+		t.Fatal("Enter must not reset the settings")
+	}
+	// A tap on the selected row while the question is open: no reset.
+	m = send(m, key("x"))
+	_, _, itemAt := m.pickerLayout()
+	for y, it := range itemAt {
+		if it == m.cursor {
+			m = clickAt(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+		}
+	}
+	if b.resets != 0 || len(b.used) != 0 {
+		t.Fatalf("a row tap during the question: resets %d, started %v", b.resets, b.used)
+	}
+}
