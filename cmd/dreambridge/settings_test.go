@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/olecve/dreambridge/internal/tui"
@@ -118,5 +120,26 @@ func TestSettingsStayInDreambridgesFolder(t *testing.T) {
 	cache := filepath.Join("home", ".cache", "dreambridge") // the fallback: logs go straight in here
 	if got := settingsPathFor(cache); got != filepath.Join(cache, "settings.json") {
 		t.Fatalf("in the cache: %q, want inside dreambridge's folder", got)
+	}
+}
+
+func TestConcurrentSavesKeepTheLatestChoice(t *testing.T) {
+	b := testBridge(t)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	b.restore(path, settings{})
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); b.saveSettings() }() // like a model switch saving
+		go func(i int) {
+			defer wg.Done()
+			b.SetLoRAs([]tui.LoRA{{Rel: fmt.Sprintf("l%d.safetensors", i), Weight: 1}})
+		}(i)
+	}
+	wg.Wait()
+	b.saveSettings() // whatever the order, the last save has the bridge's state
+	s, _ := loadSettings(path)
+	if got := b.LoRAs(); len(s.LoRAs) != 1 || s.LoRAs[0].Rel != got[0].Rel {
+		t.Fatalf("saved %+v, bridge has %+v", s.LoRAs, got)
 	}
 }

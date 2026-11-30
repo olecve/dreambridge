@@ -90,6 +90,7 @@ type bridge struct {
 	settingsFile string
 	savedMode    tui.GPUMode
 	lastModel    string
+	saveMu       sync.Mutex // one settings save at a time
 	// skippedLoRAs records LoRA and model family pairs already logged as
 	// not applied, so the warning is not repeated every generation.
 	skippedLoRAs map[string]bool
@@ -457,6 +458,11 @@ func (r *bridge) restore(path string, s settings) {
 // saveSettings writes the user's current choices, if there is a settings
 // file. A failure is logged: the choices still apply to this run.
 func (r *bridge) saveSettings() {
+	// One save at a time, snapshot and write together: otherwise a save
+	// that took its snapshot first could finish last and put older choices
+	// back over newer ones.
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
 	r.mu.Lock()
 	path := r.settingsFile
 	s := settings{Mode: r.savedMode, LastModel: r.lastModel}
