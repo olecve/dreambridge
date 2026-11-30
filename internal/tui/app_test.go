@@ -1002,7 +1002,7 @@ func TestPickerListsUpscalersApart(t *testing.T) {
 	m := send(newModel(opt), size)
 	m = openGet(t, m)
 	text := screenText(m)
-	for _, want := range []string{"Upscalers", "have", "installed; clients choose it when they upscale", "⬇ Anime x4"} {
+	for _, want := range []string{"Upscalers", "have", "installed", "⬇ Anime x4"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -1096,7 +1096,7 @@ func TestPickerListsLoRAsApart(t *testing.T) {
 	m := send(newModel(opt), size)
 	m = openGet(t, m)
 	text := screenText(m)
-	for _, want := range []string{"LoRAs", "zx", "installed; turn on with w", "⬇ " + LoRACatalog[0].Name} {
+	for _, want := range []string{"LoRAs", "zx", "for type unknown", "⬇ " + LoRACatalog[0].Name} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -1667,10 +1667,10 @@ func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50})
 	text := screenText(m) + "\n" + screenText(openGet(t, m)) // models, then LoRAs in the Get list
 	want := map[string]string{
-		"photo.safetensors":            "SDXL · ",
-		"PixelartSpritesheet_V.1.ckpt": "SD 1.5 · ",
-		"local-model.gguf":             "type unknown · ",
-		"style ":                       "for SD 1.5 models · installed",
+		"photo.safetensors":            "SDXL",
+		"PixelartSpritesheet_V.1.ckpt": "SD 1.5",
+		"local-model.gguf":             "type unknown",
+		"style ":                       "for SD 1.5",
 	}
 	for name, family := range want {
 		found := false
@@ -2022,5 +2022,24 @@ func TestEnterTogglesTheSelectedLoRA(t *testing.T) {
 	m = send(m, key("esc"))
 	if m.loras != nil {
 		t.Fatal("esc closes the menu")
+	}
+}
+
+func TestPickerShowsTheSelectedItemsDetailsBelowTheList(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	m := send(newModel(opt), size)
+	local := filepath.Base(filepath.Dir(m.items[m.cursor].path)) + "/" + filepath.Base(m.items[m.cursor].path)
+	if text := screenText(m); !strings.Contains(text, local) {
+		t.Fatalf("the selected model's path is not shown:\n%s", text)
+	}
+	m = openGet(t, m)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	if text := screenText(m); !strings.Contains(text, m.items[m.cursor].cat.Note) {
+		t.Fatalf("the selected download's note is not shown:\n%s", text)
 	}
 }

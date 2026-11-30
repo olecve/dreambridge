@@ -139,6 +139,11 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 		listItem = append(listItem, i)
 	}
 	listEnd := len(lines)
+	if m.dl == nil && m.input == inputNone && m.cursor < len(m.items) {
+		if d := m.itemDetail(m.items[m.cursor]); d != "" {
+			lines = append(lines, dimStyle.Render("  "+keepEnd(d, w-2)))
+		}
+	}
 	lines = append(lines, "")
 
 	switch {
@@ -244,46 +249,68 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	if selected {
 		pointer = cursorStyle.Render("› ")
 	}
-	label, size, note, mark := "", "", "", ""
+	label, size, short := "", "", ""
 	switch it.kind {
 	case itemLocal:
-		label, size = filepath.Base(it.path), humanSize(it.size)
-		note = familyLabel(it.family) + " · " + filepath.Dir(it.path)
-		if !it.ready {
-			note = "needs sd-server"
-		}
+		label, size, short = filepath.Base(it.path), humanSize(it.size), dimStyle.Render(familyLabel(it.family))
 	case itemCatalog:
-		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
+		label, size = "⬇ "+it.cat.Name, humanSize(it.cat.Size)
 		if fits, known := m.fits(it.cat); known && fits {
-			mark = okStyle.Render("✓ fits") + dimStyle.Render(" · ")
+			short = okStyle.Render("✓ fits")
 		} else if known {
-			mark = warnStyle.Render("too big for this GPU") + dimStyle.Render(" · ")
+			short = warnStyle.Render("too big for this GPU")
 		}
 	case itemUpscaler:
-		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "installed; clients choose it when they upscale"
+		label, size, short = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), dimStyle.Render("installed")
 	case itemUpscalerCatalog, itemLoRACatalog:
-		label, size, note = "⬇ "+it.cat.Name, humanSize(it.cat.Size), it.cat.Note
+		label, size = "⬇ "+it.cat.Name, humanSize(it.cat.Size)
 	case itemLoRA:
-		label, size, note = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), "for "+familyLabel(it.family)+" models · installed; turn on with w"
+		label, size, short = strings.TrimSuffix(filepath.Base(it.path), filepath.Ext(it.path)), humanSize(it.size), dimStyle.Render("for "+familyLabel(it.family))
 	case itemLink:
 		label = "⬇ Paste a link…"
-		note = "Hugging Face, Civitai or a direct link"
 	case itemGet:
 		label = "⬇ Get models, LoRAs and upscalers…"
-		note = "downloads, a pasted link, and what is installed"
 	case itemPath:
 		label = "Open a model file…"
-		note = "type or drag in a path"
 	case itemFake:
 		label = "Fake engine"
-		note = "test images, no model needed"
 	}
+	// The name gets most of the width; the selected row's longer note is on
+	// a line of its own under the list (itemDetail).
+	nameWidth := min(40, max(width-30, 16))
 	if selected {
-		label = cursorStyle.Render(fmt.Sprintf("%-44s", label))
+		label = cursorStyle.Render(fmt.Sprintf("%-*s", nameWidth, label))
 	} else {
-		label = fmt.Sprintf("%-44s", label)
+		label = fmt.Sprintf("%-*s", nameWidth, label)
 	}
-	return fit(fmt.Sprintf("%s%s %8s  %s%s", pointer, label, size, mark, dimStyle.Render(note)), width)
+	return fit(fmt.Sprintf("%s%s %8s  %s", pointer, label, size, short), width)
+}
+
+// itemDetail is the note on the selected row, shown under the list: where a
+// model is, what a download is for, or what an entry does.
+func (m model) itemDetail(it item) string {
+	switch it.kind {
+	case itemLocal:
+		if !it.ready {
+			return "needs sd-server · " + it.path
+		}
+		return it.path
+	case itemCatalog, itemUpscalerCatalog, itemLoRACatalog:
+		return it.cat.Note
+	case itemUpscaler:
+		return "clients choose it when they upscale · " + it.path
+	case itemLoRA:
+		return "turn on with w · " + it.path
+	case itemLink:
+		return "Hugging Face, Civitai or a direct link"
+	case itemGet:
+		return "models, LoRAs and upscalers to download, and the installed upscalers and LoRAs"
+	case itemPath:
+		return "type or drag in the path of a model file"
+	case itemFake:
+		return "test images, no model needed"
+	}
+	return ""
 }
 
 func (m model) downloadLines(width int) []string {
@@ -831,4 +858,14 @@ func (m model) marksShown() bool {
 		}
 	}
 	return false
+}
+
+// keepEnd shortens s to width cells by cutting its start, so a long path
+// still shows its file name.
+func keepEnd(s string, width int) string {
+	r := []rune(s)
+	if width <= 1 || len(r) <= width {
+		return s
+	}
+	return "…" + string(r[len(r)-(width-1):])
 }
