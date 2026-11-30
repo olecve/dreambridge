@@ -542,7 +542,12 @@ pixel art, without replacing the model. It is applied on top of the model at a c
   generation from the next one, and the dashboard shows them. They stay chosen while dreambridge runs, also across
   model switches, but not after a restart.
 - **Matching the model:** a LoRA works only with its model family: SD 1.5 LoRAs with SD 1.5 models, SDXL LoRAs (like
-  Pixel Art XL) with SDXL models. A mismatch fails the generation or gives garbage.
+  Pixel Art XL) with SDXL models. A mismatch fails the generation or gives garbage. dreambridge shows the families:
+  the picker lists each model's family ("SDXL · …") and the family each LoRA is for ("for SD 1.5 models"); the
+  dashboard shows the running model's family; the LoRA menu marks each LoRA `✓ fits SDXL` or `⚠ the model is SDXL`,
+  and warns when you turn on one that does not fit. The family comes from the file's header (the width of the text
+  embeddings the model attends to: 768 for SD 1.5, 2048 for SDXL, or the base model a LoRA's trainer recorded), else
+  from the catalog entry the file came from, else from its name; otherwise it shows as "type unknown".
 - **Trigger words:** many LoRAs need a word in the prompt, given on their download page (Pixel Art XL: `pixel art`).
 - **Weight:** 0.6–1.0 is usual. Lower is subtler; above 1 often overdoes it. Several LoRAs can be on at once, but
   their effects add up, so lower each one.
