@@ -1442,7 +1442,7 @@ func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
 	}
 	top := m.height - len(m.footer().lines(m.width))
 	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"}) // after drawing, before the tap
-	m.View() // a newer frame, with "f failures", queued but not on screen yet
+	m.View()                                                                        // a newer frame, with "f failures", queued but not on screen yet
 	press := tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft}
 	m = sendMouse(m, frame, press, tea.MouseReleaseMsg(press))
 	if !m.showAnalysis || m.showFails {
@@ -1525,5 +1525,31 @@ func TestEdgeRowsOfASmallWindowCanBeTapped(t *testing.T) {
 				t.Fatalf("a %d-row window draws no more lines, but row %d was taken for one", shown, r)
 			}
 		}
+	}
+}
+
+func TestARescanBetweenPressAndReleaseCancelsTheTap(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	other := filepath.Join(opt.ModelDirs[0], "z-other.gguf")
+	os.WriteFile(other, []byte("x"), 0o644)
+	m := send(newModel(opt), size)
+	// Select the first model, then press it again to start it.
+	_, _, itemAt := m.pickerLayout()
+	y := -1
+	for line, it := range itemAt {
+		if it == m.cursor {
+			y = line
+		}
+	}
+	press := tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}
+	m = sendMouse(m, m.View(), press)
+	// The first model's file goes away and a rescan puts the other one on
+	// the same row before the finger lifts.
+	os.Remove(filepath.Join(opt.ModelDirs[0], "local-model.gguf"))
+	m = send(m, key("r"))
+	m = sendMouse(m, m.View(), tea.MouseReleaseMsg(press))
+	if len(b.used) != 0 || m.screen != screenPicker {
+		t.Fatalf("the release started %v, a model that was not pressed", b.used)
 	}
 }

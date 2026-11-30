@@ -1,6 +1,10 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 // Touch and mouse: on a handheld PC there is often no keyboard,
 // and Windows Terminal turns taps into mouse clicks and swipes into wheel
@@ -116,7 +120,8 @@ type hitMap struct {
 	width  int
 	height int
 	area   hitArea
-	rows   map[int]int // screen line: row in the list
+	rows   map[int]int    // screen line: row in the list
+	ids    map[int]string // screen line: what the row is, see target.id
 }
 
 // hitArea is the list a screen shows, if any.
@@ -130,10 +135,13 @@ const (
 )
 
 // target is what a tap hits: a key of the key bar, or a row of a list.
+// id names what the row shows (a file, a link, a mode), so a release after
+// a rescan that put another item on the same row does not choose it.
 type target struct {
 	key  string
 	area hitArea
 	row  int
+	id   string
 }
 
 // at returns the target at cell x, y of the frame.
@@ -147,7 +155,7 @@ func (h *hitMap) at(x, y int) (target, bool) {
 		return target{}, false
 	}
 	if r, ok := h.rows[y]; ok && h.area != areaNone {
-		return target{area: h.area, row: r}, true
+		return target{area: h.area, row: r, id: h.ids[y]}, true
 	}
 	return target{}, false
 }
@@ -231,4 +239,15 @@ func (m model) tapped(t target) (tea.Model, tea.Cmd) {
 		m.cursor = t.row
 	}
 	return m, nil
+}
+
+// itemID names a picker item for target.id: its file or link, or its kind.
+func itemID(it item) string {
+	switch it.kind {
+	case itemLocal, itemUpscaler, itemLoRA:
+		return it.path
+	case itemCatalog, itemUpscalerCatalog, itemLoRACatalog:
+		return it.cat.URL
+	}
+	return fmt.Sprint("kind ", int(it.kind))
 }

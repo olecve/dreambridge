@@ -17,30 +17,36 @@ func (m model) View() tea.View {
 	f := m.liveFooter()
 	m.frameFooter = &f // m is View's own copy: this frame only
 	var content string
-	area, rows := areaNone, map[int]int(nil)
+	area, rows, ids := areaNone, map[int]int(nil), map[int]string{}
 	switch {
 	case m.width == 0:
 		content = ""
 	case m.modeMenu:
 		content = m.viewModeMenu()
 		area, rows = areaModes, map[int]int{}
-		for i := range AllModes {
-			rows[2+i] = i // after the title and a blank line
+		for i, mode := range AllModes {
+			rows[2+i], ids[2+i] = i, string(mode) // after the title and a blank line
 		}
 	case m.loras != nil:
 		var lines []string
 		lines, rows = m.loraMenuLayout()
 		content, area = m.frame(lines, m.footer().lines(m.width)...), areaLoRAs
+		for y, r := range rows {
+			ids[y] = m.loras.files[r].Path
+		}
 	case m.screen == screenPicker:
 		lines, footer, itemAt := m.pickerLayout()
 		content = m.frame(lines, footer...)
 		if m.dl == nil && m.input == inputNone {
 			area, rows = areaPicker, itemAt
+			for y, i := range itemAt {
+				ids[y] = itemID(m.items[i])
+			}
 		}
 	default:
 		content = m.viewRun()
 	}
-	hits := &hitMap{footer: f, width: m.width, height: m.height, area: area, rows: rows}
+	hits := &hitMap{footer: f, width: m.width, height: m.height, area: area, rows: rows, ids: ids}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	if !m.opt.NoMouse {
