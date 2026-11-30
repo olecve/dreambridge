@@ -1,10 +1,6 @@
 package tui
 
-import (
-	"sync"
-
-	tea "charm.land/bubbletea/v2"
-)
+import tea "charm.land/bubbletea/v2"
 
 // Touch and mouse: on a handheld PC there is often no keyboard,
 // and Windows Terminal turns taps into mouse clicks and swipes into wheel
@@ -98,12 +94,13 @@ func (m model) footer() footer {
 	return footer{pairs: append(pairs, "↑", "log up", "↓", "log down", "q", "quit")}
 }
 
-// hitMap is what the last drawn screen showed where: its key bar and,
-// for a list, the row on each line. View records it and taps are matched
-// against it, not against a screen rebuilt at tap time, which may differ
-// (a new "f failures" key would shift the keys after it).
+// hitMap is what one drawn frame shows where: its key bar and, for a
+// list, the row on each line. View builds it with the frame, and the
+// frame's OnMouse matches taps against it: Bubble Tea calls OnMouse with
+// the frame last flushed to the screen, so a tap always means what the
+// user saw, even if newer state (a new "f failures" key that shifts the
+// keys after it) is not drawn yet. It is not changed once built.
 type hitMap struct {
-	mu     sync.Mutex
 	footer footer
 	width  int
 	height int
@@ -128,16 +125,8 @@ type target struct {
 	row  int
 }
 
-func (h *hitMap) record(f footer, width, height int, area hitArea, rows map[int]int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.footer, h.width, h.height, h.area, h.rows = f, width, height, area, rows
-}
-
-// at returns the target at cell x, y of the last drawn screen.
+// at returns the target at cell x, y of the frame.
 func (h *hitMap) at(x, y int) (target, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	lines := h.footer.lines(h.width)
 	top := max(h.height, 1) - len(lines)
 	if y >= top {
@@ -152,30 +141,54 @@ func (h *hitMap) at(x, y int) (target, bool) {
 	return target{}, false
 }
 
-// click remembers what a press is on. Nothing happens until the release:
-// a press arrives as soon as the finger touches, so acting on it would
-// start a model on the first touch of a drag.
-func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	m.pressed = nil
-	if msg.Button != tea.MouseLeft || m.hits == nil {
-		return m, nil
+// Taps, as the frame's OnMouse sees them: what was pressed or released,
+// and the mouse button.
+type (
+	tapPressMsg struct {
+		target target
+		ok     bool
+		button tea.MouseButton
 	}
-	if t, ok := m.hits.at(msg.X, msg.Y); ok {
+	tapReleaseMsg struct {
+		target target
+		ok     bool
+		button tea.MouseButton
+	}
+)
+
+// onMouse is the frame's OnMouse: it turns presses and releases into tap
+// messages for the target under them in this frame.
+func (h *hitMap) onMouse(msg tea.MouseMsg) tea.Cmd {
+	mm := msg.Mouse()
+	t, ok := h.at(mm.X, mm.Y)
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		return func() tea.Msg { return tapPressMsg{t, ok, mm.Button} }
+	case tea.MouseReleaseMsg:
+		return func() tea.Msg { return tapReleaseMsg{t, ok, mm.Button} }
+	}
+	return nil
+}
+
+// pressedOn remembers what a press is on. Nothing happens until the
+// release: a press arrives as soon as the finger touches, so acting on it
+// would start a model on the first touch of a drag.
+func (m model) pressedOn(msg tapPressMsg) (tea.Model, tea.Cmd) {
+	m.pressed = nil
+	if msg.button == tea.MouseLeft && msg.ok {
+		t := msg.target
 		m.pressed = &t
 	}
 	return m, nil
 }
 
-// release completes a tap when the finger lifts on what it pressed; a drag
-// that ends elsewhere does nothing.
-func (m model) release(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+// releasedOn completes a tap when the finger lifts on what it pressed; a
+// drag that ends elsewhere does nothing.
+func (m model) releasedOn(msg tapReleaseMsg) (tea.Model, tea.Cmd) {
 	pressed := m.pressed
 	m.pressed = nil
-	if pressed == nil || m.hits == nil {
-		return m, nil
-	}
-	if t, ok := m.hits.at(msg.X, msg.Y); ok && t == *pressed {
-		return m.tapped(t)
+	if pressed != nil && msg.ok && msg.target == *pressed {
+		return m.tapped(msg.target)
 	}
 	return m, nil
 }

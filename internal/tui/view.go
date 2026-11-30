@@ -38,13 +38,12 @@ func (m model) View() tea.View {
 	default:
 		content = m.viewRun()
 	}
-	if m.hits != nil {
-		m.hits.record(m.footer(), m.width, m.height, area, rows)
-	}
+	hits := &hitMap{footer: m.footer(), width: m.width, height: m.height, area: area, rows: rows}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	if !m.opt.NoMouse {
 		v.MouseMode = tea.MouseModeCellMotion // taps and swipes, see touch.go
+		v.OnMouse = hits.onMouse
 	}
 	v.WindowTitle = "dreambridge"
 	return v

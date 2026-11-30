@@ -98,7 +98,6 @@ type model struct {
 	gpus         []sysstat.GPU
 	modeMenu     bool          // the GPU mode menu is open
 	loras        *loraMenu     // the LoRA menu, while it is open
-	hits         *hitMap       // what the last drawn screen showed where, for taps
 	pressed      *target       // what a press is on, until its release
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
@@ -145,7 +144,7 @@ type (
 )
 
 func newModel(opt Options) model {
-	m := model{opt: opt, hits: &hitMap{}}
+	m := model{opt: opt}
 	// The first status at once, not at the first tick: the fit marks read
 	// it, and must not take a -cpu-only start for normal mode meanwhile.
 	m.status = opt.Backend.Status()
@@ -294,10 +293,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.MouseWheelMsg:
 		return m.wheel(msg)
-	case tea.MouseClickMsg:
-		return m.click(msg)
-	case tea.MouseReleaseMsg:
-		return m.release(msg)
+	case tapPressMsg:
+		return m.pressedOn(msg)
+	case tapReleaseMsg:
+		return m.releasedOn(msg)
 	case tea.PasteMsg:
 		if m.input != inputNone {
 			m.inputText += strings.TrimSpace(strings.ReplaceAll(msg.Content, "\n", ""))

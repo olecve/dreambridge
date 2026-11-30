@@ -1406,11 +1406,25 @@ func TestScrollWindowKeepsTheCursorWithLittleRoom(t *testing.T) {
 	}
 }
 
-// clickAt draws the screen, as the program does before any tap, then taps:
+// clickAt taps like the program does: through the drawn frame's OnMouse,
 // a press and a release at the same place.
 func clickAt(m model, msg tea.MouseClickMsg) model {
-	m.View()
-	return send(m, msg, tea.MouseReleaseMsg(msg))
+	v := m.View()
+	return sendMouse(m, v, msg, tea.MouseReleaseMsg(msg))
+}
+
+// sendMouse passes mouse messages through frame v's OnMouse, as Bubble Tea
+// does with the frame on screen, and sends what it returns to the model.
+func sendMouse(m model, v tea.View, msgs ...tea.MouseMsg) model {
+	for _, msg := range msgs {
+		if v.OnMouse == nil {
+			continue
+		}
+		if cmd := v.OnMouse(msg); cmd != nil {
+			m = send(m, cmd())
+		}
+	}
+	return m
 }
 
 func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
@@ -1419,7 +1433,7 @@ func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
 	opt.Start = &Choice{Fake: true}
 	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
 	m := send(newModel(opt), size)
-	m.View() // drawn without a failure: no "f failures" key
+	frame := m.View() // drawn without a failure: no "f failures" key
 	var analysis keyZone
 	for _, z := range keyZones(m.width, m.footer().pairs...) {
 		if z.key == "a" {
@@ -1428,8 +1442,9 @@ func TestTapUsesTheKeyBarThatWasDrawn(t *testing.T) {
 	}
 	top := m.height - len(m.footer().lines(m.width))
 	b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: "boom"}) // after drawing, before the tap
+	m.View() // a newer frame, with "f failures", queued but not on screen yet
 	press := tea.MouseClickMsg{X: (analysis.x0 + analysis.x1) / 2, Y: top + analysis.line, Button: tea.MouseLeft}
-	m = send(m, press, tea.MouseReleaseMsg(press))
+	m = sendMouse(m, frame, press, tea.MouseReleaseMsg(press))
 	if !m.showAnalysis || m.showFails {
 		t.Fatalf("tapping the drawn \"a analysis\" key: analysis %v, failures %v", m.showAnalysis, m.showFails)
 	}
@@ -1445,12 +1460,12 @@ func TestADragOffTheSelectedRowDoesNotChooseIt(t *testing.T) {
 			y = line
 		}
 	}
-	m.View()
-	m = send(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}) // touch the selected row
+	frame := m.View()
+	m = sendMouse(m, frame, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}) // touch the selected row
 	if m.screen != screenPicker || len(b.used) != 0 {
 		t.Fatal("a press alone must not choose the row")
 	}
-	m = send(m, tea.MouseReleaseMsg{X: 5, Y: m.height - 3, Button: tea.MouseLeft}) // lift elsewhere
+	m = sendMouse(m, m.View(), tea.MouseReleaseMsg{X: 5, Y: m.height - 3, Button: tea.MouseLeft}) // lift elsewhere
 	if m.screen != screenPicker || len(b.used) != 0 {
 		t.Fatal("a drag that ends elsewhere must not choose the row")
 	}
