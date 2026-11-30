@@ -204,6 +204,11 @@ func (m model) pressedOn(msg tapPressMsg) (tea.Model, tea.Cmd) {
 // releasedOn completes a tap when the finger lifts on what it pressed; a
 // drag that ends elsewhere does nothing.
 func (m model) releasedOn(msg tapReleaseMsg) (tea.Model, tea.Cmd) {
+	if msg.button != tea.MouseLeft && msg.button != tea.MouseNone {
+		// Another button let go while the left one is still down; some
+		// terminals do not say which button, and those releases count.
+		return m, nil
+	}
 	pressed := m.pressed
 	m.pressed = nil
 	if pressed != nil && msg.ok && msg.target == *pressed {

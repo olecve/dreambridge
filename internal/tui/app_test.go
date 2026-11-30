@@ -1553,3 +1553,31 @@ func TestARescanBetweenPressAndReleaseCancelsTheTap(t *testing.T) {
 		t.Fatalf("the release started %v, a model that was not pressed", b.used)
 	}
 }
+
+func TestReleasingAnotherButtonDoesNotTap(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size)
+	f := m.footer()
+	var z keyZone
+	for _, kz := range keyZones(m.width, f.pairs...) {
+		if kz.key == "w" {
+			z = kz
+		}
+	}
+	top := m.height - len(f.lines(m.width))
+	at := tea.Mouse{X: (z.x0 + z.x1) / 2, Y: top + z.line}
+	v := m.View()
+	left, right := at, at
+	left.Button, right.Button = tea.MouseLeft, tea.MouseRight
+	m = sendMouse(m, v, tea.MouseClickMsg(left), tea.MouseReleaseMsg(right))
+	if m.loras != nil {
+		t.Fatal("releasing the right button pressed the key while the left one is down")
+	}
+	noButton := at
+	m = sendMouse(m, v, tea.MouseClickMsg(left), tea.MouseReleaseMsg(noButton))
+	if m.loras == nil {
+		t.Fatal("a release that names no button should complete the tap")
+	}
+}
