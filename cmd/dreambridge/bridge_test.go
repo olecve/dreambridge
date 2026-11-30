@@ -404,3 +404,19 @@ func TestRefusedUpscaleBorrowsNoOutput(t *testing.T) {
 		t.Fatalf("a refused upscale borrowed sd-server's output: %+v", f)
 	}
 }
+
+func TestLANAddressesAreListedOnceInAWhile(t *testing.T) {
+	c := baseConfig()
+	b := newBridge(c, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard, "", nil)
+	calls := 0
+	b.lanAddrs = func() []string { calls++; return []string{"192.168.1.20"} }
+	for i := 0; i < 20; i++ {
+		b.Status()
+	}
+	if calls != 1 {
+		t.Fatalf("listed the interfaces %d times for 20 Status calls", calls)
+	}
+	if got := b.addrs(); len(got) != 1 || got[0] != "192.168.1.20" {
+		t.Fatalf("addrs %v", got)
+	}
+}

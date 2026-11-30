@@ -71,6 +71,12 @@ type bridge struct {
 	listening []string // bound addresses, set by Listen
 	// dirs are the models folders, for the control port's model list.
 	dirs func() []string
+	// addrsList caches LANAddrs for addrsTTL; lanAddrs is LANAddrs, which
+	// tests replace.
+	addrsMu   sync.Mutex
+	addrsList []string
+	addrsAt   time.Time
+	lanAddrs  func() []string
 	// clientSwitched is set once a control port client switched models.
 	clientSwitched bool
 	// closed is set by Close, under useMu; Use then starts nothing.
@@ -89,6 +95,7 @@ func newBridge(base config, log *slog.Logger, logOut io.Writer, logPath string, 
 		failures:   &diag.Recorder{},
 		tail:       diag.NewTail(30),
 		dirs:       modelDirs,
+		lanAddrs:   tui.LANAddrs,
 	}
 	events = &failureEvents{Events: eventsOrNoop(events), b: r}
 	r.gen = &server.Generation{Engine: r.sw, Log: log, Events: events, FixedCanvas: r.isSDXL, Profile: r.profile}
@@ -668,8 +675,20 @@ func (r *bridge) addrs() []string {
 	if r.base.localOnly || (r.base.host != "" && r.base.host != "0.0.0.0") {
 		return nil
 	}
-	return tui.LANAddrs()
+	// Status asks for these four times a second, and twice each time.
+	// Listing interfaces is slow on Windows (one system call per adapter,
+	// many with VPN and virtual adapters), so the list is kept briefly; a
+	// new Wi-Fi address shows within addrsTTL.
+	r.addrsMu.Lock()
+	defer r.addrsMu.Unlock()
+	if r.addrsAt.IsZero() || time.Since(r.addrsAt) > addrsTTL {
+		r.addrsList, r.addrsAt = r.lanAddrs(), time.Now()
+	}
+	return append([]string(nil), r.addrsList...)
 }
+
+// addrsTTL is how long the bridge keeps the LAN address list.
+const addrsTTL = 5 * time.Second
 
 // outputsDir is where test images are saved: an "outputs" folder next to
 // the models folder (in a release package, next to dreambridge).
