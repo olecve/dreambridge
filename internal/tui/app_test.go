@@ -1324,3 +1324,58 @@ func TestTappingARowInAScrolledPicker(t *testing.T) {
 		t.Fatalf("the tapped row is not marked:\n%s", text)
 	}
 }
+
+func TestTappingLoRAMenuRows(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	dir := filepath.Join(opt.DownloadDir, LoRAsDir)
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "a.safetensors"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.safetensors"), []byte("x"), 0o644)
+	m := send(newModel(opt), size, key("w"))
+	_, rowAt := m.loraMenuLayout()
+	yOf := func(i int) int {
+		for y, r := range rowAt {
+			if r == i {
+				return y
+			}
+		}
+		t.Fatalf("LoRA %d is not on screen", i)
+		return 0
+	}
+	click := func(m model, y int) model { return send(m, tea.MouseClickMsg{X: 4, Y: y, Button: tea.MouseLeft}) }
+	m = click(m, yOf(1)) // select b
+	if m.loras.cursor != 1 || len(b.LoRAs()) != 0 {
+		t.Fatalf("first tap: cursor %d, loras %v", m.loras.cursor, b.LoRAs())
+	}
+	m = click(m, yOf(1)) // turn b on
+	m = tap(t, m, "+")
+	m = tap(t, m, "+")
+	if got := b.LoRAs(); len(got) != 1 || got[0] != (LoRA{"b.safetensors", 1.0}) {
+		t.Fatalf("after tapping b and + twice: %+v", got)
+	}
+	m = tap(t, m, "-")
+	if got := b.LoRAs(); got[0].Weight != 0.9 {
+		t.Fatalf("after -: %+v", got)
+	}
+}
+
+func TestTappingGPUModeRows(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size, key("s"))
+	safe := -1
+	for i, mode := range AllModes {
+		if mode == ModeSafe {
+			safe = i
+		}
+	}
+	click := func(m model) model { return send(m, tea.MouseClickMsg{X: 4, Y: 2 + safe, Button: tea.MouseLeft}) }
+	m = click(m)
+	if m.modeCursor != safe || b.mode == ModeSafe {
+		t.Fatalf("first tap should select safe: cursor %d, mode %q", m.modeCursor, b.mode)
+	}
+	m = click(m)
+	if b.mode != ModeSafe || m.modeMenu {
+		t.Fatalf("second tap should choose safe: mode %q, menu open %v", b.mode, m.modeMenu)
+	}
+}

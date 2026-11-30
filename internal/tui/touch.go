@@ -63,7 +63,7 @@ func (m model) footer() footer {
 	case m.modeMenu:
 		return footer{pairs: []string{"↑↓", "move", "enter", "choose", "esc", "cancel"}}
 	case m.loras != nil:
-		return footer{pairs: []string{"↑↓", "move", "space", "on/off", "←→", "weight", "esc", "close"}}
+		return footer{pairs: []string{"↑↓", "move", "space", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "close"}}
 	case m.screen == screenPicker:
 		switch {
 		case m.dl != nil:
@@ -116,7 +116,24 @@ func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 // a stray tap never starts a model or a download.
 func (m model) clickRow(y int) (tea.Model, tea.Cmd) {
 	switch {
-	case m.modeMenu, m.loras != nil:
+	case m.modeMenu:
+		if i, ok := m.modeMenuLayout(y); ok {
+			if i == m.modeCursor {
+				return m.Update(keyMsg("enter"))
+			}
+			if m.modeAvailable(AllModes[i]) {
+				m.modeCursor = i
+			}
+		}
+		return m, nil
+	case m.loras != nil:
+		_, rowAt := m.loraMenuLayout()
+		if i, ok := rowAt[y]; ok {
+			if i == m.loras.cursor {
+				return m.Update(keyMsg("space")) // a tap on the selected LoRA turns it on or off
+			}
+			m.loras.cursor = i
+		}
 		return m, nil
 	case m.screen == screenPicker && m.dl == nil && m.input == inputNone:
 		_, _, itemAt := m.pickerLayout()
@@ -130,4 +147,11 @@ func (m model) clickRow(y int) (tea.Model, tea.Cmd) {
 		m.cursor = it
 	}
 	return m, nil
+}
+
+// modeMenuLayout returns the GPU mode on screen line y of the mode menu: the
+// title and a blank line come first, then one line per mode.
+func (m model) modeMenuLayout(y int) (int, bool) {
+	i := y - 2
+	return i, i >= 0 && i < len(AllModes)
 }

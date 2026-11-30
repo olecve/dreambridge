@@ -91,7 +91,7 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			set(rel, w, !on)
 		}
-	case "left", "h", "right", "l":
+	case "left", "h", "right", "l", "-", "+", "=":
 		if len(lm.files) > 0 {
 			rel := lm.files[lm.cursor].Rel
 			w, on := activeLoRA(active, rel)
@@ -99,7 +99,7 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			step := loraWeightStep
-			if s := msg.String(); s == "left" || s == "h" {
+			if s := msg.String(); s == "left" || s == "h" || s == "-" {
 				step = -step
 			}
 			w = math.Round((w+step)*10) / 10
@@ -110,6 +110,13 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) viewLoRAMenu() string {
+	lines, _ := m.loraMenuLayout()
+	return m.frame(lines, m.footer().lines(m.width)...)
+}
+
+// loraMenuLayout draws the LoRA menu: its lines, and which LoRA each line
+// shows (by line index), so a tap on a row can select it.
+func (m model) loraMenuLayout() ([]string, map[int]int) {
 	lm := m.loras
 	active := m.opt.Backend.LoRAs()
 	lines := []string{
@@ -144,11 +151,19 @@ func (m model) viewLoRAMenu() string {
 	}
 	// Header, the three lines below and the key bar stay; the list scrolls.
 	room := max(m.height, 1) - len(lines) - 3 - len(m.footer().lines(m.width))
-	lines = append(lines, scrollWindow(rows, lm.cursor, room)...)
+	shown, first := scrollWindowAt(rows, lm.cursor, room)
+	rowAt := map[int]int{}
+	for r := range shown {
+		cut := (r == 0 && first > 0) || (r == len(shown)-1 && first+len(shown) < len(rows))
+		if !cut {
+			rowAt[len(lines)+r] = first + r
+		}
+	}
+	lines = append(lines, shown...)
 	lines = append(lines, "",
 		dimStyle.Render("A LoRA must match the model's family: SD 1.5 LoRAs for SD 1.5 models, SDXL LoRAs for SDXL."),
 		dimStyle.Render("Many need a trigger word in the prompt; see the LoRA's page."))
-	return m.frame(lines, m.footer().lines(m.width)...)
+	return lines, rowAt
 }
 
 // loraSummary describes the active LoRAs for the dashboard, or "".
