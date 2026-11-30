@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	dl "github.com/olecve/dreambridge/internal/download"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/server"
 )
 
@@ -205,5 +208,33 @@ func TestLoRAsInASymlinkedFolderAreFound(t *testing.T) {
 	}
 	if _, loras := FindLoRAs([]string{models}); len(loras) != 1 || loras[0].Rel != "zx.safetensors" {
 		t.Fatalf("loras %+v", loras)
+	}
+}
+
+func TestLoRAFamilyCacheNoticesAReplacedFile(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.safetensors"), filepath.Join(dir, "b.safetensors")
+	writeHeader := func(path string, context int64) {
+		h := map[string]any{"lora_unet_x_attn2_to_k.lora_down.weight": map[string]any{"dtype": "F16", "shape": []int64{8, context}, "data_offsets": []int{0, 0}}}
+		raw, _ := json.Marshal(h)
+		buf := make([]byte, 8)
+		binary.LittleEndian.PutUint64(buf, uint64(len(raw)))
+		os.WriteFile(path, append(buf, raw...), 0o644)
+	}
+	writeHeader(a, 768)
+	writeHeader(b, 2048) // same size: only the width differs
+	link := filepath.Join(dir, "active.safetensors")
+	if err := os.Symlink(a, link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if f := loraFamilyOf(link); f != modelinfo.SD15 {
+		t.Fatalf("first: %q", f)
+	}
+	stA, _ := os.Stat(a)
+	os.Chtimes(b, stA.ModTime(), stA.ModTime()) // same size and time
+	os.Remove(link)
+	os.Symlink(b, link)
+	if f := loraFamilyOf(link); f != modelinfo.SDXL {
+		t.Fatalf("after re-pointing the link: %q, want SDXL", f)
 	}
 }

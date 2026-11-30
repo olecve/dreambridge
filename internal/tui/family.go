@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/olecve/dreambridge/internal/modelinfo"
 )
@@ -35,20 +34,21 @@ func loraFamilyOf(path string) modelinfo.Family {
 	// version of the file.
 	loraFamilies.mu.Lock()
 	defer loraFamilies.mu.Unlock()
-	if c, ok := loraFamilies.byPath[path]; ok && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
+	// The same file (os.SameFile: a replaced file or a re-pointed link
+	// is another one, even with the same size and time), unchanged.
+	if c, ok := loraFamilies.byPath[path]; ok && os.SameFile(c.info, st) && c.info.Size() == st.Size() && c.info.ModTime().Equal(st.ModTime()) {
 		return c.family
 	}
 	f := modelinfo.LoRAFamily(path)
 	if f == modelinfo.Unknown {
 		f = catalogFamily(LoRACatalog, path)
 	}
-	loraFamilies.byPath[path] = cachedFamily{st.Size(), st.ModTime(), f}
+	loraFamilies.byPath[path] = cachedFamily{st, f}
 	return f
 }
 
 type cachedFamily struct {
-	size   int64
-	mod    time.Time
+	info   os.FileInfo
 	family modelinfo.Family
 }
 
