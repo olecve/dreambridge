@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,4 +109,28 @@ func loraMark(lora modelinfo.Family, st Status) string {
 	default:
 		return warnStyle.Render("⚠")
 	}
+}
+
+// loraStatusLine lists the active LoRAs on the dashboard: those applied
+// with their weight (and ✓ when they are known to fit the model), and
+// those left out because they are for another family, with a warning.
+func loraStatusLine(active []LoRA, st Status) string {
+	parts := make([]string, len(active))
+	for i, l := range active {
+		name := strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))
+		family := modelinfo.Unknown
+		if st.LoRADir != "" {
+			family = loraFamilyOf(filepath.Join(st.LoRADir, filepath.FromSlash(l.Rel)))
+		}
+		fits, known := modelinfo.Fits(family, st.ModelFamily)
+		switch {
+		case known && !fits:
+			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s (for %s: not applied to this %s model)", name, family, st.ModelFamily))
+		case known:
+			parts[i] = okStyle.Render(fmt.Sprintf("%s %.1f ✓", name, l.Weight))
+		default:
+			parts[i] = okStyle.Render(fmt.Sprintf("%s %.1f", name, l.Weight))
+		}
+	}
+	return strings.Join(parts, dimStyle.Render(", "))
 }

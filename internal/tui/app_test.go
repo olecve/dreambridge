@@ -1682,3 +1682,21 @@ func hasRow(text string, parts ...string) bool {
 	}
 	return false
 }
+
+func TestDashboardWarnsAboutLoRAsForAnotherFamily(t *testing.T) {
+	dir := t.TempDir()
+	writeHeaderOnly(t, filepath.Join(dir, "sd15-style.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	writeHeaderOnly(t, filepath.Join(dir, "xl-style.safetensors"), map[string][]int64{
+		"lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight": {16, 2048},
+	})
+	b := &fakeBackend{family: modelinfo.SDXL, loraDir: dir}
+	b.loras = []LoRA{{Rel: "sd15-style.safetensors", Weight: 0.8}, {Rel: "xl-style.safetensors", Weight: 0.7}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 200, Height: 40}))
+	if !strings.Contains(text, "⚠ sd15-style (for SD 1.5: not applied to this SDXL model)") || !strings.Contains(text, "xl-style 0.7 ✓") {
+		t.Fatalf("dashboard:\n%s", text)
+	}
+}

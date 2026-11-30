@@ -329,7 +329,7 @@ func (m model) runTop(s snapshot, st Status, fails []diag.Failure) []string {
 		if why := loraInactive(st); why != "" {
 			lines = append(lines, boldStyle.Render("LoRAs ")+warnStyle.Render(l+" (not applied: "+why+")"))
 		} else {
-			lines = append(lines, boldStyle.Render("LoRAs ")+okStyle.Render(l))
+			lines = append(lines, boldStyle.Render("LoRAs ")+loraStatusLine(m.opt.Backend.LoRAs(), st))
 		}
 	}
 	if w := m.batteryWarning(st); w != "" {
