@@ -513,7 +513,12 @@ retro look, generate with a pixel art model and reduce the result to that machin
 - **Logins:** some files need an account. Set `HF_TOKEN` (Hugging Face) or `CIVITAI_TOKEN` (Civitai) before starting
   `dreambridge`, for example `set CIVITAI_TOKEN=...` in the Windows console or `export CIVITAI_TOKEN=...` on macOS.
 - Files go to the first `models` folder found, or a new `models` folder next to `dreambridge`.
-- The download shows a progress bar. `esc` stops it; choosing the same download again resumes it from where it stopped.
+- The download shows a progress bar with the current speed (of the last few seconds). `esc` stops it; choosing the
+  same download again resumes it from where it stopped.
+- **Unstable connections** (Wi-Fi on a laptop or handheld): a download whose connection drops, or stalls with no data
+  for 30 seconds, resumes by itself from where it stopped, up to five times with pauses of 2 to 30 seconds; the line
+  under the progress bar says so ("connection stalled …; resuming in 4s (2/5)"). Only a lasting problem stops it. If
+  it keeps happening, turn off power saving for the Wi-Fi adapter and keep the computer from sleeping.
 - When it finishes, the picker lists the new model and selects it; press Enter to start it.
 - **Fits this GPU?** The picker marks each predefined model `✓ fits` or `too big for this GPU`, and on a model that
   does not fit, says how much GPU memory it needs. The GPU's memory comes from `system_profiler` on a Mac (an Intel
