@@ -66,6 +66,7 @@ type download struct {
 	name        string
 	done, total int64
 	start       time.Time
+	speed       speedMeter // the current speed, not counting resumed bytes
 	cancel      context.CancelFunc
 	events      chan tea.Msg
 }
@@ -272,6 +273,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dlProgressMsg:
 		if m.dl != nil {
 			m.dl.done, m.dl.total = msg.done, msg.total
+			m.dl.speed.add(time.Now(), msg.done)
 			return m, waitDownload(m.dl.events)
 		}
 		return m, nil

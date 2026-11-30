@@ -238,3 +238,29 @@ func TestLoRAFamilyCacheNoticesAReplacedFile(t *testing.T) {
 		t.Fatalf("after re-pointing the link: %q, want SDXL", f)
 	}
 }
+
+func TestSpeedMeterIgnoresResumedBytesAndFallsWhenStalled(t *testing.T) {
+	var s speedMeter
+	t0 := time.Unix(1000, 0)
+	// Resumed at 5 GB: the first reading is the starting point, not speed.
+	s.add(t0, 5<<30)
+	s.add(t0.Add(time.Second), 5<<30+10<<20)
+	s.add(t0.Add(2*time.Second), 5<<30+20<<20)
+	rate, ok := s.rate(t0.Add(2 * time.Second))
+	if !ok || rate < 9<<20 || rate > 11<<20 {
+		t.Fatalf("rate %.0f B/s, want about 10 MB/s", rate)
+	}
+	// No data for 8 seconds: the speed falls.
+	rate, _ = s.rate(t0.Add(10 * time.Second))
+	if rate > 3<<20 {
+		t.Fatalf("rate %.0f B/s after a stall, want it falling", rate)
+	}
+	// The window forgets old readings: a later burst is measured alone.
+	for i := 0; i <= 10; i++ {
+		s.add(t0.Add(time.Duration(20+i)*time.Second), 5<<30+20<<20+int64(i)*(1<<20))
+	}
+	rate, _ = s.rate(t0.Add(30 * time.Second))
+	if rate < 0.8*(1<<20) || rate > 1.2*(1<<20) {
+		t.Fatalf("rate %.0f B/s, want about 1 MB/s", rate)
+	}
+}

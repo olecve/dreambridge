@@ -286,8 +286,8 @@ func (m model) downloadLines(width int) []string {
 	d := m.dl
 	lines := []string{boldStyle.Render("Downloading ") + d.name}
 	speed := ""
-	if secs := time.Since(d.start).Seconds(); secs > 0.5 && d.done > 0 {
-		speed = "  " + humanSize(int64(float64(d.done)/secs)) + "/s"
+	if rate, ok := d.speed.rate(time.Now()); ok {
+		speed = "  " + humanSize(int64(rate)) + "/s"
 	}
 	if d.total > 0 {
 		pct := int(d.done * 100 / d.total)
