@@ -193,7 +193,9 @@ func FindFile(candidates []string) string {
 func humanSize(n int64) string {
 	switch {
 	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+		// Two decimals: a 6 GB download then moves in 10 MB steps, where one
+		// decimal (100 MB steps) looked stuck.
+		return fmt.Sprintf("%.2f GB", float64(n)/(1<<30))
 	case n >= 1<<20:
 		return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
 	default:

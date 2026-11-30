@@ -264,3 +264,14 @@ func TestSpeedMeterIgnoresResumedBytesAndFallsWhenStalled(t *testing.T) {
 		t.Fatalf("rate %.0f B/s, want about 1 MB/s", rate)
 	}
 }
+
+func TestLargeDownloadsShowProgressInSmallSteps(t *testing.T) {
+	total := int64(6938041288) // a 6.5 GB SDXL model
+	a, b := humanSize(1<<30+20<<20), humanSize(1<<30+30<<20)
+	if a == b {
+		t.Fatalf("10 MB of progress past 1 GB is invisible: %s and %s", a, b)
+	}
+	if got := humanSize(total); got != "6.46 GB" {
+		t.Fatalf("size %q", got)
+	}
+}
