@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1933,6 +1934,30 @@ func TestTheLastModelFromElsewhereIsListed(t *testing.T) {
 	m := send(newModel(opt), size)
 	if it := m.items[m.cursor]; it.kind != itemLocal || it.path != elsewhere {
 		t.Fatalf("cursor on %+v, want the last model from elsewhere", it)
+	}
+	// A trip to the Get list and back, or a rescan, keeps it listed.
+	m = send(openGet(t, m), key("esc"))
+	if it := m.items[m.cursor]; it.kind != itemGet {
+		t.Fatalf("back from Get: cursor on %+v, want the Get row", it)
+	}
+	m = send(m, key("r"))
+	if !slices.ContainsFunc(m.items, func(it item) bool { return it.path == elsewhere }) {
+		t.Fatal("the last model from elsewhere left the list")
+	}
+}
+
+func TestADownloadedLoRAIsNotListedAsAModel(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	lora := filepath.Join(opt.ModelDirs[0], LoRAsDir, "style.safetensors")
+	os.MkdirAll(filepath.Dir(lora), 0o755)
+	os.WriteFile(lora, []byte("x"), 0o644)
+	m := send(newModel(opt), size)
+	m.buildItems(lora) // as after downloading it
+	m = send(m, key("esc"))
+	for _, it := range m.items {
+		if it.kind == itemLocal && it.path == lora {
+			t.Fatal("a LoRA was listed as a model")
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,6 +112,7 @@ type model struct {
 	confirmPath  string        // a path entered once despite a LoRA warning
 	confirmReset bool          // the picker asks whether to reset the settings
 	getView      bool          // the picker lists what to download, not the models to start
+	extraModel   string        // a model from outside the folders (the last model), kept in the list
 	pathWarn     []string      // that warning, shown under the path input
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
@@ -361,10 +363,14 @@ func (m *model) buildItems(selectPath string) {
 		found = found || f.Path == selectPath
 	}
 	// A model opened by path from elsewhere (the last model) is not in the
-	// folders: list it first while the file exists, so it can be selected.
-	if !found && selectPath != "" {
-		if st, err := os.Stat(selectPath); err == nil && st.Mode().IsRegular() {
-			items = append([]item{{kind: itemLocal, path: selectPath, size: st.Size(), ready: m.opt.SDServer != "", family: modelFamilyOf(selectPath)}}, items...)
+	// folders: list it first while the file exists, so it can be selected,
+	// and keep it there when the list is built again (Back, a rescan).
+	if !found && selectPath != "" && !isAddon(selectPath) {
+		m.extraModel = selectPath
+	}
+	if extra := m.extraModel; extra != "" && !slices.ContainsFunc(items, func(it item) bool { return it.path == extra }) {
+		if st, err := os.Stat(extra); err == nil && st.Mode().IsRegular() {
+			items = append([]item{{kind: itemLocal, path: extra, size: st.Size(), ready: m.opt.SDServer != "", family: modelFamilyOf(extra)}}, items...)
 		}
 	}
 	if m.getView {
@@ -442,6 +448,22 @@ func (m *model) getItems(dirs []string) []item {
 	return items
 }
 
+// isAddon reports whether path is a LoRA or an upscaler, not a model.
+func isAddon(path string) bool {
+	dir := filepath.Base(filepath.Dir(path))
+	return dir == LoRAsDir || dir == UpscalersDir
+}
+
+// selectKind moves the cursor to the first item of kind k, if any.
+func (m *model) selectKind(k itemKind) {
+	for i, it := range m.items {
+		if it.kind == k {
+			m.cursor = i
+			return
+		}
+	}
+}
+
 func (m model) canDownload() bool { return m.opt.DownloadDir != "" && m.opt.Download != nil }
 
 func (m model) canDownloadUpscalers() bool {
@@ -502,6 +524,7 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.getView { // back from the "Get" list to the models
 			m.getView, m.note = false, ""
 			m.buildItems("")
+			m.selectKind(itemGet) // where the Get list was opened
 			return m, nil
 		}
 		if m.canBack {
