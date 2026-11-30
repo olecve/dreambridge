@@ -2089,3 +2089,24 @@ func TestTappingAMenuRowSelectsThenRunsIt(t *testing.T) {
 		t.Fatal("the second tap should run it: the LoRA menu")
 	}
 }
+
+func TestTheMenuScrollsOnAShortScreen(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	opt.Analyze = func() diag.Analysis { return diag.Analysis{} }
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 80, Height: 10}, startedMsg{}, key("?"))
+	for range len(m.menu.entries) - 1 {
+		m = send(m, key("down"))
+	}
+	text := screenText(m)
+	if !strings.Contains(text, "› q Quit") || !strings.Contains(text, "more") {
+		t.Fatalf("the last entry should be shown, selected, under a more line:\n%s", text)
+	}
+	lines, rows := m.menuLayout()
+	for y, e := range rows {
+		if y >= len(lines) || !strings.Contains(visible(lines[y]), m.menu.entries[e].label) {
+			t.Fatalf("tap row %d is not on screen as %q", y, m.menu.entries[e].label)
+		}
+	}
+}

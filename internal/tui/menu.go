@@ -90,22 +90,33 @@ func (m model) runMenuEntry(i int) (tea.Model, tea.Cmd) {
 	return m.Update(keyMsg(key))
 }
 
-// menuLayout draws the menu, and which entry each line shows.
+// menuLayout draws the menu, and which entry each line shows. On a short
+// screen the entries scroll with the cursor, so the selected one is always
+// shown, and only the rows on screen can be tapped.
 func (m model) menuLayout() ([]string, map[int]int) {
 	lines := []string{titleStyle.Render("dreambridge") + "  " + boldStyle.Render("Menu"), ""}
-	rows := map[int]int{}
+	var body []string
+	var entryAt []int // body line: its entry, or -1
+	cursorLine := 0
 	for i, e := range m.menu.entries {
 		if e.heading != "" {
-			lines = append(lines, "", dimStyle.Render(e.heading))
+			body, entryAt = append(body, "", dimStyle.Render(e.heading)), append(entryAt, -1, -1)
 		}
 		row := fmt.Sprintf("%s  %-30s %s", keyStyle.Render(" "+e.key+" "), e.label, dimStyle.Render(e.note))
 		if i == m.menu.cursor {
-			row = cursorStyle.Render("› ") + row
+			row, cursorLine = cursorStyle.Render("› ")+row, len(body)
 		} else {
 			row = "  " + row
 		}
-		rows[len(lines)] = i
-		lines = append(lines, fit(row, m.width))
+		body, entryAt = append(body, fit(row, m.width)), append(entryAt, i)
 	}
-	return lines, rows
+	room := max(m.height, 1) - len(lines) - len(m.footer().lines(m.width))
+	shown, first := scrollWindowAt(body, cursorLine, room)
+	rows := map[int]int{}
+	for r := range shown {
+		if e := entryAt[first+r]; e >= 0 && !hasMoreLine(len(shown), r, first, len(body)) {
+			rows[len(lines)+r] = e
+		}
+	}
+	return append(lines, shown...), rows
 }
