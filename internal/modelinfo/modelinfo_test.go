@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // writeSafetensors writes a header-only safetensors file: the family is
@@ -104,5 +105,22 @@ func TestFits(t *testing.T) {
 	}
 	if _, ok := Fits(Unknown, SDXL); ok {
 		t.Fatal("unknown LoRA family")
+	}
+}
+
+func TestAPipeIsNotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipe.safetensors")
+	if err := mkfifo(path); err != nil {
+		t.Skip("no named pipes here:", err)
+	}
+	done := make(chan Family, 1)
+	go func() { done <- ModelFamily(path) }()
+	select {
+	case f := <-done:
+		if f != Unknown {
+			t.Fatalf("family %q for a pipe", f)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("reading a named pipe blocked")
 	}
 }

@@ -37,6 +37,11 @@ type header struct {
 
 // readHeader reads a safetensors header: 8 bytes of length, then JSON.
 func readHeader(path string) (header, bool) {
+	// Only regular files (or links to them): opening a named pipe would
+	// wait for a writer and freeze the picker.
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return header{}, false
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return header{}, false
