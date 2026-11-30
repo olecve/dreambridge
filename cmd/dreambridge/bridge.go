@@ -1185,3 +1185,13 @@ func (r *bridge) LastModel() string {
 	defer r.mu.Unlock()
 	return r.lastModel
 }
+
+// ResetSettings puts the user's choices back to the defaults and saves
+// them: normal GPU mode from the next start, no LoRAs, no last model.
+func (r *bridge) ResetSettings() {
+	r.mu.Lock()
+	r.mode, r.savedMode, r.loras, r.lastModel = tui.ModeNormal, "", nil, ""
+	r.mu.Unlock()
+	r.log.Info("settings reset to the defaults")
+	r.saveSettings()
+}

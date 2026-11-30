@@ -74,3 +74,18 @@ func TestRestoredSettingsComeBack(t *testing.T) {
 		t.Fatalf("loras %+v", got)
 	}
 }
+
+func TestResetSettingsSavesTheDefaults(t *testing.T) {
+	b := testBridge(t)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	b.restore(path, settings{Mode: tui.ModeCPU, LoRAs: []savedLoRA{{Rel: "a.safetensors", Weight: 1}}, LastModel: "/m/a.gguf"})
+	b.SetMode(tui.ModeCPU)
+	b.ResetSettings()
+	s, err := loadSettings(path)
+	if err != nil || s.Mode != "" || len(s.LoRAs) != 0 || s.LastModel != "" {
+		t.Fatalf("after a reset: %+v, %v", s, err)
+	}
+	if b.Mode() != tui.ModeNormal || len(b.LoRAs()) != 0 {
+		t.Fatalf("mode %q, loras %v", b.Mode(), b.LoRAs())
+	}
+}

@@ -107,6 +107,7 @@ type model struct {
 	pressed      *target       // what a press is on, until its release
 	frameFooter  *footer       // the footer of the frame View is building
 	confirmPath  string        // a path entered once despite a LoRA warning
+	confirmReset bool          // the picker asks whether to reset the settings
 	pathWarn     []string      // that warning, shown under the path input
 	modeCursor   int           // its selected row, an index into AllModes
 	showFails    bool          // the failures view instead of the dashboard
@@ -418,6 +419,16 @@ func (m model) canDownloadUpscalers() bool {
 }
 
 func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.confirmReset {
+		m.confirmReset = false
+		switch msg.String() {
+		case "y", "enter":
+			m.opt.Backend.ResetSettings()
+			m.status = m.opt.Backend.Status()
+			m.note, m.noteErr = "Settings reset: normal GPU mode, no LoRAs, no last model.", false
+		}
+		return m, nil
+	}
 	key := msg.String()
 	if m.input != inputNone {
 		return m.inputKey(msg)
@@ -436,6 +447,9 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.buildItems("")
 		m.note = ""
+	case "x":
+		m.confirmReset = true
+		return m, nil
 	case "w":
 		return m.openLoRAMenu(), nil
 	case "s":

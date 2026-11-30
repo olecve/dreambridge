@@ -85,8 +85,10 @@ func (m model) liveFooter() footer {
 			return footer{pairs: []string{"esc", "stop download (resume later)", "ctrl+c", "quit"}}
 		case m.input != inputNone:
 			return footer{pairs: []string{"enter", "ok", "esc", "cancel", "ctrl+u", "clear"}}
+		case m.confirmReset:
+			return footer{above: []string{bannerStyle.Render(" Reset settings to defaults: normal GPU mode, no LoRAs, no last model? ")}, pairs: []string{"y", "yes", "n", "no"}}
 		}
-		pairs := []string{"↑", "up", "↓", "down", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
+		pairs := []string{"↑", "up", "↓", "down", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan", "x", "reset settings"}
 		if m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}

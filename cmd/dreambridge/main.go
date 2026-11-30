@@ -53,19 +53,20 @@ const (
 var errSDServerNotFound = errors.New(`sd-server not found: put the stable-diffusion.cpp files in a "sdcpp" folder next to dreambridge, or pass -sd-server-bin`)
 
 type config struct {
-	engine      string
-	host        string
-	localOnly   bool
-	port        int
-	controlPort int
-	plain       bool
-	saveImages  bool // save a copy of every generated image
-	noMouse     bool // no mouse or touch input in the terminal UI
-	selfTest    bool
-	mode        tui.GPUMode // how much sd-server uses the GPU
-	igpuBackend string      // sd-server backend of the integrated GPU, for ModeIGPU
-	report      bool
-	checkLogs   bool
+	engine        string
+	host          string
+	localOnly     bool
+	port          int
+	controlPort   int
+	plain         bool
+	saveImages    bool // save a copy of every generated image
+	noMouse       bool // no mouse or touch input in the terminal UI
+	resetSettings bool // put the saved choices back to the defaults first
+	selfTest      bool
+	mode          tui.GPUMode // how much sd-server uses the GPU
+	igpuBackend   string      // sd-server backend of the integrated GPU, for ModeIGPU
+	report        bool
+	checkLogs     bool
 
 	fakeStepDelay time.Duration
 
@@ -132,6 +133,7 @@ func parseFlags() config {
 	flag.IntVar(&c.port, "port", 8081, "generation port (/generate, /health, /tokenize, /upscale)")
 	flag.IntVar(&c.controlPort, "control-port", 8808, "host-mode control port (/info, /models, /select, /status, /stop); 0 disables it")
 	flag.BoolVar(&c.plain, "plain", false, "plain log output instead of the terminal UI")
+	flag.BoolVar(&c.resetSettings, "reset-settings", false, "reset the saved settings (GPU mode, LoRAs, last model) to the defaults, then start as usual")
 	flag.BoolVar(&c.noMouse, "no-mouse", false, "no mouse or touch input in the terminal UI, so a plain drag selects text")
 	flag.BoolVar(&c.saveImages, "save-images", true, "save a copy of every generated image in the outputs folder (outputs/images/<date>); -save-images=false turns it off")
 	flag.DurationVar(&c.fakeStepDelay, "fake-step-delay", 100*time.Millisecond, "fake engine: time per step")
@@ -203,6 +205,13 @@ func run(cfg config) int {
 
 	// The user's saved choices: the GPU mode (unless a flag gives one for
 	// this run), the LoRAs and the last model.
+	if cfg.resetSettings {
+		if err := saveSettings(settingsPath(), settings{}); err != nil {
+			log.Warn("cannot reset settings", "err", err)
+		} else {
+			log.Info("settings reset to the defaults", "path", settingsPath())
+		}
+	}
 	saved, err := loadSettings(settingsPath())
 	if err != nil {
 		log.Warn("settings not loaded; using the defaults", "err", err)
@@ -609,7 +618,7 @@ func gpuMemory(sdArgs []string) func() (string, uint64) {
 
 // keepsPicker are flags that change no model setting, so the terminal UI
 // still opens the model picker with them.
-var keepsPicker = map[string]bool{"save-images": true, "no-mouse": true}
+var keepsPicker = map[string]bool{"save-images": true, "no-mouse": true, "reset-settings": true}
 
 // choosesModel reports whether the flags or sd-server arguments say what to
 // start, so the model picker is skipped.

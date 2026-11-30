@@ -48,6 +48,7 @@ type fakeBackend struct {
 	detects    int    // DetectIGPU calls
 	pending    bool   // still looking for the integrated GPU
 	loras      []LoRA
+	resets     int
 	loraDir    string // the running sd-server's LoRA folder
 	family     modelinfo.Family
 	familySure modelinfo.Family
@@ -92,6 +93,12 @@ func (b *fakeBackend) SetLoRAs(l []LoRA) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.loras = append([]LoRA(nil), l...)
+}
+
+func (b *fakeBackend) ResetSettings() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.mode, b.loras, b.resets = ModeNormal, nil, b.resets+1
 }
 
 func (b *fakeBackend) DetectIGPU() {
@@ -1860,5 +1867,22 @@ func TestPickerStartsOnTheLastModel(t *testing.T) {
 	opt.LastModel = filepath.Join(opt.ModelDirs[0], "gone.gguf") // deleted since
 	if m := send(newModel(opt), size); m.items[m.cursor].kind != itemLocal {
 		t.Fatal("a missing last model should leave the usual start")
+	}
+}
+
+func TestResetSettingsAsksFirst(t *testing.T) {
+	b := &fakeBackend{mode: ModeCPU, loras: []LoRA{{Rel: "a.safetensors", Weight: 1}}}
+	m := send(newModel(testOptions(t, b)), size, key("x"))
+	if text := screenText(m); !strings.Contains(text, "Reset settings to defaults") {
+		t.Fatalf("no question:\n%s", text)
+	}
+	m = send(m, key("n"))
+	if b.resets != 0 || len(b.LoRAs()) != 1 {
+		t.Fatal("n must not reset")
+	}
+	m = send(m, key("x"))
+	m = tap(t, m, "y") // the question can be tapped too
+	if b.resets != 1 || len(b.LoRAs()) != 0 || !strings.Contains(m.note, "Settings reset") {
+		t.Fatalf("resets %d, loras %v, note %q", b.resets, b.LoRAs(), m.note)
 	}
 }

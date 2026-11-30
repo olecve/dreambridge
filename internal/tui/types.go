@@ -79,6 +79,9 @@ type Backend interface {
 	// chosen here and take effect from the next generation.
 	LoRAs() []LoRA
 	SetLoRAs([]LoRA)
+	// ResetSettings puts the saved choices back to the defaults: normal GPU
+	// mode for the next start, no LoRAs, no last model.
+	ResetSettings()
 }
 
 // LoRA is an active LoRA: its path inside the LoRA folder (LoRAFile.Rel)
