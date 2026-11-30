@@ -706,7 +706,7 @@ Run `dreambridge -h` for the full list.
 | `-test` | off | Generate one test image into `outputs/`, print the result and exit (see [Test that it works](#test-that-it-works)) |
 | `-check-logs` | off | Print the [log analysis](#log-analysis) of the last runs and exit |
 | `-report` | off | Write a diagnostics report into `outputs/` and exit, without starting anything (see [Diagnostics report](#diagnostics-report)) |
-| `-save-images` | on | Save a copy of every generated image as `outputs/images/<date>/<time>-<request id>-seed<seed>.png`, as a backup when a client loses the connection or does not show the result. The request ID matches the log. Prompts are not saved. Nothing is deleted, so clean the folder now and then. `-save-images=false` turns it off |
+| `-save-images` | on | Save a copy of every generated image as `outputs/images/<date>/<time>-<request id>-seed<seed>.png`, and of every upscaled image as `…-<request id>-upscaled.jpg` (the JPEG the client got), as a backup when a client loses the connection or does not show the result. The request ID matches the log. Prompts are not saved. Nothing is deleted, so clean the folder now and then. `-save-images=false` turns it off |
 | `-engine` | `fake` | `fake` or `sdserver` |
 | `-local-only` | off | Listen on `127.0.0.1` only, so other devices cannot connect |
 | `-host` | all interfaces | Listen address |
