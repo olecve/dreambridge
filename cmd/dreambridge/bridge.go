@@ -603,7 +603,7 @@ func (r *bridge) Status() tui.Status {
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
 		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
-		LoRADir: c.loraDir, ModelFamily: c.family,
+		LoRADir: c.loraDir, ModelFamily: c.family, ModelFamilySure: c.familySure,
 	}
 }
 

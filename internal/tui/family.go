@@ -114,18 +114,31 @@ func loraMark(lora modelinfo.Family, st Status) string {
 // loraStatusLine lists the active LoRAs on the dashboard: those applied
 // with their weight (and ✓ when they are known to fit the model), and
 // those left out because they are for another family, with a warning.
+//
+// It says "not applied" exactly where the bridge leaves a LoRA out: a
+// missing file, or firm evidence (header or catalog) that the families
+// differ. A mismatch seen only from a name is a "may not fit".
 func loraStatusLine(active []LoRA, st Status) string {
 	parts := make([]string, len(active))
 	for i, l := range active {
 		name := strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))
-		family := modelinfo.Unknown
+		path := filepath.Join(st.LoRADir, filepath.FromSlash(l.Rel))
+		if info, err := os.Stat(path); st.LoRADir != "" && (err != nil || !info.Mode().IsRegular()) {
+			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s (file missing: not applied)", name))
+			continue
+		}
+		family, sure := modelinfo.Unknown, modelinfo.Unknown
 		if st.LoRADir != "" {
-			family = loraFamilyOf(filepath.Join(st.LoRADir, filepath.FromSlash(l.Rel)))
+			family, sure = loraFamilyOf(path), LoRAFamilySure(path)
+		}
+		if fits, known := modelinfo.Fits(sure, st.ModelFamilySure); known && !fits {
+			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s (for %s: not applied to this %s model)", name, sure, st.ModelFamilySure))
+			continue
 		}
 		fits, known := modelinfo.Fits(family, st.ModelFamily)
 		switch {
 		case known && !fits:
-			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s (for %s: not applied to this %s model)", name, family, st.ModelFamily))
+			parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (may be for %s; the model may be %s)", name, l.Weight, family, st.ModelFamily))
 		case known:
 			parts[i] = okStyle.Render(fmt.Sprintf("%s %.1f ✓", name, l.Weight))
 		default:

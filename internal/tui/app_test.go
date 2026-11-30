@@ -39,16 +39,17 @@ type fakeBackend struct {
 
 	reportSections []diag.Section
 
-	mode     GPUMode
-	restarts int
-	engine   string // "" means sd-server
-	pid      int
-	igpu     string // integrated GPU name, "" for none
-	detects  int    // DetectIGPU calls
-	pending  bool   // still looking for the integrated GPU
-	loras    []LoRA
-	loraDir  string // the running sd-server's LoRA folder
-	family   modelinfo.Family
+	mode       GPUMode
+	restarts   int
+	engine     string // "" means sd-server
+	pid        int
+	igpu       string // integrated GPU name, "" for none
+	detects    int    // DetectIGPU calls
+	pending    bool   // still looking for the integrated GPU
+	loras      []LoRA
+	loraDir    string // the running sd-server's LoRA folder
+	family     modelinfo.Family
+	familySure modelinfo.Family
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -119,7 +120,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, ModelFamily: b.family, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, ModelFamily: b.family, ModelFamilySure: b.familySure, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -1026,7 +1027,10 @@ func TestLoRAMenuExplainsWhereLoRAsGo(t *testing.T) {
 }
 
 func TestDashboardShowsActiveLoRAs(t *testing.T) {
-	b := &fakeBackend{loraDir: "/models/loras"}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "pixel"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pixel", "pixel-art-xl.safetensors"), []byte("x"), 0o644)
+	b := &fakeBackend{loraDir: dir}
 	b.loras = []LoRA{{Rel: "pixel/pixel-art-xl.safetensors", Weight: 0.8}}
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
@@ -1691,12 +1695,13 @@ func TestDashboardWarnsAboutLoRAsForAnotherFamily(t *testing.T) {
 	writeHeaderOnly(t, filepath.Join(dir, "xl-style.safetensors"), map[string][]int64{
 		"lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight": {16, 2048},
 	})
-	b := &fakeBackend{family: modelinfo.SDXL, loraDir: dir}
-	b.loras = []LoRA{{Rel: "sd15-style.safetensors", Weight: 0.8}, {Rel: "xl-style.safetensors", Weight: 0.7}}
+	b := &fakeBackend{family: modelinfo.SDXL, familySure: modelinfo.SDXL, loraDir: dir}
+	b.loras = []LoRA{{Rel: "sd15-style.safetensors", Weight: 0.8}, {Rel: "xl-style.safetensors", Weight: 0.7}, {Rel: "deleted.safetensors", Weight: 1}}
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 200, Height: 40}))
-	if !strings.Contains(text, "⚠ sd15-style (for SD 1.5: not applied to this SDXL model)") || !strings.Contains(text, "xl-style 0.7 ✓") {
+	if !strings.Contains(text, "⚠ sd15-style (for SD 1.5: not applied to this SDXL model)") || !strings.Contains(text, "xl-style 0.7 ✓") ||
+		!strings.Contains(text, "⚠ deleted (file missing: not applied)") {
 		t.Fatalf("dashboard:\n%s", text)
 	}
 }
@@ -1794,5 +1799,21 @@ func TestAPathEnteredModelWarnsAboutLoRAsFirst(t *testing.T) {
 	m = next.(model)
 	if m.screen != screenRun || cmd == nil {
 		t.Fatalf("the second Enter should start it, screen %v", m.screen)
+	}
+}
+
+func TestDashboardSaysMayNotFitForANameGuess(t *testing.T) {
+	dir := t.TempDir()
+	writeHeaderOnly(t, filepath.Join(dir, "sd15-style.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	// The model looks SDXL only by its name: the bridge still sends the LoRA.
+	b := &fakeBackend{family: modelinfo.SDXL, loraDir: dir}
+	b.loras = []LoRA{{Rel: "sd15-style.safetensors", Weight: 0.8}}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 200, Height: 40}))
+	if strings.Contains(text, "not applied") || !strings.Contains(text, "may be for SD 1.5") {
+		t.Fatalf("dashboard:\n%s", text)
 	}
 }

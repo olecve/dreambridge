@@ -46,6 +46,9 @@ type Status struct {
 	// ModelFamily is the model's family (SD 1.5, SDXL...), or "" when it is
 	// not known; LoRAs must match it.
 	ModelFamily modelinfo.Family
+	// ModelFamilySure is ModelFamily from the model's header or catalog
+	// entry only: the bridge leaves out LoRAs only on that evidence.
+	ModelFamilySure modelinfo.Family
 }
 
 // Backend is what the terminal UI controls.
