@@ -548,3 +548,23 @@ func TestFetchGivesUpAfterTheRetries(t *testing.T) {
 		t.Fatalf("err %v after %d requests, want 1 + 3 retries", err, hits.Load())
 	}
 }
+
+func TestFetchRetriesAServerThatNeverAnswers(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			<-r.Context().Done() // connected, but no headers ever
+			return
+		}
+		w.Write([]byte("model-bytes"))
+	}))
+	defer srv.Close()
+	d := &Downloader{StallTimeout: 200 * time.Millisecond, RetryWait: func(int) time.Duration { return time.Millisecond }}
+	path, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: t.TempDir()}, nil)
+	if err != nil || hits.Load() != 2 {
+		t.Fatalf("err %v after %d requests", err, hits.Load())
+	}
+	if data, _ := os.ReadFile(path); string(data) != "model-bytes" {
+		t.Fatalf("content %q", data)
+	}
+}

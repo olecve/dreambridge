@@ -264,8 +264,16 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 	// The attempt's own context, which the stall watchdog cancels.
 	actx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// A connection that never answers is a stall too: limit the wait for
+	// the response headers, but not the transfer after them.
+	var noHeaders atomic.Bool
+	headerTimer := time.AfterFunc(d.stallTimeout(), func() { noHeaders.Store(true); cancel() })
 	resp, err := d.get(actx, req.URL, have, meta)
+	headerTimer.Stop()
 	if err != nil {
+		if noHeaders.Load() && ctx.Err() == nil {
+			return "", retryable{fmt.Errorf("%w: no answer for %s", errStalled, d.stallTimeout())}
+		}
 		if ctx.Err() == nil {
 			return "", retryable{err} // could not connect, or the connection broke
 		}
