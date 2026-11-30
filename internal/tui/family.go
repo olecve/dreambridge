@@ -134,3 +134,38 @@ func loraStatusLine(active []LoRA, st Status) string {
 	}
 	return strings.Join(parts, dimStyle.Render(", "))
 }
+
+// loraMismatchLines warn, before a model starts, about active LoRAs known
+// to be for another family than the selected model's: they would not be
+// applied with it.
+func (m model) loraMismatchLines(it item) []string {
+	var family modelinfo.Family
+	switch it.kind {
+	case itemLocal:
+		family = it.family
+	case itemCatalog:
+		family = it.cat.Family
+	default:
+		return nil
+	}
+	active := m.opt.Backend.LoRAs()
+	if family == modelinfo.Unknown || len(active) == 0 {
+		return nil
+	}
+	dir := m.status.LoRADir
+	if dir == "" {
+		dir, _ = FindLoRAs(m.loraDirs())
+	}
+	var lines []string
+	for _, l := range active {
+		lora := modelinfo.Unknown
+		if dir != "" {
+			lora = loraFamilyOf(filepath.Join(dir, filepath.FromSlash(l.Rel)))
+		}
+		if fits, known := modelinfo.Fits(lora, family); known && !fits {
+			name := strings.TrimSuffix(filepath.Base(l.Rel), filepath.Ext(l.Rel))
+			lines = append(lines, warnStyle.Render(fmt.Sprintf("⚠ The active LoRA %s is for %s; this model is %s, so it will not be applied. Change LoRAs with w.", name, lora, family)))
+		}
+	}
+	return lines
+}

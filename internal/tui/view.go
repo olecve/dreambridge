@@ -170,6 +170,9 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 					dimStyle.Render("Choose a model marked fits, or CPU only (s), which works with any model but is slow."))
 			}
 		}
+		if m.cursor < len(m.items) {
+			lines = append(lines, m.loraMismatchLines(m.items[m.cursor])...)
+		}
 	}
 
 	footer = m.footer().lines(w)
