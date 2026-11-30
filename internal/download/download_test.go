@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -566,5 +567,24 @@ func TestFetchRetriesAServerThatNeverAnswers(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != "model-bytes" {
 		t.Fatalf("content %q", data)
+	}
+}
+
+// fullDisk fails every write, like a disk with no space left.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+func TestADiskErrorIsNotRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte("model-bytes"))
+	}))
+	defer srv.Close()
+	d := &Downloader{RetryWait: func(int) time.Duration { return time.Millisecond }, wrapFile: func(io.Writer) io.Writer { return fullDisk{} }}
+	_, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: t.TempDir()}, nil)
+	if err == nil || !strings.Contains(err.Error(), "cannot save the download: no space left") || hits.Load() != 1 {
+		t.Fatalf("err %v after %d requests: a disk error is final", err, hits.Load())
 	}
 }

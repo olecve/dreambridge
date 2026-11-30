@@ -122,6 +122,9 @@ type Downloader struct {
 	// RetryWait is the pause before retry n (1, 2, ...); nil doubles from 2
 	// seconds up to 30. Tests shorten it.
 	RetryWait func(n int) time.Duration
+
+	// wrapFile, if set, wraps the file being written; tests make it fail.
+	wrapFile func(io.Writer) io.Writer
 }
 
 const (
@@ -363,13 +366,22 @@ func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progr
 		// resuming. Without a record the next attempt simply starts over.
 		writeMeta(dest, partMeta{URLHash: hashURL(req.URL), ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")})
 	}
-	w := &progressWriter{w: f, done: done, total: total, report: progress}
+	var file io.Writer = f
+	if d.wrapFile != nil {
+		file = d.wrapFile(f)
+	}
+	w := &progressWriter{w: file, done: done, total: total, report: progress}
 	progress(done, total)
 	body := &stallReader{r: resp.Body}
 	stalled := d.watchStall(actx, cancel, body)
 	_, copyErr := io.Copy(w, body)
 	closeErr := f.Close()
 	progress(w.done, total)
+	if w.writeErr != nil {
+		// The disk, not the network: a retry would download data that
+		// cannot be saved, so say why at once.
+		return "", fmt.Errorf("cannot save the download: %w", w.writeErr)
+	}
 	if copyErr != nil {
 		if stalled() {
 			return "", retryable{fmt.Errorf("%w: no data for %s", errStalled, d.stallTimeout())}
@@ -557,10 +569,14 @@ type progressWriter struct {
 	done, total int64
 	report      Progress
 	last        time.Time
+	writeErr    error // a failure writing the file, not reading the network
 }
 
 func (p *progressWriter) Write(b []byte) (int, error) {
 	n, err := p.w.Write(b)
+	if err != nil {
+		p.writeErr = err
+	}
 	p.done += int64(n)
 	if now := time.Now(); now.Sub(p.last) >= 100*time.Millisecond {
 		p.last = now
