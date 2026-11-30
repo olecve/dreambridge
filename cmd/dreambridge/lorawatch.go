@@ -52,7 +52,9 @@ func (w *loraWatcher) Write(p []byte) (int, error) {
 
 func (w *loraWatcher) line(l string) {
 	if m := loraAppliedRe.FindStringSubmatch(l); m != nil {
-		r := w.result(m[4], m[1])
+		// A new application: start fresh, since sd-server logs the
+		// skipped line only when it skips something, right after this one.
+		var r tui.LoRAResult
 		r.Applied, _ = strconv.Atoi(m[2])
 		r.Total, _ = strconv.Atoi(m[3])
 		w.set(m[4], m[1], r)

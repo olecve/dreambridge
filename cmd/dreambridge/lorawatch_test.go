@@ -44,3 +44,17 @@ func TestLoRAResultsAreKeptPerSubfolder(t *testing.T) {
 		t.Fatalf("results %+v", got)
 	}
 }
+
+func TestANewApplicationForgetsEarlierSkips(t *testing.T) {
+	var w loraWatcher
+	w.Write([]byte("[W] Only (22 / 722) LoRA tensors have been applied, lora_file_path = /m/loras/x.safetensors\n" +
+		"[W] (700 / 722) incompatible LoRA tensors have been skipped, lora_file_path = /m/loras/x.safetensors\n"))
+	if r := w.Results("/m/loras")["x.safetensors"]; r.Skipped != 700 {
+		t.Fatalf("first: %+v", r)
+	}
+	// The file was replaced; the next generation applies all of it.
+	w.Write([]byte("[I] (722 / 722) LoRA tensors have been applied, lora_file_path = /m/loras/x.safetensors\n"))
+	if r := w.Results("/m/loras")["x.safetensors"]; r.Applied != 722 || r.Skipped != 0 {
+		t.Fatalf("after a clean application: %+v", r)
+	}
+}
