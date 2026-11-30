@@ -100,6 +100,15 @@ func isCrossAttnK(name string) bool {
 // ModelFamily returns the family of a model file: from a safetensors
 // header's cross-attention weights, else from its name.
 func ModelFamily(path string) Family {
+	if f := ModelFamilyFromHeader(path); f != Unknown {
+		return f
+	}
+	return byName(path)
+}
+
+// ModelFamilyFromHeader is ModelFamily from the file's header only, without
+// the guess from its name: evidence enough to act on, not just to show.
+func ModelFamilyFromHeader(path string) Family {
 	if strings.EqualFold(filepath.Ext(path), ".safetensors") {
 		if h, ok := readHeader(path); ok {
 			for name, shape := range h.tensors {
@@ -115,13 +124,22 @@ func ModelFamily(path string) Family {
 			}
 		}
 	}
-	return byName(path)
+	return Unknown
 }
 
 // LoRAFamily returns the family a LoRA file is for: from its
 // cross-attention weights, else from the architecture its trainer
 // recorded, else from its name.
 func LoRAFamily(path string) Family {
+	if f := LoRAFamilyFromHeader(path); f != Unknown {
+		return f
+	}
+	return byName(path)
+}
+
+// LoRAFamilyFromHeader is LoRAFamily from the file's header only, without
+// the guess from its name.
+func LoRAFamilyFromHeader(path string) Family {
 	if strings.EqualFold(filepath.Ext(path), ".safetensors") {
 		if h, ok := readHeader(path); ok {
 			for name, shape := range h.tensors {
@@ -150,7 +168,7 @@ func LoRAFamily(path string) Family {
 			}
 		}
 	}
-	return byName(path)
+	return Unknown
 }
 
 // byMetadata reads the architecture the modelspec standard and kohya's

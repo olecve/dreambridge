@@ -169,3 +169,24 @@ func (m model) loraMismatchLines(it item) []string {
 	}
 	return lines
 }
+
+// ModelFamilySure is a model's family when there is evidence enough to act
+// on: its header or the catalog entry it came from, not its name.
+func ModelFamilySure(path string) modelinfo.Family {
+	if f := modelinfo.ModelFamilyFromHeader(path); f != modelinfo.Unknown {
+		return f
+	}
+	return catalogFamily(Catalog, path)
+}
+
+// LoRAFamilySure is the family a LoRA is for, from its header or catalog
+// entry, not its name; Unknown otherwise, or when the file is gone.
+func LoRAFamilySure(path string) modelinfo.Family {
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return modelinfo.Unknown
+	}
+	if f := modelinfo.LoRAFamilyFromHeader(path); f != modelinfo.Unknown {
+		return f
+	}
+	return catalogFamily(LoRACatalog, path)
+}

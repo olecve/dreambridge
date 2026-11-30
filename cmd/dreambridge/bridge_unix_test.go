@@ -539,3 +539,18 @@ func TestLoRAsForAnotherFamilyAreNotSent(t *testing.T) {
 		t.Fatalf("on SD 1.5: %+v", got)
 	}
 }
+
+func TestNameGuessesDoNotDropLoRAs(t *testing.T) {
+	dir := t.TempDir()
+	writeSafetensorsHeader(t, filepath.Join(dir, "sd15.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	b := testBridge(t)
+	b.SetLoRAs([]tui.LoRA{{Rel: "sd15.safetensors", Weight: 0.8}})
+	// "portraitXL.ckpt" looks like SDXL by name but has no header: its sure
+	// family is unknown, so the LoRA is still sent.
+	model := tui.ModelFamilySure(filepath.Join(t.TempDir(), "portraitXL.ckpt"))
+	if got := b.activeLoRAs(dir, model); len(got) != 1 {
+		t.Fatalf("a name guess dropped the LoRA: %+v", got)
+	}
+}

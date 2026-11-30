@@ -233,12 +233,12 @@ func (r *bridge) Use(choice tui.Choice) error {
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
 		if c.model != "" {
-			c.family = tui.ModelFamilyOf(c.model)
+			c.family, c.familySure = tui.ModelFamilyOf(c.model), tui.ModelFamilySure(c.model)
 		}
 		if c.sdServerBin != "" && c.model != "" {
 			if dir := r.loraFolder(); dir != "" {
 				c.loraDir = dir
-				family := c.family
+				family := c.familySure
 				sd.LoRAs = func() []engine.LoRA { return r.activeLoRAs(dir, family) }
 			}
 			// Upscaling needs our own sd-server, started over the files.
@@ -997,7 +997,9 @@ func (r *bridge) SetLoRAs(loras []tui.LoRA) {
 // in dir (sd-server fails the whole generation on a LoRA path it does not
 // know), and not known to be for another family than the model's
 // (sd-server would skip their weights and the image would look as if they
-// were off). A LoRA whose family is not known is sent.
+// were off). A LoRA is left out only on firm evidence for both families
+// (header or catalog, never a name): a guess must not drop a LoRA that
+// works. model is the model's family on that evidence.
 func (r *bridge) activeLoRAs(dir string, model modelinfo.Family) []engine.LoRA {
 	var out []engine.LoRA
 	for _, l := range r.LoRAs() {
@@ -1005,7 +1007,7 @@ func (r *bridge) activeLoRAs(dir string, model modelinfo.Family) []engine.LoRA {
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
 			continue
 		}
-		lora := tui.LoRAFamilyOf(path)
+		lora := tui.LoRAFamilySure(path)
 		if fits, known := modelinfo.Fits(lora, model); known && !fits {
 			r.logSkippedLoRA(l.Rel, lora, model)
 			continue

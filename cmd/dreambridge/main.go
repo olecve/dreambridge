@@ -78,8 +78,9 @@ type config struct {
 	upscalers []string
 	// loraDir is the LoRA folder sd-server gets as --lora-model-dir.
 	loraDir string
-	// family is the model's family, for matching LoRAs.
-	family modelinfo.Family
+	// family is the model's family, for matching LoRAs; familySure is the
+	// same from its header or catalog entry only, for leaving LoRAs out.
+	family, familySure modelinfo.Family
 
 	modelID   string
 	modelName string
