@@ -252,6 +252,15 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
  t  test image   o  outputs   m  change model   l  full log   a  analysis   ↑↓  scroll log   q  quit
 ```
 
+### Saved settings
+
+Your choices in the terminal UI survive a restart: the **GPU mode**, the **active LoRAs** with their weights, and
+the **last model** you started (the picker starts with it selected; it does not start by itself). They are saved in
+`settings.json` next to the `logs` folder, only when you change them. A mode flag (`-safe`, `-cpu-only`, `-igpu`)
+and the automatic safe mode after a crash apply to that run only and are not saved. To go back to the defaults
+(normal GPU mode, no LoRAs, no last model), press `x` in the picker and confirm, or start with `-reset-settings`.
+The diagnostics report shows the file and what it holds.
+
 **Touchscreen and mouse** (for example a handheld PC without a keyboard): tap a key in the key bar to press it; the
 bar wraps onto more lines on a narrow screen, so every key stays reachable. In a list (the picker, the LoRA menu, the
 GPU mode menu), the first tap on a row selects it and a tap on the selected row chooses it, like Enter. Swipe or turn
@@ -717,6 +726,7 @@ Run `dreambridge -h` for the full list.
 | `-host` | all interfaces | Listen address |
 | `-port` | 8081 | Generation port |
 | `-control-port` | 8808 | Control port; `0` turns it off |
+| `-reset-settings` | off | Reset the saved settings (GPU mode, LoRAs, last model) to the defaults, then start as usual (see [Saved settings](#saved-settings)) |
 | `-no-mouse` | off | No mouse or touch input in the terminal UI, so a plain drag selects text |
 | `-plain` | off | Plain log lines instead of the terminal UI |
 | `-safe` | off | Safe mode: image decoding on the CPU, in tiles, gentler on the GPU (see [Safe mode and CPU only](#safe-mode-and-cpu-only)) |

@@ -393,7 +393,7 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if family == "" {
 		family = "unknown"
 	}
-	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c))
+	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+reportLoRAs(r.LoRAs(), c), "settings: "+r.settingsSummary())
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -1194,4 +1194,22 @@ func (r *bridge) ResetSettings() {
 	r.mu.Unlock()
 	r.log.Info("settings reset to the defaults")
 	r.saveSettings()
+}
+
+// settingsSummary describes the saved settings for the diagnostics report.
+func (r *bridge) settingsSummary() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.settingsFile == "" {
+		return "not saved"
+	}
+	mode := string(r.savedMode)
+	if mode == "" {
+		mode = "default"
+	}
+	last := r.lastModel
+	if last == "" {
+		last = "none"
+	}
+	return fmt.Sprintf("%s (gpu mode %s, %d LoRAs, last model %s)", r.settingsFile, mode, len(r.loras), last)
 }
