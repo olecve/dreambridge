@@ -39,18 +39,25 @@ type LoRAFile struct {
 // dirs that has one (sd-server takes one --lora-model-dir), and the LoRA
 // files in it and its subfolders, sorted by Rel.
 func FindLoRAs(dirs []string) (string, []LoRAFile) {
+	if dir := loraFolder(dirs); dir != "" {
+		return dir, listLoRAs(dir)
+	}
+	return "", nil
+}
+
+// loraFolder returns the "loras" folder of the first of dirs that has one,
+// without listing it.
+func loraFolder(dirs []string) string {
 	for _, d := range dirs {
 		dir := filepath.Join(d, LoRAsDir)
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 			continue
 		}
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			continue
+		if abs, err := filepath.Abs(dir); err == nil {
+			return abs
 		}
-		return abs, listLoRAs(abs)
 	}
-	return "", nil
+	return ""
 }
 
 // listLoRAs lists the LoRA files in dir and its subfolders, sorted by Rel.

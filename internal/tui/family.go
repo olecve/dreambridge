@@ -165,9 +165,11 @@ func (m model) loraMismatchLines(it item) []string {
 	if family == modelinfo.Unknown || len(active) == 0 {
 		return nil
 	}
+	// Only the folder is needed: listing it on every redraw is slow for a
+	// large or networked library.
 	dir := m.status.LoRADir
 	if dir == "" {
-		dir, _ = FindLoRAs(m.loraDirs())
+		dir = loraFolder(m.loraDirs())
 	}
 	var names []string
 	for _, l := range active {
