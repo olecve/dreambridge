@@ -229,8 +229,8 @@ func run(cfg config) int {
 	notice := ""
 	if prev, unclean := previousUncleanExit(); unclean {
 		notice = prev.describe()
-		if !modeFlagSet(cfg) && cfg.mode == tui.ModeNormal {
-			cfg.mode = tui.ModeSafe
+		if mode, forced := crashMode(cfg); forced {
+			cfg.mode = mode
 			notice += ". Safe mode is on for this run (s switches modes; CPU only does not use the GPU at all)."
 		}
 		log.Warn("previous run ended abruptly", "started", prev.Started, "model", prev.Model, "mode", prev.Mode, "mode_now", cfg.mode)
@@ -636,3 +636,14 @@ func choosesModel(c config) bool {
 
 // modeFlagSet reports whether a GPU mode flag was given for this run.
 func modeFlagSet(c config) bool { return c.set["safe"] || c.set["cpu-only"] || c.set["igpu"] }
+
+// crashMode is the GPU mode for a run after one that ended abruptly: safe
+// mode, whatever the saved settings say, since the saved mode may be what
+// crashed the computer, unless a flag gives a mode or the mode is already
+// CPU only, which uses no GPU at all. The saved setting is not changed.
+func crashMode(c config) (tui.GPUMode, bool) {
+	if modeFlagSet(c) || c.mode == tui.ModeCPU || c.mode == tui.ModeSafe {
+		return c.mode, false
+	}
+	return tui.ModeSafe, true
+}

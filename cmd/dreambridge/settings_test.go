@@ -89,3 +89,23 @@ func TestResetSettingsSavesTheDefaults(t *testing.T) {
 		t.Fatalf("mode %q, loras %v", b.Mode(), b.LoRAs())
 	}
 }
+
+func TestACrashOverridesTheSavedMode(t *testing.T) {
+	for saved, want := range map[tui.GPUMode]tui.GPUMode{
+		tui.ModeNormal: tui.ModeSafe,
+		tui.ModeIGPU:   tui.ModeSafe, // the saved mode may be what crashed
+		tui.ModeSafe:   tui.ModeSafe,
+		tui.ModeCPU:    tui.ModeCPU, // already uses no GPU
+	} {
+		c := baseConfig()
+		c.mode = saved
+		if got, _ := crashMode(c); got != want {
+			t.Errorf("saved %q after a crash: %q, want %q", saved, got, want)
+		}
+	}
+	c := baseConfig()
+	c.mode, c.set["igpu"] = tui.ModeIGPU, true
+	if got, forced := crashMode(c); got != tui.ModeIGPU || forced {
+		t.Fatal("a mode flag wins over crash recovery")
+	}
+}
