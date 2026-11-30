@@ -1930,19 +1930,20 @@ func TestAResetThatCannotBeSavedSaysSo(t *testing.T) {
 
 func TestDashboardShowsWhatSDServerAppliedOfEachLoRA(t *testing.T) {
 	dir := t.TempDir()
-	for _, f := range []string{"good.safetensors", "dud.safetensors", "half.safetensors"} {
+	for _, f := range []string{"good.safetensors", "dud.safetensors", "half.safetensors", "part.safetensors"} {
 		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644)
 	}
 	b := &fakeBackend{loraDir: dir, loraResults: map[string]LoRAResult{
 		"good.safetensors": {Applied: 722, Total: 722},
 		"dud.safetensors":  {Applied: 0, Total: 192},
 		"half.safetensors": {Applied: 22, Skipped: 700, Total: 722},
+		"part.safetensors": {Applied: 22, Total: 722}, // "Only (22 / 722)", nothing skipped
 	}}
-	b.loras = []LoRA{{Rel: "good.safetensors", Weight: 0.8}, {Rel: "dud.safetensors", Weight: 1}, {Rel: "half.safetensors", Weight: 1}}
+	b.loras = []LoRA{{Rel: "good.safetensors", Weight: 0.8}, {Rel: "dud.safetensors", Weight: 1}, {Rel: "half.safetensors", Weight: 1}, {Rel: "part.safetensors", Weight: 1}}
 	opt := testOptions(t, b)
 	opt.Start = &Choice{Fake: true}
 	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 400, Height: 40}))
-	for _, want := range []string{"good 0.8 ✓ applied 722/722", "dud 1.0 (sd-server applied none of its 192 parts", "half 1.0 (sd-server skipped 700 of 722 parts"} {
+	for _, want := range []string{"good 0.8 ✓ applied 722/722", "dud 1.0 (sd-server applied none of its 192 parts", "half 1.0 (sd-server skipped 700 of 722 parts", "part 1.0 (sd-server applied only 22 of 722 parts)"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}

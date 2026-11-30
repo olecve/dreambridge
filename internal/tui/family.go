@@ -142,6 +142,8 @@ func loraStatusLine(active []LoRA, st Status) string {
 				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server applied none of its %d parts: it has no effect)", name, l.Weight, res.Total))
 			case res.Skipped > 0:
 				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server skipped %d of %d parts: likely for another model family)", name, l.Weight, res.Skipped, res.Total))
+			case res.Applied < res.Total:
+				parts[i] = warnStyle.Render(fmt.Sprintf("⚠ %s %.1f (sd-server applied only %d of %d parts)", name, l.Weight, res.Applied, res.Total))
 			default:
 				parts[i] = okStyle.Render(fmt.Sprintf("%s %.1f ✓ applied %d/%d", name, l.Weight, res.Applied, res.Total))
 			}
