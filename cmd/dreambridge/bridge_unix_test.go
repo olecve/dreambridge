@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image"
@@ -462,5 +463,41 @@ func TestUsersLoRAFolderWins(t *testing.T) {
 	b.SetLoRAs([]tui.LoRA{{Rel: "mine.safetensors", Weight: 1}})
 	if got := b.activeLoRAs(own); len(got) != 1 {
 		t.Fatalf("active %+v", got)
+	}
+}
+
+func TestStatusNamesTheModelFamily(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	os.MkdirAll(models, 0o755)
+	model := filepath.Join(models, "photo.safetensors")
+	writeSafetensorsHeader(t, model, map[string][]int64{
+		"model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": {640, 2048},
+	})
+	stub := filepath.Join(dir, "sd-server")
+	os.WriteFile(stub, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755)
+	b := testBridge(t)
+	b.base.sdServerBin = stub
+	b.base.sdURL = "http://127.0.0.1:" + strconv.Itoa(freePort(t))
+	b.dirs = func() []string { return []string{models} }
+	if err := b.Use(tui.Choice{ModelPath: model}); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.Status(); st.ModelFamily != "SDXL" {
+		t.Fatalf("model family %q", st.ModelFamily)
+	}
+}
+
+func writeSafetensorsHeader(t *testing.T, path string, tensors map[string][]int64) {
+	t.Helper()
+	h := map[string]any{}
+	for k, shape := range tensors {
+		h[k] = map[string]any{"dtype": "F16", "shape": shape, "data_offsets": []int{0, 0}}
+	}
+	raw, _ := json.Marshal(h)
+	buf := make([]byte, 8)
+	binary.LittleEndian.PutUint64(buf, uint64(len(raw)))
+	if err := os.WriteFile(path, append(buf, raw...), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

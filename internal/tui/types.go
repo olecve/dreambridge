@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 )
@@ -42,6 +43,9 @@ type Status struct {
 	IGPUPending bool
 	// LoRADir is the LoRA folder of the running sd-server, or "".
 	LoRADir string
+	// ModelFamily is the model's family (SD 1.5, SDXL...), or "" when it is
+	// not known; LoRAs must match it.
+	ModelFamily modelinfo.Family
 }
 
 // Backend is what the terminal UI controls.

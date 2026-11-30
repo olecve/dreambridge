@@ -308,7 +308,7 @@ func (m model) runState() (snapshot, Status) {
 func (m model) runTop(s snapshot, st Status, fails []diag.Failure) []string {
 
 	header := titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + m.engineBadge(s) +
-		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model
+		dimStyle.Render("  engine: ") + st.Engine + dimStyle.Render("  model: ") + st.Model + modelFamilySuffix(st)
 	switch st.Mode {
 	case ModeSafe, ModeCPU:
 		header += "  " + okStyle.Render(st.Mode.Label())

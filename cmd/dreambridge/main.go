@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/server"
 	"github.com/olecve/dreambridge/internal/sysstat"
 	"github.com/olecve/dreambridge/internal/tui"
@@ -77,6 +78,8 @@ type config struct {
 	upscalers []string
 	// loraDir is the LoRA folder sd-server gets as --lora-model-dir.
 	loraDir string
+	// family is the model's family, for matching LoRAs.
+	family modelinfo.Family
 
 	modelID   string
 	modelName string

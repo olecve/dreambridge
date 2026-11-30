@@ -228,6 +228,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 			c.sdURL = sdURL
 		}
 		sd := &engine.SDServer{BaseURL: c.sdURL}
+		if c.model != "" {
+			c.family = tui.ModelFamilyOf(c.model)
+		}
 		if c.sdServerBin != "" && c.model != "" {
 			if dir := r.loraFolder(); dir != "" {
 				c.loraDir = dir
@@ -368,7 +371,11 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 	if r.gen.Keep != nil {
 		saved = r.imagesDir()
 	}
-	model = append(model, "saved images: "+saved, "loras: "+describeLoRAs(r.LoRAs()))
+	family := string(c.family)
+	if family == "" {
+		family = "unknown"
+	}
+	model = append(model, "model family: "+family, "saved images: "+saved, "loras: "+describeLoRAs(r.LoRAs()))
 	network := []string{
 		"connect to: " + strings.Join(st.Hosts, ", "),
 		"listening on: " + strings.Join(st.Listening, ", "),
@@ -591,7 +598,7 @@ func (r *bridge) Status() tui.Status {
 		LogPath: r.logPath, OutputsDir: r.outputsDir, PID: pid,
 		Hosts: r.hosts(), Listening: listening,
 		Mode: modeOr(c.mode), ModeNext: r.Mode(), IGPU: igpuName, IGPUPending: igpuBusy,
-		LoRADir: c.loraDir,
+		LoRADir: c.loraDir, ModelFamily: c.family,
 	}
 }
 

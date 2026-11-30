@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/olecve/dreambridge/internal/modelinfo"
 )
 
 // The LoRA menu (w): Local Dream's API has no LoRA field, so the LoRAs a
@@ -14,9 +16,11 @@ import (
 
 // loraMenu is the LoRA menu's state while it is open.
 type loraMenu struct {
-	files  []LoRAFile // installed LoRAs, read when the menu opens
-	dir    string     // their folder
-	cursor int
+	files    []LoRAFile         // installed LoRAs, read when the menu opens
+	families []modelinfo.Family // the family each is for
+	dir      string             // their folder
+	cursor   int
+	warn     string // why the LoRA just turned on may not work
 }
 
 // loraWeightStep is how much ← and → change a weight.
@@ -41,7 +45,11 @@ func (m model) openLoRAMenu() model {
 	} else {
 		dir, files = FindLoRAs(m.loraDirs())
 	}
-	m.loras = &loraMenu{files: files, dir: dir}
+	families := make([]modelinfo.Family, len(files))
+	for i, f := range files {
+		families[i] = loraFamilyOf(f.Path)
+	}
+	m.loras = &loraMenu{files: files, families: families, dir: dir}
 	return m
 }
 
@@ -90,6 +98,13 @@ func (m model) loraMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				w = 0.8 // a usual starting weight
 			}
 			set(rel, w, !on)
+			lm.warn = ""
+			if st := m.opt.Backend.Status(); !on {
+				if _, fits := loraMatch(lm.families[lm.cursor], st); !fits {
+					lm.warn = fmt.Sprintf("%s is for %s models, but %s is %s: it will fail or look wrong.",
+						strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel)), lm.families[lm.cursor], st.Model, st.ModelFamily)
+				}
+			}
 		}
 	case "left", "h", "right", "l", "-", "+", "=":
 		if len(lm.files) > 0 {
@@ -118,8 +133,15 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 		titleStyle.Render("dreambridge") + "  " + boldStyle.Render("LoRAs") + dimStyle.Render("  (applied to every generation, from the next one)"),
 		"",
 	}
-	if st := m.opt.Backend.Status(); m.screen == screenRun && loraInactive(st) != "" {
+	st := m.opt.Backend.Status()
+	if m.screen == screenRun && loraInactive(st) != "" {
 		lines = append(lines, warnStyle.Render("Not applied now: "+loraInactive(st)+". The choice is kept for a model you start."), "")
+	}
+	if st.Model != "" && st.ModelFamily != "" {
+		lines = append(lines, dimStyle.Render("The model is ")+st.Model+dimStyle.Render(" ("+string(st.ModelFamily)+"): its LoRAs are marked ✓."), "")
+	}
+	if lm.warn != "" {
+		lines = append(lines, warnStyle.Render("⚠ "+lm.warn), "")
 	}
 	if len(lm.files) == 0 {
 		where := "a \"loras\" folder inside your models folder"
@@ -136,7 +158,9 @@ func (m model) loraMenuLayout() ([]string, map[int]int) {
 		if w, on := activeLoRA(active, f.Rel); on {
 			box, weight = okStyle.Render("[x]"), fmt.Sprintf("weight %.1f", w)
 		}
-		row := fmt.Sprintf("%s %-44s %8s  %s", box, strings.TrimSuffix(f.Rel, filepath.Ext(f.Rel)), humanSize(f.Size), weight)
+		fam := "for " + familyLabel(lm.families[i])
+		mark, _ := loraMatch(lm.families[i], st)
+		row := fmt.Sprintf("%s %-40s %8s  %-18s %-12s %s", box, strings.TrimSuffix(f.Rel, filepath.Ext(f.Rel)), humanSize(f.Size), fam, weight, mark)
 		if i == lm.cursor {
 			row = cursorStyle.Render("› ") + row
 		} else {

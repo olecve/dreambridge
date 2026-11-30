@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
 
@@ -47,6 +48,7 @@ type fakeBackend struct {
 	pending  bool   // still looking for the integrated GPU
 	loras    []LoRA
 	loraDir  string // the running sd-server's LoRA folder
+	family   modelinfo.Family
 }
 
 func (b *fakeBackend) Use(c Choice) error {
@@ -117,7 +119,7 @@ func (b *fakeBackend) Status() Status {
 	if engine == "" {
 		engine = "sd-server"
 	}
-	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
+	return Status{Engine: engine, PID: pid, Mode: mode, ModeNext: mode, IGPU: b.igpu, IGPUPending: b.pending, LoRADir: b.loraDir, ModelFamily: b.family, Model: "m.gguf", ControlPort: 8808, GenPort: 8081,
 		Addrs: []string{"192.168.1.20"}, OutputsDir: "/out", LogPath: "/log/dreambridge.log"}
 }
 
@@ -1628,5 +1630,41 @@ func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
 		if !found {
 			t.Errorf("no row with %q and %q in:\n%s", name, family, text)
 		}
+	}
+}
+
+func TestLoRAMenuMarksWhichLoRAsFitTheModel(t *testing.T) {
+	b := &fakeBackend{family: modelinfo.SDXL, loraDir: "x"}
+	opt := testOptions(t, b)
+	dir := t.TempDir()
+	b.loraDir = dir
+	writeHeaderOnly(t, filepath.Join(dir, "sd15-style.safetensors"), map[string][]int64{
+		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
+	})
+	writeHeaderOnly(t, filepath.Join(dir, "xl-style.safetensors"), map[string][]int64{
+		"lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight": {16, 2048},
+	})
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 40})
+	if text := screenText(m); !strings.Contains(text, "m.gguf") || !strings.Contains(text, "(SDXL)") {
+		t.Fatalf("the dashboard should show the model's family:\n%s", text)
+	}
+	m = send(m, key("w"))
+	text := screenText(m)
+	rows := map[string]string{"sd15-style": "⚠ the model is SDXL", "xl-style": "✓ fits SDXL"}
+	for name, mark := range rows {
+		found := false
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, name) && strings.Contains(line, mark) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no %q row with %q:\n%s", name, mark, text)
+		}
+	}
+	m = send(m, key("space")) // turn on the SD 1.5 LoRA, the first row
+	if text := screenText(m); !strings.Contains(text, "sd15-style is for SD 1.5 models, but m.gguf is SDXL") {
+		t.Fatalf("no warning for a LoRA that does not fit:\n%s", text)
 	}
 }
