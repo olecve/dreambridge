@@ -2,7 +2,7 @@ package tui
 
 import tea "charm.land/bubbletea/v2"
 
-// Touch and mouse: on a handheld like the ROG Ally there is no keyboard,
+// Touch and mouse: on a handheld PC there is often no keyboard,
 // and Windows Terminal turns taps into mouse clicks and swipes into wheel
 // events. Everything the keys do can be reached by tapping.
 

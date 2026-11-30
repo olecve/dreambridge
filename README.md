@@ -252,7 +252,7 @@ Log  full log: C:\Users\you\AppData\Local\dreambridge\dreambridge-20261128-12234
  t  test image   o  outputs   m  change model   l  full log   a  analysis   ↑↓  scroll log   q  quit
 ```
 
-**Touchscreen and mouse** (for example a ROG Ally, which has no keyboard): tap a key in the key bar to press it; the
+**Touchscreen and mouse** (for example a handheld PC without a keyboard): tap a key in the key bar to press it; the
 bar wraps onto more lines on a narrow screen, so every key stays reachable. In a list (the picker, the LoRA menu, the
 GPU mode menu), the first tap on a row selects it and a tap on the selected row chooses it, like Enter. Swipe or turn
 the mouse wheel to move through lists and scroll the log. Typing a path or a link needs the on-screen keyboard
