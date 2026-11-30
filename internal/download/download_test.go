@@ -400,7 +400,7 @@ func TestRecordKeepsNoLinkAndIsPrivate(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	link := srv.URL + "/m.gguf?token=SECRET123"
-	(&Downloader{}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil)
+	(&Downloader{Retries: -1}).Fetch(context.Background(), Request{URL: link, Dir: dir, FileName: "m.gguf"}, nil) // keep the partial file
 	rec := filepath.Join(dir, "m.gguf.part.json")
 	data, err := os.ReadFile(rec)
 	if err != nil {
@@ -467,5 +467,84 @@ func TestFetchLoRAFiles(t *testing.T) {
 	}
 	if _, err := (&Downloader{}).Fetch(context.Background(), Request{URL: srv.URL + "/x.pth", Dir: dir, Kind: KindLoRA}, nil); !errors.Is(err, ErrNotLoRA) {
 		t.Fatalf("a .pth LoRA: %v", err)
+	}
+}
+
+// flakyServer serves body; its first response stops halfway, either cut
+// off or stalled until the client gives up, as flaky Wi-Fi does. Later
+// requests resume with a range.
+func flakyServer(t *testing.T, body string, stall bool) (*httptest.Server, *atomic.Int32) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hits.Add(1)
+		w.Header().Set("ETag", `"v1"`)
+		if rng := r.Header.Get("Range"); rng != "" {
+			start, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rng, "bytes="), "-"))
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(body)-1, len(body)))
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)-start))
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write([]byte(body[start:]))
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.Write([]byte(body[:len(body)/2]))
+		w.(http.Flusher).Flush()
+		if n == 1 && stall {
+			<-r.Context().Done() // no more data, no error: the client must notice
+		}
+		// otherwise the handler returns early: the connection is cut short
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func TestFetchResumesByItselfAfterADrop(t *testing.T) {
+	for _, stall := range []bool{false, true} {
+		body := strings.Repeat("model-bytes-", 1000)
+		srv, hits := flakyServer(t, body, stall)
+		dir := t.TempDir()
+		var statuses []string
+		ctx := WithStatus(context.Background(), func(s string) { statuses = append(statuses, s) })
+		d := &Downloader{StallTimeout: 300 * time.Millisecond, RetryWait: func(int) time.Duration { return time.Millisecond }}
+		path, err := d.Fetch(ctx, Request{URL: srv.URL + "/m.gguf", Dir: dir}, nil)
+		if err != nil {
+			t.Fatalf("stall %v: %v", stall, err)
+		}
+		if data, _ := os.ReadFile(path); string(data) != body {
+			t.Fatalf("stall %v: got %d of %d bytes", stall, len(data), len(body))
+		}
+		if hits.Load() != 2 || len(statuses) == 0 || !strings.Contains(statuses[0], "connection") {
+			t.Fatalf("stall %v: %d requests, statuses %q", stall, hits.Load(), statuses)
+		}
+		if stall && !strings.Contains(statuses[0], "stalled") {
+			t.Fatalf("a stall should say so: %q", statuses[0])
+		}
+	}
+}
+
+func TestFetchDoesNotRetryAMissingFile(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	d := &Downloader{RetryWait: func(int) time.Duration { return time.Millisecond }}
+	if _, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: t.TempDir()}, nil); err == nil || hits.Load() != 1 {
+		t.Fatalf("err %v after %d requests: a 404 is final", err, hits.Load())
+	}
+}
+
+func TestFetchGivesUpAfterTheRetries(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	d := &Downloader{Retries: 3, RetryWait: func(int) time.Duration { return time.Millisecond }}
+	_, err := d.Fetch(context.Background(), Request{URL: srv.URL + "/m.gguf", Dir: t.TempDir()}, nil)
+	if err == nil || !strings.Contains(err.Error(), "503") || hits.Load() != 4 {
+		t.Fatalf("err %v after %d requests, want 1 + 3 retries", err, hits.Load())
 	}
 }

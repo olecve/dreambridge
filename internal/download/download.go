@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -111,6 +112,50 @@ type Downloader struct {
 	Client *http.Client
 	// Tokens for sites that need a login, by host: "huggingface.co", "civitai.com".
 	Tokens map[string]string
+	// StallTimeout drops a connection that sends no data for this long, so
+	// the download resumes instead of waiting forever (flaky Wi-Fi often
+	// stalls without an error). 0 means DefaultStallTimeout.
+	StallTimeout time.Duration
+	// Retries is how often a dropped or stalled download resumes by itself
+	// before it fails. 0 means DefaultRetries; -1 turns retrying off.
+	Retries int
+	// RetryWait is the pause before retry n (1, 2, ...); nil doubles from 2
+	// seconds up to 30. Tests shorten it.
+	RetryWait func(n int) time.Duration
+}
+
+const (
+	DefaultStallTimeout = 30 * time.Second
+	DefaultRetries      = 5
+)
+
+// retryable marks an error after which resuming may work: the connection
+// dropped or stalled, or the server had a passing problem.
+type retryable struct{ err error }
+
+// errStalled is a connection that sent no data for the stall timeout.
+var errStalled = errors.New("download stalled")
+
+func (r retryable) Error() string { return r.err.Error() }
+func (r retryable) Unwrap() error { return r.err }
+
+type statusKey struct{}
+
+// WithStatus returns a context whose downloads report what they do, like
+// "connection lost, resuming (2/5)", to status.
+func WithStatus(ctx context.Context, status func(string)) context.Context {
+	return context.WithValue(ctx, statusKey{}, status)
+}
+
+// ReportStatus reports a download's status to the function WithStatus put
+// in ctx, if any.
+func ReportStatus(ctx context.Context, s string) { statusFrom(ctx)(s) }
+
+func statusFrom(ctx context.Context) func(string) {
+	if f, ok := ctx.Value(statusKey{}).(func(string)); ok && f != nil {
+		return f
+	}
+	return func(string) {}
 }
 
 // TokensFromEnv reads HF_TOKEN and CIVITAI_TOKEN.
@@ -134,7 +179,63 @@ func TokensFromEnv() map[string]string {
 // validator (ETag or Last-Modified), the resumed request uses If-Range so a
 // changed file is sent whole, and a 206 must continue exactly at the end of
 // the partial file.
+//
+// A download whose connection drops or stalls resumes by itself from its
+// .part file, up to Retries times with growing pauses, so a long download
+// survives Wi-Fi hiccups; only a lasting problem fails it.
 func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) (string, error) {
+	if progress == nil {
+		progress = func(int64, int64) {}
+	}
+	max := d.Retries
+	if max == 0 {
+		max = DefaultRetries
+	}
+	status := statusFrom(ctx)
+	for attempt := 1; ; attempt++ {
+		path, err := d.fetchOnce(ctx, &req, progress)
+		var r retryable
+		if err == nil || !errors.As(err, &r) || ctx.Err() != nil || attempt > max {
+			if err == nil && attempt > 1 {
+				status("")
+			}
+			return path, err
+		}
+		wait := d.retryWait(attempt)
+		what := fmt.Sprintf("connection lost (%s)", shortErr(err))
+		if errors.Is(err, errStalled) {
+			what = fmt.Sprintf("connection stalled (no data for %s)", d.stallTimeout())
+		}
+		status(fmt.Sprintf("%s; resuming in %s (%d/%d)", what, wait.Round(time.Second), attempt, max))
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(wait):
+		}
+		status(fmt.Sprintf("resuming (%d/%d)…", attempt, max))
+	}
+}
+
+func (d *Downloader) retryWait(n int) time.Duration {
+	if d.RetryWait != nil {
+		return d.RetryWait(n)
+	}
+	return min(2*time.Second<<(n-1), 30*time.Second)
+}
+
+// shortErr is the last part of an error for the status line, like
+// "connection reset by peer".
+func shortErr(err error) string {
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i >= 0 && i+2 < len(s) {
+		s = s[i+2:]
+	}
+	return s
+}
+
+// fetchOnce is one attempt. Once it learns the file name from the server
+// it stores it in req, so a retry resumes the same file.
+func (d *Downloader) fetchOnce(ctx context.Context, req *Request, progress Progress) (string, error) {
 	if progress == nil {
 		progress = func(int64, int64) {}
 	}
@@ -160,8 +261,14 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 		have, meta = resumable(dest, req.URL)
 	}
 
-	resp, err := d.get(ctx, req.URL, have, meta)
+	// The attempt's own context, which the stall watchdog cancels.
+	actx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	resp, err := d.get(actx, req.URL, have, meta)
 	if err != nil {
+		if ctx.Err() == nil {
+			return "", retryable{err} // could not connect, or the connection broke
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -186,7 +293,11 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 		}
 		return "", fmt.Errorf("HTTP %d: the partial download did not match the file on the server and was deleted; start the download again", resp.StatusCode)
 	default:
-		return "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, resp.Request.URL.Host)
+		err := fmt.Errorf("HTTP %d from %s", resp.StatusCode, resp.Request.URL.Host)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout {
+			return "", retryable{err} // a passing problem on the server's side
+		}
+		return "", err
 	}
 	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "text/html") {
 		return "", ErrWebPage
@@ -207,8 +318,9 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 		if have, _ := resumable(dest, req.URL); have > 0 {
 			resp.Body.Close()
 			req.FileName = name
-			return d.Fetch(ctx, req, progress)
+			return d.fetchOnce(ctx, req, progress)
 		}
+		req.FileName = name // a retry resumes this file
 	}
 
 	done := int64(0)
@@ -245,17 +357,25 @@ func (d *Downloader) Fetch(ctx context.Context, req Request, progress Progress) 
 	}
 	w := &progressWriter{w: f, done: done, total: total, report: progress}
 	progress(done, total)
-	_, copyErr := io.Copy(w, resp.Body)
+	body := &stallReader{r: resp.Body}
+	stalled := d.watchStall(actx, cancel, body)
+	_, copyErr := io.Copy(w, body)
 	closeErr := f.Close()
 	progress(w.done, total)
 	if copyErr != nil {
+		if stalled() {
+			return "", retryable{fmt.Errorf("%w: no data for %s", errStalled, d.stallTimeout())}
+		}
+		if ctx.Err() == nil {
+			return "", retryable{fmt.Errorf("download interrupted (run it again to resume): %w", copyErr)}
+		}
 		return "", fmt.Errorf("download interrupted (run it again to resume): %w", copyErr)
 	}
 	if closeErr != nil {
 		return "", closeErr
 	}
 	if total >= 0 && w.done != total {
-		return "", fmt.Errorf("download incomplete: got %d of %d bytes (run it again to resume)", w.done, total)
+		return "", retryable{fmt.Errorf("download incomplete: got %d of %d bytes (run it again to resume)", w.done, total)}
 	}
 	if err := finish(dest); err != nil {
 		return "", err
@@ -439,4 +559,54 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 		p.report(p.done, p.total)
 	}
 	return n, err
+}
+
+func (d *Downloader) stallTimeout() time.Duration {
+	if d.StallTimeout > 0 {
+		return d.StallTimeout
+	}
+	return DefaultStallTimeout
+}
+
+// stallReader records when data last arrived.
+type stallReader struct {
+	r    io.Reader
+	last atomic.Int64 // UnixNano of the last read that got data
+}
+
+func (s *stallReader) Read(p []byte) (int, error) {
+	if s.last.Load() == 0 {
+		s.last.Store(time.Now().UnixNano())
+	}
+	n, err := s.r.Read(p)
+	if n > 0 {
+		s.last.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+// watchStall cancels the attempt when the body sends no data for the stall
+// timeout, which ends a read that would otherwise wait forever. It returns
+// whether that happened.
+func (d *Downloader) watchStall(ctx context.Context, cancel context.CancelFunc, body *stallReader) (stalled func() bool) {
+	var hit atomic.Bool
+	limit := d.stallTimeout()
+	body.last.Store(time.Now().UnixNano())
+	go func() {
+		tick := time.NewTicker(min(limit/4, time.Second))
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if time.Since(time.Unix(0, body.last.Load())) > limit {
+					hit.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return hit.Load
 }
