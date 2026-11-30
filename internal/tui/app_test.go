@@ -1379,3 +1379,17 @@ func TestTappingGPUModeRows(t *testing.T) {
 		t.Fatalf("second tap should choose safe: mode %q, menu open %v", b.mode, m.modeMenu)
 	}
 }
+
+func TestTappingUpAndDownMoves(t *testing.T) {
+	m := send(newModel(testOptions(t, &fakeBackend{})), size)
+	start := m.cursor
+	m = tap(t, m, "↓")
+	m = tap(t, m, "↓")
+	if m.cursor != start+2 {
+		t.Fatalf("cursor %d after tapping ↓ twice from %d", m.cursor, start)
+	}
+	m = tap(t, m, "↑")
+	if m.cursor != start+1 {
+		t.Fatalf("cursor %d after tapping ↑", m.cursor)
+	}
+}

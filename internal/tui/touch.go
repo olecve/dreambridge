@@ -61,9 +61,9 @@ func (f footer) lines(width int) []string {
 func (m model) footer() footer {
 	switch {
 	case m.modeMenu:
-		return footer{pairs: []string{"↑↓", "move", "enter", "choose", "esc", "cancel"}}
+		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "choose", "esc", "cancel"}}
 	case m.loras != nil:
-		return footer{pairs: []string{"↑↓", "move", "space", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "close"}}
+		return footer{pairs: []string{"↑", "up", "↓", "down", "space", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "close"}}
 	case m.screen == screenPicker:
 		switch {
 		case m.dl != nil:
@@ -71,7 +71,7 @@ func (m model) footer() footer {
 		case m.input != inputNone:
 			return footer{pairs: []string{"enter", "ok", "esc", "cancel", "ctrl+u", "clear"}}
 		}
-		pairs := []string{"↑↓", "move", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
+		pairs := []string{"↑", "up", "↓", "down", "enter", "choose", "s", "GPU mode", "w", "LoRAs", "r", "rescan"}
 		if m.canBack {
 			pairs = append(pairs, "esc", "back")
 		}
@@ -91,7 +91,7 @@ func (m model) footer() footer {
 	if m.opt.Analyze != nil {
 		pairs = append(pairs, "a", "analysis")
 	}
-	return footer{pairs: append(pairs, "↑↓", "scroll log", "q", "quit")}
+	return footer{pairs: append(pairs, "↑", "log up", "↓", "log down", "q", "quit")}
 }
 
 // click handles a tap: on the key bar it presses the key under it.
