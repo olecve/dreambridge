@@ -111,13 +111,13 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 		case itemLocal:
 			h = "Models on this computer"
 		case itemCatalog, itemLink:
-			h = "Download"
+			h = "Models to download"
 		case itemUpscaler, itemUpscalerCatalog:
 			h = "Upscalers"
 		case itemLoRA, itemLoRACatalog:
 			h = "LoRAs"
 		default:
-			h = "Other"
+			h = "More"
 		}
 		if h != heading {
 			if heading != "" {
@@ -125,7 +125,7 @@ func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 				listItem = append(listItem, -1)
 			}
 			line := dimStyle.Render(h)
-			if h == "Download" && m.marksShown() {
+			if h == "Models to download" && m.marksShown() {
 				line += dimStyle.Render(fmt.Sprintf("  (marks for %s: about %s for models)", m.gpuMemName, gb(m.gpuMem)))
 			}
 			lines = append(lines, line)
@@ -268,8 +268,12 @@ func (m model) itemLine(it item, selected bool, width int) string {
 	case itemLink:
 		label = "⬇ Paste a link…"
 		note = "Hugging Face, Civitai or a direct link"
+	case itemGet:
+		label = "⬇ Get models, LoRAs and upscalers…"
+		note = "downloads, a pasted link, and what is installed"
 	case itemPath:
-		label = "Enter a path to a model file…"
+		label = "Open a model file…"
+		note = "type or drag in a path"
 	case itemFake:
 		label = "Fake engine"
 		note = "test images, no model needed"

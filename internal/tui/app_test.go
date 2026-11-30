@@ -195,14 +195,40 @@ var size = tea.WindowSizeMsg{Width: 120, Height: 40}
 func TestPickerListsModelsDownloadsAndFake(t *testing.T) {
 	m := send(newModel(testOptions(t, &fakeBackend{})), size)
 	text := screenText(m)
-	for _, want := range []string{"Choose a model", "local-model.gguf", "⬇ " + Catalog[0].Name, "⬇ Paste a link", "Fake engine", "enter choose"} {
+	for _, want := range []string{"Choose a model", "local-model.gguf", "⬇ Get models, LoRAs and upscalers…", "Open a model file…", "Fake engine", "enter choose"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "Paste a link") || strings.Contains(text, Catalog[0].Name) {
+		t.Errorf("downloads belong in the Get list, not the main one:\n%s", text)
+	}
 	if m.items[m.cursor].kind != itemLocal {
 		t.Fatalf("cursor should start on the local model, is on %v", m.items[m.cursor].kind)
 	}
+	m = openGet(t, m)
+	text = screenText(m)
+	for _, want := range []string{"⬇ " + Catalog[0].Name, "⬇ Paste a link"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in the Get list:\n%s", want, text)
+		}
+	}
+	if m = send(m, key("esc")); m.getView {
+		t.Fatal("esc goes back to the models")
+	}
+}
+
+// openGet opens the picker's "Get" list, as choosing "Get models…" does.
+func openGet(t *testing.T, m model) model {
+	t.Helper()
+	for i, it := range m.items {
+		if it.kind == itemGet {
+			m.cursor = i
+			return send(m, key("enter"))
+		}
+	}
+	t.Fatal("no Get row in the picker")
+	return m
 }
 
 func TestPickerStartsLocalModel(t *testing.T) {
@@ -256,6 +282,7 @@ func TestPasteLinkStartsDownload(t *testing.T) {
 		return path, os.WriteFile(path, []byte("x"), 0o644)
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemLink {
 			m.cursor = i
@@ -286,6 +313,7 @@ func TestCatalogDownloadErrorIsShown(t *testing.T) {
 		return "", errors.New("HTTP 404")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -510,6 +538,7 @@ func TestDownloadFailureIsRecorded(t *testing.T) {
 		return "", errors.New("HTTP 401: this file needs a login")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -593,6 +622,7 @@ func TestStoppedDownloadIsNotAFailure(t *testing.T) {
 		return "", ctx.Err()
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
@@ -879,6 +909,7 @@ func TestPickerMarksWhichModelsFitTheGPU(t *testing.T) {
 	m := newModel(opt)
 	msg := m.readGPUMemory()()
 	m = send(m, size, msg)
+	m = openGet(t, m)
 	text := screenText(m)
 	for _, want := range []string{"marks for Intel Iris Plus Graphics: about 1.5 GB", "✓ fits", "too big for this GPU"} {
 		if !strings.Contains(text, want) {
@@ -931,6 +962,7 @@ func TestFitWarningShowsUnderAModeNote(t *testing.T) {
 	opt.GPUMemory = func() (string, uint64) { return "Intel Iris Plus Graphics", 1536 << 20 }
 	m := newModel(opt)
 	m = send(m, size, m.readGPUMemory()())
+	m = openGet(t, m)
 
 	// Choose safe mode in the picker: it leaves a note.
 	m = send(m, key("s"))
@@ -968,6 +1000,7 @@ func TestPickerListsUpscalersApart(t *testing.T) {
 		return filepath.Join(up, name), nil
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	text := screenText(m)
 	for _, want := range []string{"Upscalers", "have", "installed; clients choose it when they upscale", "⬇ Anime x4"} {
 		if !strings.Contains(text, want) {
@@ -995,7 +1028,7 @@ func TestPickerHidesUpscalersWithoutSDServer(t *testing.T) {
 	opt.SDServer = ""
 	os.MkdirAll(filepath.Join(opt.DownloadDir, UpscalersDir), 0o755)
 	os.WriteFile(filepath.Join(opt.DownloadDir, UpscalersDir, "have.pth"), []byte("x"), 0o644)
-	if text := screenText(send(newModel(opt), size)); strings.Contains(text, "Upscalers") {
+	if text := screenText(openGet(t, send(newModel(opt), size))); strings.Contains(text, "Upscalers") {
 		t.Fatalf("upscalers without sd-server:\n%s", text)
 	}
 }
@@ -1061,6 +1094,7 @@ func TestPickerListsLoRAsApart(t *testing.T) {
 		return filepath.Join(opt.DownloadDir, LoRAsDir, name), nil
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	text := screenText(m)
 	for _, want := range []string{"LoRAs", "zx", "installed; turn on with w", "⬇ " + LoRACatalog[0].Name} {
 		if !strings.Contains(text, want) {
@@ -1142,14 +1176,15 @@ func TestPickerScrollsToTheSelectedRow(t *testing.T) {
 	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
 	opt.DownloadUpscaler = opt.DownloadLoRA
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	m = openGet(t, m)                     // the long list
 	for i := 0; i < len(m.items)-1; i++ { // the list wraps around
 		m = send(m, key("down"))
 	}
-	if m.items[m.cursor].kind != itemFake {
-		t.Fatalf("cursor on %v, want the last row", m.items[m.cursor].kind)
+	if m.cursor != len(m.items)-1 {
+		t.Fatalf("cursor on %d, want the last row %d", m.cursor, len(m.items)-1)
 	}
 	text := screenText(m)
-	if !strings.Contains(text, "› Fake engine") || !strings.Contains(text, "more") {
+	if !strings.Contains(text, "› ⬇ "+LoRACatalog[len(LoRACatalog)-1].Name) || !strings.Contains(text, "more") {
 		t.Fatalf("the selected row is not on screen:\n%s", text)
 	}
 }
@@ -1331,6 +1366,7 @@ func TestTappingARowInAScrolledPicker(t *testing.T) {
 	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
 	opt.DownloadUpscaler = opt.DownloadLoRA
 	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	m = openGet(t, m) // the long list
 	for i := 0; i < len(m.items)-3; i++ {
 		m = send(m, key("down"))
 	}
@@ -1628,7 +1664,8 @@ func TestPickerShowsModelAndLoRAFamilies(t *testing.T) {
 	writeHeaderOnly(t, filepath.Join(models, LoRAsDir, "style.safetensors"), map[string][]int64{
 		"lora_unet_down_blocks_0_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": {8, 768},
 	})
-	text := screenText(send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50}))
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 160, Height: 50})
+	text := screenText(m) + "\n" + screenText(openGet(t, m)) // models, then LoRAs in the Get list
 	want := map[string]string{
 		"photo.safetensors":            "SDXL · ",
 		"PixelartSpritesheet_V.1.ckpt": "SD 1.5 · ",
@@ -1739,6 +1776,7 @@ func TestPickerWarnsBeforeStartingAModelThatDoesNotFitTheLoRAs(t *testing.T) {
 		t.Fatalf("no warning before starting:\n%s", text)
 	}
 	// On a model it fits (an SD 1.5 catalog download), no warning.
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog && it.cat.Family == modelinfo.SD15 {
 			m.cursor = i
@@ -1840,6 +1878,7 @@ func TestDownloadShowsItsStatusWhileResuming(t *testing.T) {
 		return "", errors.New("stopped")
 	}
 	m := send(newModel(opt), size)
+	m = openGet(t, m)
 	for i, it := range m.items {
 		if it.kind == itemCatalog {
 			m.cursor = i
