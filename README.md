@@ -547,8 +547,9 @@ pixel art, without replacing the model. It is applied on top of the model at a c
   dashboard shows the running model's family; the LoRA menu marks each LoRA ✓ (fits) or ⚠ (another family), and
   warns when you turn on one that does not fit; the picker warns before you start a model that an active LoRA does not
   fit. A LoRA known to be for another family is **not sent** with generations (the dashboard shows it as "not
-  applied"), so no generation runs with a mismatch; it applies again with a model it fits. A LoRA of unknown family
-  is sent. The family comes from the file's header (the width of the text
+  applied"), so no generation runs with a mismatch; it applies again with a model it fits. "Known" means both
+  families come from the files' headers or the download list: a family guessed from a file name only gives a "may
+  not fit" warning, and the LoRA is still sent, so a guess never drops a LoRA that works. The family comes from the file's header (the width of the text
   embeddings the model attends to: 768 for SD 1.5, 2048 for SDXL, or the base model a LoRA's trainer recorded), else
   from the catalog entry the file came from, else from its name; otherwise it shows as "type unknown".
 - **Trigger words:** many LoRAs need a word in the prompt, given on their download page (Pixel Art XL: `pixel art`).
