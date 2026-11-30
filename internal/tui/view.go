@@ -656,7 +656,7 @@ func (m model) logWindow(logs []string, room int) []string {
 
 // failureLines lists failures newest first, with their hint and output.
 func (m model) failureLines(fails []diag.Failure, w int) []string {
-	lines := []string{rule(w), boldStyle.Render("Failures") + dimStyle.Render(" (newest first; f or esc: back)")}
+	lines := []string{rule(w), boldStyle.Render("Failures") + dimStyle.Render(" (newest first)")}
 	if len(fails) == 0 {
 		return append(lines, dimStyle.Render("  none"))
 	}
@@ -748,7 +748,7 @@ func (m model) topFinding() string {
 // analysisLines is the analysis view: live warnings, findings from the logs
 // with what to do, and the recent runs.
 func (m model) analysisLines(w int) []string {
-	lines := []string{rule(w), boldStyle.Render("Analysis") + dimStyle.Render(" (a or esc: back; refreshed when opened)"), ""}
+	lines := []string{rule(w), boldStyle.Render("Analysis") + dimStyle.Render(" (refreshed when opened)"), ""}
 	section := func(title string, fs []diag.Finding) {
 		lines = append(lines, boldStyle.Render(title))
 		if len(fs) == 0 {

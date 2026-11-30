@@ -28,6 +28,10 @@ func keyMsg(name string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyLeft}
 	case "right", "→":
 		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "pgup":
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
 	case "ctrl+c":
 		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	case "ctrl+u":
@@ -78,7 +82,7 @@ func (m model) liveFooter() footer {
 	case m.modeMenu:
 		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "choose", "esc", "cancel"}}
 	case m.loras != nil:
-		return footer{pairs: []string{"↑", "up", "↓", "down", "space", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "close"}}
+		return footer{pairs: []string{"↑", "up", "↓", "down", "enter", "on/off", "-", "weight -0.1", "+", "weight +0.1", "esc", "back"}}
 	case m.screen == screenPicker:
 		switch {
 		case m.dl != nil:
@@ -96,6 +100,11 @@ func (m model) liveFooter() footer {
 	}
 	if m.confirmQuit {
 		return footer{above: []string{bannerStyle.Render(" Stop dreambridge and sd-server? ")}, pairs: []string{"y", "yes", "n", "no"}}
+	}
+	if m.showFails || m.showAnalysis || m.logFull {
+		// The same Back everywhere, wide enough to tap, and page keys for
+		// long text.
+		return footer{pairs: []string{"esc", "back", "↑", "up", "↓", "down", "pgup", "page up", "pgdown", "page down"}}
 	}
 	full := "full log"
 	if m.logFull {

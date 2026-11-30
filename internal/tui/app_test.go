@@ -1949,3 +1949,39 @@ func TestDashboardShowsWhatSDServerAppliedOfEachLoRA(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticViewsHaveATappableBack(t *testing.T) {
+	b := &fakeBackend{}
+	for i := 0; i < 40; i++ {
+		b.fails = append(b.fails, diag.Failure{Kind: diag.KindGenerate, Error: fmt.Sprintf("failure %d", i)})
+	}
+	opt := testOptions(t, b)
+	opt.Start = &Choice{Fake: true}
+	m := send(newModel(opt), size, key("f"))
+	if !m.showFails {
+		t.Fatal("f should open the failures")
+	}
+	m = tap(t, m, "pgdown")
+	if m.failScroll == 0 {
+		t.Fatal("tapping page down should scroll the failures")
+	}
+	m = tap(t, m, "esc")
+	if m.showFails {
+		t.Fatal("tapping back should close the failures")
+	}
+}
+
+func TestEnterTogglesTheSelectedLoRA(t *testing.T) {
+	b := &fakeBackend{}
+	opt := testOptions(t, b)
+	os.MkdirAll(filepath.Join(opt.DownloadDir, LoRAsDir), 0o755)
+	os.WriteFile(filepath.Join(opt.DownloadDir, LoRAsDir, "a.safetensors"), []byte("x"), 0o644)
+	m := send(newModel(opt), size, key("w"), key("enter"))
+	if m.loras == nil || len(b.LoRAs()) != 1 {
+		t.Fatalf("Enter should turn the LoRA on and keep the menu open: menu %v, loras %v", m.loras != nil, b.LoRAs())
+	}
+	m = send(m, key("esc"))
+	if m.loras != nil {
+		t.Fatal("esc closes the menu")
+	}
+}
