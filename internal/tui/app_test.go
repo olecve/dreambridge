@@ -1274,3 +1274,53 @@ func TestTapBetweenKeysDoesNothing(t *testing.T) {
 		t.Fatal("a tap between keys pressed something")
 	}
 }
+
+// tapRow taps the picker row that shows item it.
+func tapRow(t *testing.T, m model, it int) model {
+	t.Helper()
+	_, _, itemAt := m.pickerLayout()
+	for y, i := range itemAt {
+		if i == it {
+			return send(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+		}
+	}
+	t.Fatalf("item %d is not on screen", it)
+	return m
+}
+
+func TestTappingAPickerRowSelectsThenChoosesIt(t *testing.T) {
+	b := &fakeBackend{}
+	m := send(newModel(testOptions(t, b)), size)
+	fake := -1
+	for i, it := range m.items {
+		if it.kind == itemFake {
+			fake = i
+		}
+	}
+	m = tapRow(t, m, fake)
+	if m.cursor != fake || len(b.used) != 0 {
+		t.Fatalf("the first tap should only select: cursor %d, used %v", m.cursor, b.used)
+	}
+	m = tapRow(t, m, fake)
+	if m.screen != screenRun {
+		t.Fatalf("a second tap on the selected row should start it, screen %v", m.screen)
+	}
+}
+
+func TestTappingARowInAScrolledPicker(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	opt.DownloadLoRA = func(context.Context, string, string, func(int64, int64)) (string, error) { return "", nil }
+	opt.DownloadUpscaler = opt.DownloadLoRA
+	m := send(newModel(opt), tea.WindowSizeMsg{Width: 120, Height: 16})
+	for i := 0; i < len(m.items)-3; i++ {
+		m = send(m, key("down"))
+	}
+	want := m.cursor - 2
+	m = tapRow(t, m, want)
+	if m.cursor != want {
+		t.Fatalf("cursor %d, want %d", m.cursor, want)
+	}
+	if text := screenText(m); !strings.Contains(text, "› ") {
+		t.Fatalf("the tapped row is not marked:\n%s", text)
+	}
+}

@@ -111,5 +111,23 @@ func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	return m.clickRow(msg.Y)
 }
 
-// clickRow handles a tap above the key bar.
-func (m model) clickRow(y int) (tea.Model, tea.Cmd) { return m, nil }
+// clickRow handles a tap above the key bar. In a list, the first tap on a
+// row selects it and a tap on the selected row chooses it, like Enter, so
+// a stray tap never starts a model or a download.
+func (m model) clickRow(y int) (tea.Model, tea.Cmd) {
+	switch {
+	case m.modeMenu, m.loras != nil:
+		return m, nil
+	case m.screen == screenPicker && m.dl == nil && m.input == inputNone:
+		_, _, itemAt := m.pickerLayout()
+		it, ok := itemAt[y]
+		if !ok {
+			return m, nil
+		}
+		if it == m.cursor {
+			return m.Update(keyMsg("enter"))
+		}
+		m.cursor = it
+	}
+	return m, nil
+}

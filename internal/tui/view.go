@@ -56,8 +56,15 @@ func (m model) frame(lines []string, footer ...string) string {
 // --- Picker ------------------------------------------------------------------
 
 func (m model) viewPicker() string {
+	lines, footer, _ := m.pickerLayout()
+	return m.frame(lines, footer...)
+}
+
+// pickerLayout draws the picker: its lines, its footer, and which item each
+// line shows (by line index), so a tap on a row can choose that item.
+func (m model) pickerLayout() (lines, footer []string, itemAt map[int]int) {
 	w := m.width
-	lines := []string{
+	lines = []string{
 		titleStyle.Render("dreambridge") + dimStyle.Render(" "+m.opt.Version) + "  " + boldStyle.Render("Choose a model"),
 		"",
 	}
@@ -80,6 +87,7 @@ func (m model) viewPicker() string {
 	}
 
 	listStart, cursorLine := len(lines), len(lines)
+	var listItem []int // the item on each list line, -1 for headings and gaps
 	heading := ""
 	for i, it := range m.items {
 		var h string
@@ -98,18 +106,21 @@ func (m model) viewPicker() string {
 		if h != heading {
 			if heading != "" {
 				lines = append(lines, "")
+				listItem = append(listItem, -1)
 			}
 			line := dimStyle.Render(h)
 			if h == "Download" && m.marksShown() {
 				line += dimStyle.Render(fmt.Sprintf("  (marks for %s: about %s for models)", m.gpuMemName, gb(m.gpuMem)))
 			}
 			lines = append(lines, line)
+			listItem = append(listItem, -1)
 			heading = h
 		}
 		if i == m.cursor {
 			cursorLine = len(lines)
 		}
 		lines = append(lines, m.itemLine(it, i == m.cursor, w))
+		listItem = append(listItem, i)
 	}
 	listEnd := len(lines)
 	lines = append(lines, "")
@@ -145,20 +156,34 @@ func (m model) viewPicker() string {
 		}
 	}
 
-	footer := m.footer().lines(w)
+	footer = m.footer().lines(w)
 	// Keep the selected row on screen when the list is taller than the
 	// window, so Enter never acts on a row the user cannot see.
 	room := max(m.height, 1) - len(footer) - (len(lines) - (listEnd - listStart))
-	list := scrollWindow(lines[listStart:listEnd], cursorLine-listStart, room)
+	list, first := scrollWindowAt(lines[listStart:listEnd], cursorLine-listStart, room)
+	itemAt = map[int]int{}
+	for r := range list {
+		cut := (r == 0 && first > 0) || (r == len(list)-1 && first+len(list) < listEnd-listStart)
+		if it := listItem[first+r]; it >= 0 && !cut {
+			itemAt[listStart+r] = it
+		}
+	}
 	lines = append(append(append([]string(nil), lines[:listStart]...), list...), lines[listEnd:]...)
-	return m.frame(lines, footer...)
+	return lines, footer, itemAt
 }
 
 // scrollWindow returns at most room of rows, keeping row cursor in view,
 // with a dim line where rows are cut off above or below.
 func scrollWindow(rows []string, cursor, room int) []string {
+	out, _ := scrollWindowAt(rows, cursor, room)
+	return out
+}
+
+// scrollWindowAt is scrollWindow that also returns the index of the first
+// row shown.
+func scrollWindowAt(rows []string, cursor, room int) ([]string, int) {
 	if len(rows) <= room || room < 3 {
-		return rows
+		return rows, 0
 	}
 	first := 0
 	if cursor > room/2 {
@@ -172,7 +197,7 @@ func scrollWindow(rows []string, cursor, room int) []string {
 	if below := len(rows) - (first + room); below > 0 {
 		out[len(out)-1] = dimStyle.Render(fmt.Sprintf("↓ %d more", below+1))
 	}
-	return out
+	return out, first
 }
 
 func (m model) itemLine(it item, selected bool, width int) string {
