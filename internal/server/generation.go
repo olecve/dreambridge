@@ -43,6 +43,10 @@ type Generation struct {
 	// lose it. pngData is the encoded result when the client asked for PNG,
 	// else nil. Keep runs in its own goroutine.
 	Keep func(id string, img image.Image, pngData []byte, seed uint32)
+	// KeepUpscale, if set, gets every upscaled image as the JPEG sent to
+	// the client, for a copy like Keep's. It shares Keep's limit on saves
+	// waiting at once, and WaitKept waits for it too.
+	KeepUpscale func(id string, jpeg []byte)
 
 	// keepSlots limits the Keep calls that run at once. Each holds an image,
 	// so saves that fall behind (a slow or stalled disk) must not pile up.
@@ -406,6 +410,10 @@ func (g *Generation) upscale(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "server_error", "Server Err: "+err.Error())
 		return
 	}
+	if g.KeepUpscale != nil {
+		id := requestID(r)
+		g.keepAsync(id, func() { g.KeepUpscale(id, jpg) })
+	}
 	b := out.Bounds()
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("X-Output-Width", strconv.Itoa(b.Dx()))
@@ -443,6 +451,12 @@ const maxPendingKeeps = 4
 // running: then the copy is skipped with a warning, since waiting would
 // delay the client's result and queueing would hold every image in memory.
 func (g *Generation) keep(id string, img image.Image, pngData []byte, seed uint32) {
+	g.keepAsync(id, func() { g.Keep(id, img, pngData, seed) })
+}
+
+// keepAsync runs save in the background within the limit on saves waiting
+// at once, skipping it with a warning beyond that.
+func (g *Generation) keepAsync(id string, save func()) {
 	g.slotOnce.Do(g.initSlots)
 	select {
 	case g.keepSlots <- struct{}{}:
@@ -454,7 +468,7 @@ func (g *Generation) keep(id string, img image.Image, pngData []byte, seed uint3
 	go func() {
 		defer g.keeping.Done()
 		defer func() { <-g.keepSlots }()
-		g.Keep(id, img, pngData, seed)
+		save()
 	}()
 }
 

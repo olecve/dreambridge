@@ -634,3 +634,38 @@ func TestUpscaleFailuresReachEvents(t *testing.T) {
 		t.Fatalf("HTTP %d, failures %v", resp.StatusCode, rec.ids)
 	}
 }
+
+func TestKeepUpscaleGetsTheJPEGSent(t *testing.T) {
+	got := make(chan []byte, 1)
+	g := &Generation{Engine: &engine.Fake{}, Log: quiet, KeepUpscale: func(id string, jpg []byte) {
+		if !strings.HasPrefix(id, "r") {
+			t.Errorf("no request id: %q", id)
+		}
+		got <- jpg
+	}}
+	srv := newGenWith(t, g)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/upscale", bytes.NewReader(make([]byte, 4*3*3)))
+	req.Header.Set("X-Image-Width", "4")
+	req.Header.Set("X-Image-Height", "3")
+	req.Header.Set("X-Upscaler-Path", "fake-4x")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	select {
+	case jpg := <-got:
+		if !bytes.Equal(jpg, sent) {
+			t.Fatal("the copy differs from the JPEG sent")
+		}
+		if _, err := jpeg.Decode(bytes.NewReader(jpg)); err != nil {
+			t.Fatalf("not a JPEG: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("KeepUpscale was not called")
+	}
+	if err := g.WaitKept(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
