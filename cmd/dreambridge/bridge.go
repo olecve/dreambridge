@@ -219,6 +219,9 @@ func (r *bridge) Use(choice tui.Choice) error {
 		r.sw.Set(nil, engine.NotReady("switching models"))
 		old.stop(r.log)
 	}
+	// LoRA results belong to the sd-server that reported them: the next
+	// engine, fake or external included, starts without any.
+	r.loraLog.reset()
 
 	var upscalers []server.Upscaler
 	switch c.engine {
@@ -272,7 +275,6 @@ func (r *bridge) Use(choice tui.Choice) error {
 				sd.UpscalerBackend = upscalerBackend(c)
 			}
 			r.tail.Reset()
-			r.loraLog.reset()
 			proc, err := startSDServer(c, io.MultiWriter(r.logOut, r.tail, r.loraLog), r.log)
 			if err != nil {
 				r.sw.Set(nil, err)

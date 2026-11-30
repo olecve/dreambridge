@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/olecve/dreambridge/internal/tui"
 )
 
 func TestLoRAWatcherReadsSDServersReports(t *testing.T) {
@@ -56,5 +58,19 @@ func TestANewApplicationForgetsEarlierSkips(t *testing.T) {
 	w.Write([]byte("[I] (722 / 722) LoRA tensors have been applied, lora_file_path = /m/loras/x.safetensors\n"))
 	if r := w.Results("/m/loras")["x.safetensors"]; r.Applied != 722 || r.Skipped != 0 {
 		t.Fatalf("after a clean application: %+v", r)
+	}
+}
+
+func TestLoRAResultsEndWithTheirEngine(t *testing.T) {
+	b := testBridge(t)
+	b.loraLog.Write([]byte("[I] (10 / 10) LoRA tensors have been applied, lora_file_path = /m/loras/x.safetensors\n"))
+	if len(b.loraLog.Results("/m/loras")) != 1 {
+		t.Fatal("setup")
+	}
+	if err := b.Use(tui.Choice{Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Status().LoRAResults; len(got) != 0 {
+		t.Fatalf("the fake engine shows the old sd-server's LoRA results: %+v", got)
 	}
 }
