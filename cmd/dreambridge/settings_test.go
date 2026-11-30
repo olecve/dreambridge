@@ -46,3 +46,31 @@ func TestMissingOrDamagedSettingsGiveDefaults(t *testing.T) {
 		t.Fatalf("an unknown mode should be dropped: %+v, %v", s, err)
 	}
 }
+
+func TestUserChoicesAreSavedButARunsForcedModeIsNot(t *testing.T) {
+	b := testBridge(t)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	b.restore(path, settings{Mode: tui.ModeCPU})
+	// This run was forced into safe mode after a crash: not saved.
+	b.initMode(tui.ModeSafe)
+	b.SetLoRAs([]tui.LoRA{{Rel: "pixel.safetensors", Weight: 0.7}})
+	s, err := loadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Mode != tui.ModeCPU || len(s.LoRAs) != 1 || s.LoRAs[0].Weight != 0.7 {
+		t.Fatalf("saved %+v: the user's CPU only and LoRA, not the forced safe mode", s)
+	}
+	b.SetMode(tui.ModeIGPU) // the user's choice: saved
+	if s, _ := loadSettings(path); s.Mode != tui.ModeIGPU {
+		t.Fatalf("saved mode %q", s.Mode)
+	}
+}
+
+func TestRestoredSettingsComeBack(t *testing.T) {
+	b := testBridge(t)
+	b.restore(filepath.Join(t.TempDir(), "settings.json"), settings{LoRAs: []savedLoRA{{Rel: "zx.safetensors", Weight: 0.9}}, LastModel: "/m/a.gguf"})
+	if got := b.LoRAs(); len(got) != 1 || got[0] != (tui.LoRA{Rel: "zx.safetensors", Weight: 0.9}) {
+		t.Fatalf("loras %+v", got)
+	}
+}

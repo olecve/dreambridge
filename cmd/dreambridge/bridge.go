@@ -84,6 +84,12 @@ type bridge struct {
 	closed bool
 	// loras are the LoRAs chosen in the terminal UI, for every generation.
 	loras []tui.LoRA
+	// settingsFile is where the user's choices are saved ("" saves
+	// nothing); savedMode is the GPU mode the user chose, which a run may
+	// override (a flag, safe mode after a crash) without it being saved.
+	settingsFile string
+	savedMode    tui.GPUMode
+	lastModel    string
 	// skippedLoRAs records LoRA and model family pairs already logged as
 	// not applied, so the warning is not repeated every generation.
 	skippedLoRAs map[string]bool
@@ -411,11 +417,52 @@ func (r *bridge) Report(ctx context.Context, extra []diag.Section) (string, erro
 }
 
 // SetMode sets the GPU mode for the next model start.
+// It is the user's choice, so it is saved for the next run.
 func (r *bridge) SetMode(m tui.GPUMode) {
+	r.mu.Lock()
+	r.mode, r.savedMode = m, m
+	r.mu.Unlock()
+	r.log.Info("gpu mode", "mode", m)
+	r.saveSettings()
+}
+
+// initMode sets the GPU mode a run starts with (from a flag, the saved
+// settings, or safe mode after a crash), without saving it.
+func (r *bridge) initMode(m tui.GPUMode) {
 	r.mu.Lock()
 	r.mode = m
 	r.mu.Unlock()
 	r.log.Info("gpu mode", "mode", m)
+}
+
+// restore applies saved settings at startup: the LoRAs and the last model.
+// The GPU mode is decided by the caller, with flags and crashes in mind.
+func (r *bridge) restore(path string, s settings) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settingsFile, r.savedMode, r.lastModel = path, s.Mode, s.LastModel
+	r.loras = nil
+	for _, l := range s.LoRAs {
+		r.loras = append(r.loras, tui.LoRA{Rel: l.Rel, Weight: l.Weight})
+	}
+}
+
+// saveSettings writes the user's current choices, if there is a settings
+// file. A failure is logged: the choices still apply to this run.
+func (r *bridge) saveSettings() {
+	r.mu.Lock()
+	path := r.settingsFile
+	s := settings{Mode: r.savedMode, LastModel: r.lastModel}
+	for _, l := range r.loras {
+		s.LoRAs = append(s.LoRAs, savedLoRA{Rel: l.Rel, Weight: l.Weight})
+	}
+	r.mu.Unlock()
+	if path == "" {
+		return
+	}
+	if err := saveSettings(path, s); err != nil {
+		r.log.Warn("cannot save settings", "path", path, "err", err)
+	}
 }
 
 // Mode is the GPU mode for the next start.
@@ -1002,6 +1049,7 @@ func (r *bridge) SetLoRAs(loras []tui.LoRA) {
 	r.loras = append([]tui.LoRA(nil), loras...)
 	r.mu.Unlock()
 	r.log.Info("loras", "active", describeLoRAs(loras))
+	r.saveSettings()
 }
 
 // activeLoRAs are the chosen LoRAs to send with a generation: those still

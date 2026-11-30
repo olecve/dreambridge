@@ -201,6 +201,17 @@ func run(cfg config) int {
 	}
 	rt := newBridge(cfg, log, logOut, logPath, events)
 
+	// The user's saved choices: the GPU mode (unless a flag gives one for
+	// this run), the LoRAs and the last model.
+	saved, err := loadSettings(settingsPath())
+	if err != nil {
+		log.Warn("settings not loaded; using the defaults", "err", err)
+	}
+	rt.restore(settingsPath(), saved)
+	if cfg.mode == "" && !modeFlagSet(cfg) {
+		cfg.mode = saved.Mode
+	}
+
 	// A run that ended abruptly (often the whole computer crashing under GPU
 	// load) turns on safe mode, unless a mode was given on the command line.
 	if cfg.mode == "" {
@@ -209,14 +220,14 @@ func run(cfg config) int {
 	notice := ""
 	if prev, unclean := previousUncleanExit(); unclean {
 		notice = prev.describe()
-		if !cfg.set["safe"] && !cfg.set["cpu-only"] && !cfg.set["igpu"] && cfg.mode == tui.ModeNormal {
+		if !modeFlagSet(cfg) && cfg.mode == tui.ModeNormal {
 			cfg.mode = tui.ModeSafe
 			notice += ". Safe mode is on for this run (s switches modes; CPU only does not use the GPU at all)."
 		}
 		log.Warn("previous run ended abruptly", "started", prev.Started, "model", prev.Model, "mode", prev.Mode, "mode_now", cfg.mode)
 		rt.failures.Add(diag.Failure{Kind: diag.KindUnclean, Error: prev.describe(), Model: filepath.Base(prev.Model)})
 	}
-	rt.SetMode(cfg.mode)
+	rt.initMode(cfg.mode) // not saved: a flag or a crash applies to this run only
 	if err := rt.Listen(); err != nil {
 		fmt.Fprintln(os.Stderr, "dreambridge:", err)
 		return 1
@@ -612,3 +623,6 @@ func choosesModel(c config) bool {
 	}
 	return false
 }
+
+// modeFlagSet reports whether a GPU mode flag was given for this run.
+func modeFlagSet(c config) bool { return c.set["safe"] || c.set["cpu-only"] || c.set["igpu"] }
