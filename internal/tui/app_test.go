@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	dl "github.com/olecve/dreambridge/internal/download"
 	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
@@ -1816,4 +1817,33 @@ func TestDashboardSaysMayNotFitForANameGuess(t *testing.T) {
 	if strings.Contains(text, "not applied") || !strings.Contains(text, "may be for SD 1.5") {
 		t.Fatalf("dashboard:\n%s", text)
 	}
+}
+
+func TestDownloadShowsItsStatusWhileResuming(t *testing.T) {
+	opt := testOptions(t, &fakeBackend{})
+	release := make(chan struct{})
+	opt.Download = func(ctx context.Context, url, name string, progress func(int64, int64)) (string, error) {
+		progress(100<<20, 6<<30)
+		// The downloader reports a drop through the context's status.
+		dl.ReportStatus(ctx, "connection stalled (no data for 30s); resuming in 2s (1/5)")
+		<-release
+		return "", errors.New("stopped")
+	}
+	m := send(newModel(opt), size)
+	for i, it := range m.items {
+		if it.kind == itemCatalog {
+			m.cursor = i
+			break
+		}
+	}
+	next, cmd := m.Update(key("enter"))
+	m = next.(model)
+	for i := 0; i < 2; i++ { // the progress, then the status
+		next, cmd = m.Update(cmd())
+		m = next.(model)
+	}
+	if text := screenText(m); !strings.Contains(text, "connection stalled (no data for 30s); resuming in 2s (1/5)") {
+		t.Fatalf("no resume status:\n%s", text)
+	}
+	close(release)
 }

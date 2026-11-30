@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olecve/dreambridge/internal/diag"
+	dl "github.com/olecve/dreambridge/internal/download"
 	"github.com/olecve/dreambridge/internal/modelinfo"
 	"github.com/olecve/dreambridge/internal/selftest"
 	"github.com/olecve/dreambridge/internal/sysstat"
@@ -67,6 +68,7 @@ type download struct {
 	done, total int64
 	start       time.Time
 	speed       speedMeter // the current speed, not counting resumed bytes
+	status      string     // what the download is doing, like resuming after a drop
 	cancel      context.CancelFunc
 	events      chan tea.Msg
 }
@@ -132,6 +134,7 @@ type (
 		err  error
 	}
 	dlProgressMsg struct{ done, total int64 }
+	dlStatusMsg   struct{ text string }
 	dlDoneMsg     struct {
 		path     string
 		err      error
@@ -274,6 +277,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dl != nil {
 			m.dl.done, m.dl.total = msg.done, msg.total
 			m.dl.speed.add(time.Now(), msg.done)
+			return m, waitDownload(m.dl.events)
+		}
+		return m, nil
+	case dlStatusMsg:
+		if m.dl != nil {
+			m.dl.status = msg.text
 			return m, waitDownload(m.dl.events)
 		}
 		return m, nil
@@ -537,6 +546,9 @@ func (m model) startDownload(fetch DownloadFunc, rawURL, fileName, name string) 
 	events := make(chan tea.Msg, 16)
 	m.dl = &download{name: name, total: -1, start: time.Now(), cancel: cancel, events: events}
 	m.note = ""
+	// The downloader resumes by itself after a dropped or stalled
+	// connection; its status says so under the progress bar.
+	ctx = dl.WithStatus(ctx, func(s string) { events <- dlStatusMsg{s} })
 	go func() {
 		path, err := fetch(ctx, rawURL, fileName, func(done, total int64) {
 			select {

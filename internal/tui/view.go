@@ -296,6 +296,9 @@ func (m model) downloadLines(width int) []string {
 	} else {
 		lines = append(lines, humanSize(d.done)+speed)
 	}
+	if d.status != "" {
+		lines = append(lines, warnStyle.Render(d.status))
+	}
 	return lines
 }
 
