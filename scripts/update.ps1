@@ -39,10 +39,27 @@ function Remove-Literal($path) {
 $exe = Join-Path $dir 'dreambridge.exe'
 if (-not (Test-Path -LiteralPath $exe)) { Fail "no dreambridge.exe in ${dir}: run this script from the dreambridge folder" }
 
-# A running dreambridge or sd-server from this folder holds its files.
-$running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.Path -and $_.Path.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)
+# A running dreambridge or sd-server from this folder holds its files: Windows
+# lets no one open a running program or its DLLs for writing. Asking the files
+# works however the path is spelled (a short C:\Users\RUNNER~1 or the long name),
+# which comparing process paths did not.
+function Test-InUse($path) {
+    try {
+        $stream = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+        $stream.Dispose()
+        return $false
+    } catch [IO.IOException] {
+        return $true
+    } catch {
+        return $false # read-only or no access: not a sign that it runs
+    }
 }
+$programs = @($exe)
+$sdcpp = Join-Path $dir 'sdcpp'
+if (Test-Path -LiteralPath $sdcpp) {
+    $programs += Get-ChildItem -LiteralPath $sdcpp -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object { $_.FullName }
+}
+$running = $programs | Where-Object { Test-InUse $_ }
 if ($running) { Fail 'dreambridge is running from this folder: stop it (q in the dashboard), then run the update again' }
 
 $current = ''
