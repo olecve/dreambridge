@@ -188,6 +188,21 @@ curl.exe -N -X POST http://localhost:8081/generate -d '{\"prompt\":\"a red fox i
 
 ---
 
+## Update
+
+A release package updates itself to the newest release with a script in its folder. Stop dreambridge first (`q`):
+a running program is not replaced.
+
+- **Windows:** double-click `update.bat`.
+- **macOS:** run `./update.sh` in Terminal.
+
+The script shows the installed and the newest version and asks before it downloads anything (`-y` on macOS or
+`-Yes` on Windows skips the question). It checks the zip against the release's `SHA256SUMS`, then replaces the
+program files only: `dreambridge`, the `sdcpp` folder, the start scripts and the READMEs. Your `models`, `logs`,
+`outputs` and `settings.json` stay. The replaced files are kept in `.update/previous/` until the next update, so an
+update can be undone by moving them back. On macOS a stopped download resumes when you run the script again.
+Releases are pre-releases for now, and the script takes the newest of them.
+
 ## Terminal UI
 
 `dreambridge` has a terminal UI, built with [Bubble Tea](https://github.com/charmbracelet/bubbletea). It works in the
@@ -781,6 +796,7 @@ uses only the Go standard library. All of it is pure Go, so cross-compiling need
 | `internal/imageutil` | Raw RGB, PNG and JPEG encoding, resizing |
 | `scripts/build-sdcpp-macos.sh` | Builds stable-diffusion.cpp with Metal |
 | `scripts/package.sh` | Builds the release zips (`make package`) |
+| `scripts/update.sh`, `update.ps1`, `update.bat` | The update scripts in the packages (see [Update](#update)); `scripts/update_test.go` runs them against a fake GitHub |
 
 To add an engine (for example ComfyUI), implement `engine.Engine` and add it to the `-engine` switch in `cmd/dreambridge/main.go`.
 
