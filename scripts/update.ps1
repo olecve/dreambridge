@@ -82,7 +82,14 @@ foreach ($line in Get-Content $sums) {
     $parts = $line -split '\s+'
     if ($parts.Count -ge 2 -and $parts[1] -eq "$name.zip") { $want = $parts[0] }
 }
-$got = (Get-FileHash -Algorithm SHA256 -Path "$zip.part").Hash
+# .NET directly, not Get-FileHash or Expand-Archive: those live in modules
+# that fail to load when PowerShell 7 started this Windows PowerShell.
+$stream = [IO.File]::OpenRead("$zip.part")
+try {
+    $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)) -replace '-', ''
+} finally {
+    $stream.Dispose()
+}
 if (-not $want -or $want -ne $got) { # -ne ignores case: the sums are lower case, the hash upper
     Remove-Item -Force "$zip.part"
     Fail 'the download does not match SHA256SUMS; nothing was changed'
@@ -92,7 +99,8 @@ Move-Item -Force "$zip.part" $zip
 $newRoot = Join-Path $work 'new'
 if (Test-Path $newRoot) { Remove-Item -Recurse -Force $newRoot }
 try {
-    Expand-Archive -Path $zip -DestinationPath $newRoot
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $newRoot)
 } catch {
     Fail "could not unpack $name.zip; nothing was changed"
 }
