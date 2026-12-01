@@ -106,17 +106,43 @@ NEW="$WORK/new/$NAME"
 [ -x "$NEW/dreambridge" ] || fail "$NAME.zip has no dreambridge; nothing was changed"
 
 # Move the old program files aside, then the new ones in. mv keeps a running
-# copy of this script readable: the shell holds the old file.
-rm -rf "$WORK/previous"
-mkdir -p "$WORK/previous"
-for f in "$NEW"/* ; do
+# copy of this script readable: the shell holds the old file. If a move fails,
+# put back what was moved, so the folder is never half old and half new, and
+# keep the last good backup (.update/previous) until the new one is complete.
+BACKUP="$WORK/previous.new"
+rm -rf "$BACKUP"
+mkdir -p "$BACKUP"
+SWAPPED="" # name|whether it existed before, one per line
+FAILED=""
+for f in "$NEW"/*; do
   base="$(basename "$f")"
   case "$base" in models | logs | outputs | settings.json) continue ;; esac
-  if [ -e "$DIR/$base" ]; then
-    mv "$DIR/$base" "$WORK/previous/$base"
-  fi
-  mv "$f" "$DIR/$base"
+  existed=0
+  if [ -e "$DIR/$base" ]; then existed=1; fi
+  SWAPPED="$SWAPPED$base|$existed
+"
+  if [ "$existed" = 1 ] && ! mv "$DIR/$base" "$BACKUP/$base"; then FAILED="$base"; break; fi
+  if ! mv "$f" "$DIR/$base"; then FAILED="$base"; break; fi
 done
+if [ -n "$FAILED" ]; then
+  restored=1
+  while IFS='|' read -r base existed; do
+    [ -n "$base" ] || continue
+    if [ -e "$BACKUP/$base" ]; then # moved aside: the old one goes back
+      { rm -rf "${DIR:?}/$base" && mv "$BACKUP/$base" "$DIR/$base"; } || restored=0
+    elif [ "$existed" = 0 ]; then # new in this release: take it out again
+      rm -rf "${DIR:?}/$base" || restored=0
+    fi
+  done <<SWAPS
+$SWAPPED
+SWAPS
+  if [ "$restored" = 1 ]; then
+    fail "could not replace $FAILED; the previous version was put back, nothing changed"
+  fi
+  fail "could not replace $FAILED, nor put everything back: the old files are in .update/previous.new"
+fi
+rm -rf "$WORK/previous"
+mv "$BACKUP" "$WORK/previous"
 rm -rf "$WORK/new" "$WORK/$NAME.zip" "$WORK/SHA256SUMS"
 # Downloads made by curl are not quarantined, but a copy of the folder might be.
 xattr -dr com.apple.quarantine "$DIR/dreambridge" "$DIR/sdcpp" 2>/dev/null || true

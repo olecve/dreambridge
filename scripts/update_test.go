@@ -261,3 +261,44 @@ func TestUpdateRefusesWhileDreambridgeRuns(t *testing.T) {
 		t.Fatalf("the refused update changed the program: %q", v)
 	}
 }
+
+func TestAFailedUpdatePutsThePreviousVersionBack(t *testing.T) {
+	zipData := packageZip(t, "dreambridge-v0.0.2-"+platform, buildFake(t, "v0.0.2"))
+	sum := sha256.Sum256(zipData)
+	api := fakeGitHub(t, "v0.0.2", zipData, hex.EncodeToString(sum[:]))
+	dir := install(t, buildFake(t, "v0.0.1"))
+	os.MkdirAll(filepath.Join(dir, ".update", "previous"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".update", "previous", "README.txt"), []byte("last good backup"), 0o644)
+
+	// sdcpp cannot be moved, after dreambridge and README.txt were: on
+	// Windows a file in it is held open, elsewhere the folder is read-only
+	// (moving a folder updates its ".." entry, which needs write access).
+	sdcpp := filepath.Join(dir, "sdcpp")
+	if runtime.GOOS == "windows" {
+		f, err := os.Open(filepath.Join(sdcpp, "sd-server"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+	} else {
+		os.Chmod(sdcpp, 0o555)
+		t.Cleanup(func() { os.Chmod(sdcpp, 0o755) })
+	}
+
+	out, err := runUpdate(t, dir, api)
+	if err == nil || !strings.Contains(out, "could not replace sdcpp") || !strings.Contains(out, "put back") {
+		t.Fatalf("a failed move should stop and put the files back: %v\n%s", err, out)
+	}
+	if v := version(t, dir); v != "dreambridge v0.0.1" {
+		t.Fatalf("after a failed update the program is %q, want the previous one", v)
+	}
+	for path, want := range map[string]string{
+		"README.txt":                  "old readme",
+		"sdcpp/sd-server":             "old sd-server",
+		".update/previous/README.txt": "last good backup",
+	} {
+		if got := read(t, filepath.Join(dir, path)); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+}

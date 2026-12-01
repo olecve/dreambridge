@@ -138,16 +138,52 @@ try {
 $new = Join-Path $newRoot $name
 if (-not (Test-Path -LiteralPath (Join-Path $new 'dreambridge.exe'))) { Fail "$name.zip has no dreambridge.exe; nothing was changed" }
 
-# Move the old program files aside, then the new ones in.
+# Move the old program files aside, then the new ones in. If a move fails (a
+# file held open by another program, an antivirus scan), put back what was
+# moved, so the folder is never half old and half new, and keep the last good
+# backup (.update\previous) until the new one is complete.
 $previous = Join-Path $work 'previous'
-Remove-Literal $previous
-[void][IO.Directory]::CreateDirectory($previous)
+$backup = Join-Path $work 'previous.new'
+Remove-Literal $backup
+[void][IO.Directory]::CreateDirectory($backup)
+$swapped = @()
+$failed = $null
 foreach ($item in Get-ChildItem -LiteralPath $new -Force) {
     if (@('models', 'logs', 'outputs', 'settings.json') -contains $item.Name) { continue }
     $target = Join-Path $dir $item.Name
-    if (Test-Path -LiteralPath $target) { Move-Literal $target (Join-Path $previous $item.Name) }
-    Move-Literal $item.FullName $target
+    $existed = Test-Path -LiteralPath $target
+    $swapped += [pscustomobject]@{ Name = $item.Name; Existed = $existed }
+    try {
+        if ($existed) { Move-Literal $target (Join-Path $backup $item.Name) }
+        Move-Literal $item.FullName $target
+    } catch {
+        $e = $_.Exception
+        if ($e.InnerException) { $e = $e.InnerException } # .NET errors come wrapped
+        $failed = "$($item.Name) ($($e.Message))"
+        break
+    }
 }
+if ($failed) {
+    $restored = $true
+    foreach ($s in $swapped) {
+        $target = Join-Path $dir $s.Name
+        $old = Join-Path $backup $s.Name
+        try {
+            if (Test-Path -LiteralPath $old) { # moved aside: the old one goes back
+                Remove-Literal $target
+                Move-Literal $old $target
+            } elseif (-not $s.Existed) { # new in this release: take it out again
+                Remove-Literal $target
+            }
+        } catch {
+            $restored = $false
+        }
+    }
+    if ($restored) { Fail "could not replace $failed; the previous version was put back, nothing changed" }
+    Fail "could not replace $failed, nor put everything back: the old files are in .update\previous.new"
+}
+Remove-Literal $previous
+Move-Literal $backup $previous
 foreach ($p in $newRoot, $zip, $sums) { Remove-Literal $p }
 
 Write-Host "Updated to $tag. The previous version is in .update\previous\."
