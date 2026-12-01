@@ -119,7 +119,8 @@ func fakeGitHub(t *testing.T, tag string, zipData []byte, sum string) string {
 // install lays out an installed package folder with the update script.
 func install(t *testing.T, exe []byte) string {
 	t.Helper()
-	dir := t.TempDir()
+	// Brackets and spaces: PowerShell takes [ ] in paths as wildcards.
+	dir := filepath.Join(t.TempDir(), "my [AI] tools")
 	write := func(path, data string, mode os.FileMode) {
 		p := filepath.Join(dir, path)
 		os.MkdirAll(filepath.Dir(p), 0o755)

@@ -23,8 +23,21 @@ function Fail($msg) {
     exit 1
 }
 
+# The install folder may have [ ] in its name, which PowerShell's path
+# parameters take as wildcards: the helpers below use .NET or -LiteralPath.
+function Download($url, $path) {
+    $client = New-Object Net.WebClient
+    try { $client.DownloadFile($url, $path) } finally { $client.Dispose() }
+}
+function Move-Literal($from, $to) {
+    if ([IO.Directory]::Exists($from)) { [IO.Directory]::Move($from, $to) } else { [IO.File]::Move($from, $to) }
+}
+function Remove-Literal($path) {
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+}
+
 $exe = Join-Path $dir 'dreambridge.exe'
-if (-not (Test-Path $exe)) { Fail "no dreambridge.exe in ${dir}: run this script from the dreambridge folder" }
+if (-not (Test-Path -LiteralPath $exe)) { Fail "no dreambridge.exe in ${dir}: run this script from the dreambridge folder" }
 
 # A running dreambridge or sd-server from this folder holds its files.
 $running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -67,18 +80,18 @@ if (-not $Yes) {
     }
 }
 
-New-Item -ItemType Directory -Force -Path $work | Out-Null
+[void][IO.Directory]::CreateDirectory($work)
 $zip = Join-Path $work "$name.zip"
 $sums = Join-Path $work 'SHA256SUMS'
 Write-Host "Downloading $name.zip..."
 try {
-    Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile "$zip.part" -UseBasicParsing
-    Invoke-WebRequest -Uri $sumsAsset.browser_download_url -OutFile $sums -UseBasicParsing
+    Download $zipAsset.browser_download_url "$zip.part"
+    Download $sumsAsset.browser_download_url $sums
 } catch {
     Fail "the download failed; run the update again ($($_.Exception.Message))"
 }
 $want = ''
-foreach ($line in Get-Content $sums) {
+foreach ($line in Get-Content -LiteralPath $sums) {
     $parts = $line -split '\s+'
     if ($parts.Count -ge 2 -and $parts[1] -eq "$name.zip") { $want = $parts[0] }
 }
@@ -91,13 +104,14 @@ try {
     $stream.Dispose()
 }
 if (-not $want -or $want -ne $got) { # -ne ignores case: the sums are lower case, the hash upper
-    Remove-Item -Force "$zip.part"
+    Remove-Literal "$zip.part"
     Fail 'the download does not match SHA256SUMS; nothing was changed'
 }
-Move-Item -Force "$zip.part" $zip
+Remove-Literal $zip
+Move-Literal "$zip.part" $zip
 
 $newRoot = Join-Path $work 'new'
-if (Test-Path $newRoot) { Remove-Item -Recurse -Force $newRoot }
+Remove-Literal $newRoot
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $newRoot)
@@ -105,19 +119,19 @@ try {
     Fail "could not unpack $name.zip; nothing was changed"
 }
 $new = Join-Path $newRoot $name
-if (-not (Test-Path (Join-Path $new 'dreambridge.exe'))) { Fail "$name.zip has no dreambridge.exe; nothing was changed" }
+if (-not (Test-Path -LiteralPath (Join-Path $new 'dreambridge.exe'))) { Fail "$name.zip has no dreambridge.exe; nothing was changed" }
 
 # Move the old program files aside, then the new ones in.
 $previous = Join-Path $work 'previous'
-if (Test-Path $previous) { Remove-Item -Recurse -Force $previous }
-New-Item -ItemType Directory -Force -Path $previous | Out-Null
-foreach ($item in Get-ChildItem -Force $new) {
+Remove-Literal $previous
+[void][IO.Directory]::CreateDirectory($previous)
+foreach ($item in Get-ChildItem -LiteralPath $new -Force) {
     if (@('models', 'logs', 'outputs', 'settings.json') -contains $item.Name) { continue }
     $target = Join-Path $dir $item.Name
-    if (Test-Path $target) { Move-Item -Force $target (Join-Path $previous $item.Name) }
-    Move-Item -Force $item.FullName $target
+    if (Test-Path -LiteralPath $target) { Move-Literal $target (Join-Path $previous $item.Name) }
+    Move-Literal $item.FullName $target
 }
-Remove-Item -Recurse -Force $newRoot, $zip, $sums
+foreach ($p in $newRoot, $zip, $sums) { Remove-Literal $p }
 
 Write-Host "Updated to $tag. The previous version is in .update\previous\."
 Write-Host 'Start it again with dreambridge.exe'
