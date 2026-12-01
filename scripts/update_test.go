@@ -38,13 +38,17 @@ func buildFake(t *testing.T, version string) []byte {
 	os.WriteFile(filepath.Join(src, "go.mod"), []byte("module fake\n\ngo 1.21\n"), 0o644)
 	os.WriteFile(filepath.Join(src, "main.go"), []byte(`package main
 
-import ("fmt"; "os")
+import ("fmt"; "os"; "time")
 
 var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-version" {
 		fmt.Println("dreambridge", version)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "-serve" {
+		fmt.Println("serving")
+		time.Sleep(time.Minute)
 	}
 }
 `), 0o644)
@@ -225,5 +229,34 @@ func TestUpdateRefusesADownloadThatDoesNotMatchItsSum(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(dir, "sdcpp", "sd-server")); got != "old sd-server" {
 		t.Fatalf("a refused update changed sdcpp: %q", got)
+	}
+}
+
+func TestUpdateRefusesWhileDreambridgeRuns(t *testing.T) {
+	zipData := packageZip(t, "dreambridge-v0.0.2-"+platform, buildFake(t, "v0.0.2"))
+	sum := sha256.Sum256(zipData)
+	api := fakeGitHub(t, "v0.0.2", zipData, hex.EncodeToString(sum[:]))
+	dir := install(t, buildFake(t, "v0.0.1"))
+
+	// Started by a relative path, as "./dreambridge" in the README.
+	srv := exec.Command("."+string(filepath.Separator)+exeName(), "-serve")
+	srv.Dir = dir
+	stdout, _ := srv.StdoutPipe()
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Process.Kill(); srv.Wait() })
+	if _, err := stdout.Read(make([]byte, 8)); err != nil { // "serving": it runs
+		t.Fatal(err)
+	}
+
+	out, err := runUpdate(t, dir, api)
+	if err == nil || !strings.Contains(out, "is running from this folder") {
+		t.Fatalf("an update while dreambridge runs should stop: %v\n%s", err, out)
+	}
+	srv.Process.Kill()
+	srv.Wait()
+	if v := version(t, dir); v != "dreambridge v0.0.1" {
+		t.Fatalf("the refused update changed the program: %q", v)
 	}
 }

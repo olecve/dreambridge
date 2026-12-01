@@ -35,8 +35,20 @@ else
 fi
 
 # A running dreambridge or sd-server from this folder would be replaced under
-# itself.
-if pgrep -f "$DIR/dreambridge" >/dev/null 2>&1 || pgrep -f "$DIR/sdcpp/" >/dev/null 2>&1; then
+# itself. lsof finds a program by its file, however it was started (./dreambridge
+# or a full path); pgrep, which matches command lines, is the fallback.
+running() {
+  if command -v lsof >/dev/null 2>&1; then
+    for f in "$DIR/dreambridge" "$DIR"/sdcpp/*; do
+      if [ -f "$f" ] && lsof -t "$f" >/dev/null 2>&1; then
+        return 0
+      fi
+    done
+    return 1
+  fi
+  pgrep -f "$DIR/dreambridge" >/dev/null 2>&1 || pgrep -f "$DIR/sdcpp/" >/dev/null 2>&1
+}
+if running; then
   fail "dreambridge is running from this folder: stop it (q in the dashboard), then run the update again"
 fi
 
