@@ -302,3 +302,49 @@ func TestAFailedUpdatePutsThePreviousVersionBack(t *testing.T) {
 		}
 	}
 }
+
+func TestOneUpdateAtATime(t *testing.T) {
+	zipData := packageZip(t, "dreambridge-v0.0.2-"+platform, buildFake(t, "v0.0.2"))
+	sum := sha256.Sum256(zipData)
+	api := fakeGitHub(t, "v0.0.2", zipData, hex.EncodeToString(sum[:]))
+	dir := install(t, buildFake(t, "v0.0.1"))
+	work := filepath.Join(dir, ".update")
+	os.MkdirAll(work, 0o755)
+
+	// Another update holds the lock: on Windows an open lock file, elsewhere
+	// a lock folder with a live process's PID (this test's).
+	release := func() {}
+	if runtime.GOOS == "windows" {
+		f, err := os.Create(filepath.Join(work, "lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = func() { f.Close() }
+	} else {
+		os.MkdirAll(filepath.Join(work, "lock"), 0o755)
+		os.WriteFile(filepath.Join(work, "lock", "pid"), []byte(fmt.Sprint(os.Getpid())), 0o644)
+		release = func() { // as if that update was killed: its PID is gone
+			os.WriteFile(filepath.Join(work, "lock", "pid"), []byte("999999999"), 0o644)
+		}
+	}
+	out, err := runUpdate(t, dir, api)
+	if err == nil || !strings.Contains(out, "another update of this folder is running") {
+		t.Fatalf("a second update should wait for the first: %v\n%s", err, out)
+	}
+	if v := version(t, dir); v != "dreambridge v0.0.1" {
+		t.Fatalf("the refused update changed the program: %q", v)
+	}
+
+	release()
+	if out, err := runUpdate(t, dir, api); err != nil {
+		t.Fatalf("with the lock released, the update should run: %v\n%s", err, out)
+	}
+	if v := version(t, dir); v != "dreambridge v0.0.2" {
+		t.Fatalf("installed %q", v)
+	}
+	if runtime.GOOS != "windows" {
+		if _, err := os.Stat(filepath.Join(work, "lock")); !os.IsNotExist(err) {
+			t.Fatal("the update left its lock behind")
+		}
+	}
+}

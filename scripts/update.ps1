@@ -98,6 +98,14 @@ if (-not $Yes) {
 }
 
 [void][IO.Directory]::CreateDirectory($work)
+# One update at a time: two would share .update\. The lock file stays open,
+# shared with no one, until this script ends; Windows closes it then, even
+# when the script was killed, so a lock never outlives its update.
+try {
+    $lock = [IO.File]::Open((Join-Path $work 'lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+} catch {
+    Fail 'another update of this folder is running; wait for it to finish'
+}
 $zip = Join-Path $work "$name.zip"
 $sums = Join-Path $work 'SHA256SUMS'
 Write-Host "Downloading $name.zip..."

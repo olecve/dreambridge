@@ -84,6 +84,21 @@ if [ "$YES" != 1 ]; then
 fi
 
 mkdir -p "$WORK"
+# One update at a time: two would share .update/. mkdir is atomic; the lock
+# holds this script's PID, so the lock of an update that was killed is taken
+# over instead of blocking every later one.
+LOCK="$WORK/lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  owner="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then
+    fail "another update of this folder is running (process $owner); wait for it to finish"
+  fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK" || fail "another update of this folder just started; wait for it to finish"
+fi
+echo $$ >"$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 1' INT TERM
 echo "Downloading $NAME.zip..."
 # -C - resumes a download that stopped before.
 curl -fL --retry 5 -C - -o "$WORK/$NAME.zip.part" "$ZIP_URL" || fail "the download failed; run the update again to resume it"
