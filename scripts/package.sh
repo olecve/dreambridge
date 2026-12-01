@@ -66,6 +66,7 @@ cat > "$WIN/start-fake.bat" <<'EOF'
 rem Starts dreambridge with the fake engine: no model, test images only.
 "%~dp0dreambridge.exe" -engine fake %*
 EOF
+cp scripts/update.ps1 scripts/update.bat "$WIN/"
 mkdir -p "$WIN/models" "$WIN/logs"
 
 # --- macOS -------------------------------------------------------------------
@@ -123,6 +124,7 @@ shift
 exec "$DIR/dreambridge" -model "$MODEL" -sd-server-bin "$DIR/sdcpp/sd-server-cpu" -- "$@"
 EOF
   fi
+  cp scripts/update.sh "$dir/update.sh"
   chmod +x "$dir"/*.sh "$dir/dreambridge" "$dir/sdcpp/"*
 }
 
@@ -165,6 +167,8 @@ QUICK START
      Point your client there (a web UI, or the Local Dream app: enter just the IP).
 
   Press t in the dashboard to generate a test image into the "outputs" folder.
+  To update to the newest release, stop dreambridge and run update.bat (Windows)
+  or ./update.sh (macOS). Your models, logs, outputs and settings stay.
   Logs of the last 10 runs are in the "logs" folder; d writes a diagnostics report.
   /health returns 503 until the model is loaded, then 200.
   q (or Ctrl+C) stops dreambridge and sd-server.
