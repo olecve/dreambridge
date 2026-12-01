@@ -31,7 +31,7 @@ make sdcpp-macos  # clone + build stable-diffusion.cpp with Metal into third_par
 | `internal/download` | Model downloads: Hugging Face / Civitai link normalizing, resume via `.part` files, progress, `HF_TOKEN` / `CIVITAI_TOKEN` |
 | `internal/engine` | `Engine` interface, `Fake`, `SDServer`, and `Switch` (swap the engine while serving) |
 | `internal/imageutil` | raw RGB / PNG / JPEG encoding, base64, resizing |
-| `scripts/` | `build-sdcpp-macos.sh` (arm64, or x86_64 with `SDCPP_ARCH`), `package.sh` (release zips) |
+| `scripts/` | `build-sdcpp-macos.sh` (arm64, or x86_64 with `SDCPP_ARCH`), `package.sh` (release zips), `update.sh` / `update.ps1` / `update.bat` (packaged updaters, tested by `update_test.go` against a fake GitHub on localhost) |
 | `.github/workflows/` | `ci.yml` (tests, cross-compiled binaries), `release.yml` (packages, pre-release on `v*` tags) |
 
 ## Rules
