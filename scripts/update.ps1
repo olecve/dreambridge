@@ -1,0 +1,115 @@
+# Updates this dreambridge folder to the newest release. Run update.bat
+# (double-click), or: powershell -ExecutionPolicy Bypass -File update.ps1 [-Yes]
+#
+# It replaces the program files only (dreambridge.exe, sdcpp\, the scripts and
+# the READMEs); models\, logs\, outputs\ and settings.json stay. The files it
+# replaces are kept in .update\previous\ until the next update.
+# Stop dreambridge first: Windows cannot replace a running program.
+param([switch]$Yes)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # the progress bar slows downloads down a lot in PowerShell 5
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$api = $env:DREAMBRIDGE_UPDATE_API
+if (-not $api) { $api = 'https://api.github.com/repos/olecve/dreambridge/releases?per_page=10' }
+$platform = $env:DREAMBRIDGE_UPDATE_PLATFORM
+if (-not $platform) { $platform = 'windows-x64-vulkan' }
+$dir = $PSScriptRoot
+$work = Join-Path $dir '.update'
+
+function Fail($msg) {
+    Write-Host "update: $msg" -ForegroundColor Red
+    exit 1
+}
+
+$exe = Join-Path $dir 'dreambridge.exe'
+if (-not (Test-Path $exe)) { Fail "no dreambridge.exe in ${dir}: run this script from the dreambridge folder" }
+
+# A running dreambridge or sd-server from this folder holds its files.
+$running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -and $_.Path.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+if ($running) { Fail 'dreambridge is running from this folder: stop it (q in the dashboard), then run the update again' }
+
+$current = ''
+try { $current = ((& $exe -version) -split ' ')[1] } catch {}
+Write-Host "Installed: $current"
+
+Write-Host 'Checking for a newer release...'
+try {
+    $releases = Invoke-RestMethod -Uri $api -Headers @{ Accept = 'application/vnd.github+json' } -UseBasicParsing
+} catch {
+    Fail "could not reach GitHub; check the connection and try again ($($_.Exception.Message))"
+}
+$releases = @($releases)
+if ($releases.Count -eq 0) { Fail 'no releases found' }
+$latest = $releases[0] # the newest comes first, pre-releases included
+$tag = $latest.tag_name
+Write-Host "Newest:    $tag"
+if ($tag -eq $current) {
+    Write-Host 'Already up to date.'
+    exit 0
+}
+
+$name = "dreambridge-$tag-$platform"
+$zipAsset = $latest.assets | Where-Object { $_.name -eq "$name.zip" } | Select-Object -First 1
+$sumsAsset = $latest.assets | Where-Object { $_.name -eq 'SHA256SUMS' } | Select-Object -First 1
+if (-not $zipAsset) { Fail "release $tag has no $name.zip" }
+if (-not $sumsAsset) { Fail "release $tag has no SHA256SUMS to check the download against" }
+
+if (-not $Yes) {
+    $mb = [math]::Round($zipAsset.size / 1MB)
+    $answer = Read-Host "Download and install $tag ($mb MB)? [y/N]"
+    if ($answer -notmatch '^(y|yes)$') {
+        Write-Host 'Not updated.'
+        exit 0
+    }
+}
+
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+$zip = Join-Path $work "$name.zip"
+$sums = Join-Path $work 'SHA256SUMS'
+Write-Host "Downloading $name.zip..."
+try {
+    Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile "$zip.part" -UseBasicParsing
+    Invoke-WebRequest -Uri $sumsAsset.browser_download_url -OutFile $sums -UseBasicParsing
+} catch {
+    Fail "the download failed; run the update again ($($_.Exception.Message))"
+}
+$want = ''
+foreach ($line in Get-Content $sums) {
+    $parts = $line -split '\s+'
+    if ($parts.Count -ge 2 -and $parts[1] -eq "$name.zip") { $want = $parts[0] }
+}
+$got = (Get-FileHash -Algorithm SHA256 -Path "$zip.part").Hash
+if (-not $want -or $want -ne $got) { # -ne ignores case: the sums are lower case, the hash upper
+    Remove-Item -Force "$zip.part"
+    Fail 'the download does not match SHA256SUMS; nothing was changed'
+}
+Move-Item -Force "$zip.part" $zip
+
+$newRoot = Join-Path $work 'new'
+if (Test-Path $newRoot) { Remove-Item -Recurse -Force $newRoot }
+try {
+    Expand-Archive -Path $zip -DestinationPath $newRoot
+} catch {
+    Fail "could not unpack $name.zip; nothing was changed"
+}
+$new = Join-Path $newRoot $name
+if (-not (Test-Path (Join-Path $new 'dreambridge.exe'))) { Fail "$name.zip has no dreambridge.exe; nothing was changed" }
+
+# Move the old program files aside, then the new ones in.
+$previous = Join-Path $work 'previous'
+if (Test-Path $previous) { Remove-Item -Recurse -Force $previous }
+New-Item -ItemType Directory -Force -Path $previous | Out-Null
+foreach ($item in Get-ChildItem -Force $new) {
+    if (@('models', 'logs', 'outputs', 'settings.json') -contains $item.Name) { continue }
+    $target = Join-Path $dir $item.Name
+    if (Test-Path $target) { Move-Item -Force $target (Join-Path $previous $item.Name) }
+    Move-Item -Force $item.FullName $target
+}
+Remove-Item -Recurse -Force $newRoot, $zip, $sums
+
+Write-Host "Updated to $tag. The previous version is in .update\previous\."
+Write-Host 'Start it again with dreambridge.exe'
