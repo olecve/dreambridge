@@ -27,5 +27,9 @@ indent_size = 2
 indent_style = space
 indent_size = 4
 
+# cmd reads batch files with Windows line ends most reliably (see .gitattributes).
+[*.bat]
+end_of_line = crlf
+
 [*.md]
 trim_trailing_whitespace = false
