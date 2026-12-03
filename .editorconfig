@@ -1,0 +1,31 @@
+# Each language's own standard indent. Editors read this file: https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# gofmt's rule.
+[*.go]
+indent_style = tab
+
+[{Makefile,*.mk}]
+indent_style = tab
+
+[*.sh]
+indent_style = space
+indent_size = 2
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# The PowerShell community style and VS Code's PowerShell formatter.
+[*.ps1]
+indent_style = space
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
