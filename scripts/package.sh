@@ -67,6 +67,8 @@ rem Starts dreambridge with the fake engine: no model, test images only.
 "%~dp0dreambridge.exe" -engine fake %*
 EOF
 cp scripts/update.ps1 scripts/update.bat "$WIN/"
+# Windows line ends for cmd, whatever the files above were written with.
+perl -pi -e 's/\r?\n/\r\n/' "$WIN"/*.bat
 mkdir -p "$WIN/models" "$WIN/logs"
 
 # --- macOS -------------------------------------------------------------------

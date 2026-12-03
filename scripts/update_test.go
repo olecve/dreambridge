@@ -348,3 +348,15 @@ func TestOneUpdateAtATime(t *testing.T) {
 		}
 	}
 }
+
+// TestBatchFilesHaveWindowsLineEnds guards .gitattributes: with LF line ends
+// alone, cmd can miss a goto label.
+func TestBatchFilesHaveWindowsLineEnds(t *testing.T) {
+	b, err := os.ReadFile("update.bat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lf, crlf := bytes.Count(b, []byte("\n")), bytes.Count(b, []byte("\r\n")); lf == 0 || lf != crlf {
+		t.Fatalf("update.bat has %d line ends, %d of them CRLF: check out with .gitattributes' eol=crlf", lf, crlf)
+	}
+}

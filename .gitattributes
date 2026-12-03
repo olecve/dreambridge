@@ -1,0 +1,3 @@
+# cmd reads batch files with LF line ends mostly, but a goto can miss its label;
+# Windows line ends always work.
+*.bat text eol=crlf
